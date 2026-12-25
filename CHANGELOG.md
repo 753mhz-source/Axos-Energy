@@ -8,6 +8,10 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.1.6 – 2026-12-25
+
+- Loggorna har rätt storlek enligt Home Assistants krav (kortaste sidan minst 128 px), och den mörka ikonen som var identisk med den vanliga är borttagen. Krävs för Marketplace-katalogen.
+
 ## 3.1.5 – 2026-12-25
 
 - README: installationen beskriver nu Home Assistants inbyggda Marketplace (Home Assistant 2026.11 och senare). HACS gäller bara äldre versioner.
