@@ -1,18 +1,20 @@
 {
   "domain": "axos_energy",
   "name": "AXOS Energy",
-  "version": "3.1.4",
-  "documentation": "https://github.com/753mhz-source/axos-energy",
-  "issue_tracker": "https://github.com/753mhz-source/axos-energy/issues",
-  "codeowners": ["@753mhz-source"],
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
+  "codeowners": [
+    "@753mhz-source"
+  ],
   "config_flow": true,
+  "documentation": "https://github.com/753mhz-source/Axos-Energy",
   "iot_class": "calculated",
+  "issue_tracker": "https://github.com/753mhz-source/Axos-Energy/issues",
   "requirements": [
     "pulp>=2.8,<3",
     "highspy"
   ],
-  "after_dependencies": [
-    "frontend",
-    "http"
-  ]
+  "version": "3.1.5"
 }

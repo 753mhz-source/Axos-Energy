@@ -221,14 +221,14 @@ class ModelRuntime:
                         "AXOS hittade inte: " + "; ".join(missing) + ". Planeringen fungerar ändå. Vet du vilka sensorer det är? "
                         "Välj dem under Inställningar, Enheter och tjänster, AXOS Energy, Konfigurera. "
                         "Hjälp gärna andra med samma växelriktare: ladda ner diagnostiken (⋮ på AXOS-enheten) och bifoga den i ett "
-                        "ärende: https://github.com/753mhz-source/axos-energy/issues/new. Filen innehåller sensorernas namn, aldrig värden eller nycklar.",
+                        "ärende: https://github.com/753mhz-source/Axos-Energy/issues/new. Filen innehåller sensorernas namn, aldrig värden eller nycklar.",
                         "axos_energy_missing_sensors"))
         picked = [k for k in ("battery_power", "charged_total", "discharged_total") if det[k]["manual"] and not det[k]["auto"]]
         if picked and not self.thanked:
             self.thanked = self._dirty = True
             out.append(("Tack, det hjälper fler",
                         "Du pekade ut en sensor som AXOS inte hittade själv. Om du delar din diagnostikfil (⋮ på AXOS-enheten, "
-                        "Ladda ner diagnostik) i ett ärende på https://github.com/753mhz-source/axos-energy/issues/new lär sig AXOS känna "
+                        "Ladda ner diagnostik) i ett ärende på https://github.com/753mhz-source/Axos-Energy/issues/new lär sig AXOS känna "
                         "igen den hos alla med samma växelriktare. Det delas bara om du själv skickar in den.",
                         "axos_energy_thanks"))
         return out

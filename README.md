@@ -88,7 +88,7 @@ Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
 
 ## Installation
 
-1. Lägg till `https://github.com/753mhz-source/axos-energy` som anpassat arkiv i HACS (kategori Integration) och installera AXOS Energy. Starta om Home Assistant.
+1. *Inställningar > Marketplace > Lägg till från länk* och skriv `753mhz-source/Axos-Energy` (typ: Integration). Installera AXOS Energy och starta om Home Assistant. Har du Home Assistant 2026.10 eller äldre lägger du i stället till `https://github.com/753mhz-source/Axos-Energy` som anpassat arkiv i HACS.
 2. *Inställningar > Enheter och tjänster > Lägg till integration > AXOS Energy* och följ guiden: växelriktare, sensorer, batteri, avgifter, huvudsäkring.
 3. Läs sista sidan i guiden ("Klart – läs detta"). Kör i skuggläge en vecka.
 4. Under *Konfigurera* finns solkälla, billaddning, notiser och övriga val.

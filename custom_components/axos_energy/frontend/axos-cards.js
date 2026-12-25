@@ -20,7 +20,7 @@
  */
 // Versionen kommer från adressen integrationen laddar kortet med (?v=...), så den stämmer alltid med manifest.json.
 const AXOS_VERSION = (() => { try { return new URL(import.meta.url).searchParams.get("v") || "okänd"; } catch (e) { return "okänd"; } })();
-const AXOS_REPO_URL = "https://github.com/753mhz-source/axos-energy";
+const AXOS_REPO_URL = "https://github.com/753mhz-source/Axos-Energy";
 // Stötta AXOS (Ko-fi). Tom = ingen knapp visas.
 const AXOS_COFFEE_URL = "https://ko-fi.com/axosenergy";
 

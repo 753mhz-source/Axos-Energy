@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.1.5 – 2026-12-25
+
+- README: installationen beskriver nu Home Assistants inbyggda Marketplace (Home Assistant 2026.11 och senare). HACS gäller bara äldre versioner.
+- Automatiska kontroller på GitHub (HACS/Marketplace och Hassfest) inför ansökan till Marketplace-katalogen. `hacs.json` anger att AXOS är byggt för Sverige.
+
 ## 3.1.4 – 2026-12-25
 
 - Länken "Stötta AXOS" längst ner i vyn Mer leder till AXOS sida på Ko-fi (ko-fi.com/axosenergy). Samma länk finns i README, och GitHub visar en Sponsor-knapp på repot.

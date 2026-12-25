@@ -42,7 +42,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             "uppgifter ('config'), och namn, enhet och typ på sensorer som liknar de AXOS letar efter ('sensors_seen'). "
             "Den innehåller aldrig några mätvärden, inga lösenord eller API-nycklar (de är ersatta med **REDACTED**) "
             "och ingenting skickas någonstans av sig självt. Du bestämmer själv om du delar den, till exempel i ett "
-            "ärende på https://github.com/753mhz-source/axos-energy/issues/new. Då hjälper du AXOS att fungera hos fler."),
+            "ärende på https://github.com/753mhz-source/Axos-Energy/issues/new. Då hjälper du AXOS att fungera hos fler."),
         "ha_version": HA_VERSION,
         "config": async_redact_data({**entry.data, **entry.options}, TO_REDACT),
         "sensors_seen": relevant_sensors(hass),

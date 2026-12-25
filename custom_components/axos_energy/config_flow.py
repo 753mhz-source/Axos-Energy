@@ -36,7 +36,7 @@ from .fees import check_fees
 from .validate import check_wear, check_ev_soc, check_ev_settings, check_ev_cars, check_generic, check_battery, check_entities, check_grid
 from .guess import guess_load, guess_price, guess_soc, guess_solar
 
-FEES_HELP_URL = "https://github.com/753mhz-source/axos-energy/blob/main/docs/FAKTURA-PROMPT.md"
+FEES_HELP_URL = "https://github.com/753mhz-source/Axos-Energy/blob/main/docs/FAKTURA-PROMPT.md"
 
 SENSOR = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
 

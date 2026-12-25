@@ -21,7 +21,7 @@ from .guess import guess_load, guess_price, guess_soc, guess_solar
 
 _LOGGER = logging.getLogger(__name__)
 
-REPO_URL = "https://github.com/753mhz-source/axos-energy"
+REPO_URL = "https://github.com/753mhz-source/Axos-Energy"
 
 LABELS = {CONF_PRICE_ENTITY: "Elpris", CONF_SOC_ENTITY: "Batterinivå",
           CONF_LOAD_ENTITY: "Husets effekt", CONF_SOLAR_ENTITY: "Solproduktion"}
