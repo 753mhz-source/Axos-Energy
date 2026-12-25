@@ -38,6 +38,25 @@ from .guess import guess_load, guess_price, guess_soc, guess_solar
 
 FEES_HELP_URL = "https://github.com/753mhz-source/Axos-Energy/blob/main/docs/FAKTURA-PROMPT.md"
 
+URLS = {
+    "url_foxess_modbus": "https://github.com/nathanmarlor/foxess_modbus",
+    "url_nordpool": "https://www.home-assistant.io/integrations/nordpool",
+    "url_nordpool_custom": "https://github.com/custom-components/nordpool",
+    "url_forecast_solar": "https://www.home-assistant.io/integrations/forecast_solar/",
+    "url_foxess_cloud": "https://www.foxesscloud.com/",
+    "url_open_meteo": "https://open-meteo.com/",
+    "url_hacs": "https://hacs.xyz/",
+    "url_notifications": "https://companion.home-assistant.io/docs/notifications/notifications-basic/",
+    "url_companion": "https://companion.home-assistant.io/",
+    "url_integrations": "https://www.home-assistant.io/integrations/",
+    "url_kia_uvo": "https://github.com/Hyundai-Kia-Connect/kia_uvo",
+}
+
+
+def _ph(**extra: str) -> dict[str, str]:
+    """Länkar i guidens texter (Home Assistant vill inte ha adresser direkt i översättningarna)."""
+    return {**URLS, **extra}
+
 SENSOR = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
 
 
@@ -67,7 +86,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             if user_input.get(CONF_INVERTER) == INVERTER_GENERIC:
                 return await self.async_step_generic()
             return await self.async_step_entities()
-        return self.async_show_form(step_id="user", data_schema=vol.Schema({
+        return self.async_show_form(step_id="user", description_placeholders=_ph(), data_schema=vol.Schema({
             vol.Required(CONF_INVERTER, default=INVERTER_FOXESS_MODBUS): sel.SelectSelector(
                 sel.SelectSelectorConfig(
                     options=[INVERTER_FOXESS_MODBUS, INVERTER_FOXESS_CLOUD, INVERTER_GENERIC],
@@ -96,7 +115,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 self._data[CONF_GEN_MODE] = user_input[CONF_GEN_MODE]
                 return await self.async_step_generic_modes()
-        return self.async_show_form(step_id="generic", errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="generic", description_placeholders=_ph(), errors=errors, data_schema=vol.Schema({
             vol.Required(CONF_GEN_MODE): sel.EntitySelector(sel.EntitySelectorConfig(domain=["select", "input_select"]))}))
 
     async def async_step_generic_modes(self, user_input: dict[str, Any] | None = None):
@@ -136,7 +155,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 self._data.update({CONF_API_KEY: key, CONF_SERIAL: serial})
                 return await self.async_step_entities()
-        return self.async_show_form(step_id="cloud", errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="cloud", description_placeholders=_ph(), errors=errors, data_schema=vol.Schema({
             vol.Required(CONF_API_KEY): sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD)),
             vol.Required(CONF_SERIAL): sel.TextSelector(),
         }))
@@ -158,7 +177,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         def req(key, guess):
             return vol.Required(key, default=guess) if guess else vol.Required(key)
 
-        return self.async_show_form(step_id="entities", errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="entities", description_placeholders=_ph(), errors=errors, data_schema=vol.Schema({
             req(CONF_PRICE_ENTITY, price): SENSOR,
             req(CONF_SOC_ENTITY, soc): SENSOR,
             req(CONF_LOAD_ENTITY, load): SENSOR,
@@ -256,7 +275,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         """Sista steget: allt som kräver något utanför AXOS, så att ingen behöver läsa README för att hitta det."""
         if user_input is not None:
             return self.async_create_entry(title="AXOS Energy", data=self._data)
-        return self.async_show_form(step_id="klart", data_schema=vol.Schema({}))
+        return self.async_show_form(step_id="klart", description_placeholders=_ph(), data_schema=vol.Schema({}))
 
     @staticmethod
     @callback
@@ -294,7 +313,7 @@ class AxosOptionsFlow(OptionsFlow):
             errors["base"] = error
         cur = {**self.config_entry.data, **(user_input or self.config_entry.options)}
         return self.async_show_form(step_id="init", errors=errors,
-                                    description_placeholders={"ev_info": "" if cur.get("ev_info_hidden") else EV_INFO},
+                                    description_placeholders=_ph(ev_info="" if cur.get("ev_info_hidden") else EV_INFO),
                                     data_schema=vol.Schema({
             vol.Required("ev_info_hidden", default=cur.get("ev_info_hidden", False)): bool,
             vol.Required(CONF_VAT, default=cur.get(CONF_VAT, 1.25)): _number(1, 2, 0.01),

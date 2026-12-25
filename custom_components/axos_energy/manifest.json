@@ -3,7 +3,8 @@
   "name": "AXOS Energy",
   "after_dependencies": [
     "frontend",
-    "http"
+    "http",
+    "recorder"
   ],
   "codeowners": [
     "@753mhz-source"
