@@ -1,0 +1,75 @@
+"""Vakt för nätladdningen: laddar batteriet verkligen när AXOS har sagt till det?
+
+Ren logik utan Home Assistant. Växelriktaren kan ta emot kommandot men aldrig ladda (fjärrstyrning eller arbetsläge
+inte aktiverat, ett larm, eller ett batteri som är för kallt för att ta laddning). Då står batterinivån still natt
+efter natt utan att något syns.
+
+Bedömningen görs på batterinivån, som är det säkraste beviset. AXOS laddar ofta i utspridda kvartar, så vakten
+summerar minuterna med nätladdning (och hur mycket nivån steg under just de minuterna) tills den har sett minst
+30 minuter, inom högst 12 timmar.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+OK, NOT_CHARGING = "ok", "laddar_inte"
+
+
+@dataclass
+class ChargeWatch:
+    need_min: int = 30            # så många minuter nätladdning krävs innan något bedöms
+    span_hours: float = 12.0      # minuterna måste ligga inom så här lång tid
+    soc_rise_pct: float = 1.5     # så mycket måste nivån stiga för att laddningen räknas som verklig
+    still_pct: float = 0.5        # stiger den mindre än så laddar batteriet inte
+    full_pct: float = 95.0        # nära fullt säger en stillastående nivå ingenting
+    deliver_ratio: float = 0.3    # under 30 % av begärd effekt räknas som ingen leverans
+    status: str | None = None     # senaste bedömning: ok eller laddar_inte
+    level_pct: float | None = None   # nivån när "laddar inte" upptäcktes
+    _start: datetime | None = None
+    _prev: tuple[datetime, float] | None = None   # förra laddminuten (tid, nivå)
+    _minutes: int = 0
+    _rise: float = 0.0
+    _max_kw: float = 0.0
+    _cmd_kw: float = 0.0
+
+    def _reset(self) -> None:
+        self._start, self._prev, self._minutes, self._rise = None, None, 0, 0.0
+        self._max_kw = self._cmd_kw = 0.0
+
+    def observe(self, now: datetime, charging: bool, commanded_kw: float, actual_kw: float | None,
+                soc_pct: float | None) -> str | None:
+        """Mata in en minut. Returnerar en ny bedömning när den ändras, annars None."""
+        if self._start is not None and now - self._start > timedelta(hours=self.span_hours):
+            self._reset()                                   # för gammalt: börja om
+        if not charging or soc_pct is None or commanded_kw <= 0:
+            self._prev = None
+            return None
+        if soc_pct >= self.full_pct:                         # nära fullt: en stillastående nivå säger ingenting
+            self._prev = None
+            return None
+        if self._start is None:
+            self._start = now
+        if self._prev is not None and now - self._prev[0] <= timedelta(minutes=2):
+            self._rise += soc_pct - self._prev[1]            # bara hur nivån ändras medan AXOS laddar
+            self._minutes += 1
+        self._prev = (now, soc_pct)
+        self._cmd_kw = max(self._cmd_kw, commanded_kw)
+        if actual_kw is not None:
+            self._max_kw = max(self._max_kw, abs(actual_kw))
+        if self._minutes < self.need_min:
+            return None
+        expected = self._cmd_kw * self.deliver_ratio
+        new = None
+        if self._rise >= self.soc_rise_pct:
+            new = OK
+        elif self._rise < self.still_pct and self._max_kw < expected:
+            new = NOT_CHARGING
+            self.level_pct = soc_pct
+        if new is None and self._minutes < 3 * self.need_min:
+            return None                                       # oklart: samla fler minuter
+        self._reset()
+        if new is None or new == self.status:
+            return None
+        self.status = new
+        return new

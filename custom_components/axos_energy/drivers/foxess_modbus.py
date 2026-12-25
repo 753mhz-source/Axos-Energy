@@ -1,0 +1,153 @@
+"""Drivrutin för FoxESS via Home Assistants foxess_modbus-integration.
+
+Styr bara fyra entiteter: arbetsläge, laddeffekt, lägsta nivå vid nätdrift och
+max urladdningsström. Läser alltid först och skriver bara vid ändring (WriteGuard).
+Originalvärdet för max urladdningsström sparas och återställs exakt.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .base import Driver
+from .guard import WriteGuard
+
+_LOGGER = logging.getLogger(__name__)
+
+SELF_USE = "Self Use"
+FORCE_CHARGE = "Force Charge"
+FEED_IN = "Feed-in First"
+
+
+@dataclass
+class FoxessModbusEntities:
+    work_mode: str = "select.foxess_modbus_work_mode"
+    force_charge_power: str = "number.foxess_modbus_force_charge_power"
+    min_soc_on_grid: str = "number.foxess_modbus_min_soc_on_grid"
+    max_discharge_current: str = "number.foxess_modbus_max_discharge_current"
+
+
+class DriverError(Exception):
+    """Något i växelriktaren gick inte att läsa eller skriva."""
+
+
+class FoxessModbusDriver(Driver):
+    capabilities = frozenset({"limit_discharge"})
+
+    def __init__(self, hass: HomeAssistant, entry_id: str, *,
+                 min_soc_pct: float, max_soc_pct: float, max_power_kw: float,
+                 entities: FoxessModbusEntities | None = None,
+                 guard: WriteGuard | None = None) -> None:
+        """Alla gränser kommer från kundens inställningar (eller auto-inlärning), aldrig från koden."""
+        self.hass = hass
+        self.e = entities or FoxessModbusEntities()
+        self.min_soc_pct = min_soc_pct
+        self.max_soc_pct = max_soc_pct
+        self.max_power_kw = max_power_kw   # kan uppdateras av PowerLimitLearner
+        self.guard = guard or WriteGuard(min_interval_s=60)
+        self._store = Store(hass, 1, f"axos_energy_driver_{entry_id}")
+        self._original_current: float | None = None
+        self._loaded = False
+
+    # --- hjälpare -------------------------------------------------------
+    def _state(self, entity_id: str) -> Any:
+        st = self.hass.states.get(entity_id)
+        if st is None or st.state in ("unknown", "unavailable"):
+            raise DriverError(f"{entity_id} är inte tillgänglig")
+        return st
+
+    def _number(self, entity_id: str) -> float:
+        try:
+            return float(self._state(entity_id).state)
+        except ValueError as err:
+            raise DriverError(f"{entity_id} har inget talvärde") from err
+
+    async def _write(self, key: str, domain: str, service: str, data: dict[str, Any],
+                     current: object, wanted: object, tolerance: float = 0.0,
+                     force: bool = False) -> bool:
+        now = dt_util.utcnow()
+        ok, reason = self.guard.decide(key, current, wanted, now, tolerance, force)
+        if not ok:
+            _LOGGER.debug("Skriver inte %s: %s", key, reason)
+            return False
+        await self.hass.services.async_call(domain, service, data, blocking=True)
+        self.guard.record(key, now, wanted)
+        _LOGGER.info("Skrev %s = %s", key, wanted)
+        return True
+
+    async def _set_mode(self, option: str, force: bool = False) -> bool:
+        st = self._state(self.e.work_mode)
+        options = st.attributes.get("options") or []
+        if options and option not in options:
+            raise DriverError(f"Arbetsläget '{option}' finns inte (har: {options})")
+        return await self._write("work_mode", "select", "select_option",
+                                 {"entity_id": self.e.work_mode, "option": option},
+                                 st.state, option, force=force)
+
+    async def _set_number(self, key: str, entity_id: str, value: float,
+                          tolerance: float = 0.0, force: bool = False) -> bool:
+        st = self._state(entity_id)
+        lo = float(st.attributes.get("min", value))
+        hi = float(st.attributes.get("max", value))
+        value = round(min(max(value, lo), hi), 3)
+        return await self._write(key, "number", "set_value",
+                                 {"entity_id": entity_id, "value": value},
+                                 st.state, value, tolerance, force)
+
+    # --- Driver-gränssnittet -------------------------------------------
+    async def grid_charge(self, power_kw: float) -> None:
+        power = min(max(power_kw, 0.0), self.max_power_kw)
+        await self._set_number("force_charge_power", self.e.force_charge_power, power, tolerance=0.1)
+        await self._set_mode(FORCE_CHARGE)
+
+    async def hold(self, soc_pct: int) -> None:
+        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        await self._set_mode(SELF_USE)
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0)
+
+    async def feed_in(self, soc_pct: int) -> None:
+        """Feed-in First, med lägsta nivå på nuvarande nivå så att batteriet inte töms ut på nätet."""
+        st = self._state(self.e.work_mode)
+        options = st.attributes.get("options") or []
+        if options and FEED_IN not in options:
+            await self.hold(soc_pct)           # läget finns inte på den här anläggningen
+            return
+        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=3.0)
+        await self._set_mode(FEED_IN)
+
+    async def normal(self) -> None:
+        await self._set_mode(SELF_USE)
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, self.min_soc_pct, tolerance=0.5)
+        await self.limit_discharge(None)
+
+    async def release(self) -> None:
+        """Som normal, men skrivs även om AXOS nyss skrev något: ett släpp får aldrig fastna i skrivskyddet."""
+        await self._set_mode(SELF_USE, force=True)
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, self.min_soc_pct, tolerance=0.5, force=True)
+        await self.limit_discharge(None)
+
+    async def limit_discharge(self, amps: float | None) -> None:
+        if not self._loaded:
+            saved = await self._store.async_load() or {}
+            self._original_current = saved.get("original_current")
+            self._loaded = True
+        if amps is None:
+            if self._original_current is None:
+                return
+            await self._set_number("max_discharge_current", self.e.max_discharge_current,
+                                   self._original_current, tolerance=0.0, force=True)
+            self._original_current = None
+            await self._store.async_save({"original_current": None})
+            return
+        if self._original_current is None:
+            self._original_current = self._number(self.e.max_discharge_current)
+            await self._store.async_save({"original_current": self._original_current})
+        await self._set_number("max_discharge_current", self.e.max_discharge_current,
+                               amps, tolerance=0.5)

@@ -1,0 +1,916 @@
+"""Räknar planen: hämtar data från HA, kör planeraren, håller senaste planen."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, time as dtime, timedelta
+from pathlib import Path
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from . import migrate
+from .const import (CONF_PRICE_ENTITY, CONF_CAPACITY, CONF_CAPACITY_DETECTED, CONF_MAX_POWER, CONF_MAX_POWER_DETECTED, CONF_EV_ENTITY, CONF_LOAD_ENTITY, CONF_QUIET_END, CONF_QUIET_HOURS,
+                    CONF_QUIET_START, CONF_SOLAR_ENTITY, DEFAULT_SCAN_MINUTES, DOMAIN)
+from .controller import AxosController, plan_age_s, Report
+from .alerts import async_alert
+from .prices import CorePriceSource, core_nordpool_entry
+from .core import ev_cars, ev_settings
+from .ev_charge import (DEADLINE_MARGIN_MIN, best_block_start, target_hold, required_hours, NEED_BUFFER, POWER_FACTOR, EvChargerControl, decide, next_ready_by,
+                        slack_needed)
+from .model_runtime import ModelRuntime, find_battery_power, power_kw
+from .core import planner
+from .core.ev_protect import EvConfig, EvProtector
+from .core.comparison import ComparisonEngine
+from .core import comparison
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .drivers.foxess_cloud import CloudClient, FoxessCloudDriver
+from .drivers.generic_entities import GenericConfig, GenericEntitiesDriver
+from .drivers.foxess_modbus import FoxessModbusDriver, FoxessModbusEntities
+from .const import (CONF_GEN_CHARGE, CONF_GEN_FEEDIN, CONF_GEN_HOLD, CONF_GEN_MINSOC, CONF_GEN_MODE, CONF_GEN_NORMAL,
+                    CONF_GEN_POWER, INVERTER_GENERIC)
+from .const import CONF_EV_ONE_BLOCK, CONF_API_KEY, CONF_SERIAL, INVERTER_FOXESS_CLOUD, INVERTER_FOXESS_MODBUS, CONF_INVERTER, CONF_EV_PROTECT, CONF_EV_THRESHOLD_KW, CONF_SOC_ENTITY
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.storage import Store
+from .core.power_learn import resolve_start_kw
+from .core.charge_watch import NOT_CHARGING, OK, ChargeWatch
+from .core.fuse_guard import FuseGuard
+from .const import CONF_PHASE_CURRENTS, CONF_PHASE_POWERS, CONF_SOLAR_ENTITY
+from .const import (CONF_EV_BATTERY_KWH, CONF_EV_SOC_ENTITY, EV_CHARGE_EFFICIENCY, CONF_EV_MAX_KW, CONF_EV_SWITCH_ENTITY, EV_DEFAULT_MAX_KW, CONF_BATTERY_TYPE, CONF_BATTERY_POWER_ENTITY, CONF_CHARGED_ENTITY, CONF_DISCHARGED_ENTITY, CONF_POWER_CALIBRATE,
+                    CONF_TEMP_ENTITY)
+from .validate import battery_type_note, MAX_C_RATE, MAX_POWER_KW, sanitize_cfg
+from .data import _kw, _num, build_live_input
+from homeassistant.components import persistent_notification
+from .history import async_load_history
+from .solar import OpenMeteoSource, async_solar_watts, observation
+
+_LOGGER = logging.getLogger(__name__)
+
+SHADOW_RECOMMENDED_DAYS = 7
+
+
+class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass, _LOGGER, name=DOMAIN, config_entry=entry,
+            update_interval=timedelta(minutes=DEFAULT_SCAN_MINUTES),
+        )
+        self.entry = entry
+        self._core_prices = CorePriceSource(hass)
+        self.ev_soc_suspect = False
+        self._no_solar_told = False
+        self._open_meteo = OpenMeteoSource(hass)
+        self._probe: dict[str, Any] | None = None
+        self._probe_last: datetime | None = None
+        self.last_mode: str | None = None
+        self.history_source = "saknas"
+        self._solar_state = Path(hass.config.path(".storage", "axos_solar_state.json"))
+        conf = self.conf
+        configured = float(conf.get(CONF_CAPACITY) or 0)
+        nominal = configured or float(conf.get(CONF_CAPACITY_DETECTED) or 0)
+        self.model = ModelRuntime(
+            hass, entry.entry_id, nominal_kwh=nominal, auto=configured <= 0,
+            charge_eff=float(conf.get("charge_efficiency", 0.95)),
+            discharge_eff=float(conf.get("discharge_efficiency", 0.95)))
+        self.ev_need_kwh = 0.0                              # kundens behov: så mycket ska bilen ladda
+        self.ev_ready = dtime(7, 0)                         # kundens standard klar-tid
+        self.ev_target_pct = 80.0                           # standardmål, procent
+        self.ev_floor_pct = 30.0                            # under denna nivå laddas bilen direkt (0 = av)
+        self.ev_charge_now_since: datetime | None = None    # "Ladda direkt": ingen paus förrän målet nåtts
+        self.ev_once_pct = 0.0                              # engångsmål (0 = inget)
+        self.ev_once_ready: datetime | None = None          # engångsmålets klar-tid
+        self.ev_source = "av"
+        self.ev_car_index = 0                               # vald bil när flera bilar delar laddboxen
+        self.ev_charger: EvChargerControl | None = None     # finns bara medan billaddningsstyrningen är på
+        self._last_ev_tick: datetime | None = None
+        self._ev_on_since: datetime | None = None
+        self.ev_not_charging = False
+        self.ev_control_reason = ""
+        self._release_retry: AxosController | None = None   # gav upp men växelriktaren är inte släppt än
+        self._gave_up_alerted = False
+        self.charge_watch = ChargeWatch()   # laddar batteriet verkligen när AXOS sagt till?
+        self._conflict_alerted = False      # något annat ändrar växelriktaren
+        self.fuse_guard = FuseGuard()       # belastningsskydd för huvudsäkringen
+        self._tick_lock = asyncio.Lock()    # en styrrunda i taget, även när belastningsskyddet väcker en extra
+        self._fuse_fast_at: datetime | None = None
+        self._soc_live = False                              # bilens nivå har ändrats under en laddning AXOS sett
+        self._target_hold = False                           # AXOS har pausat laddningen för att bilen nått målet
+        self._block_started = False                         # ett sammanhängande block har börjat: pausa aldrig mer
+        self._block_start: datetime | None = None
+        self._ev_alert_date = None
+        self.controller: AxosController | None = None      # finns bara medan styrningen är på
+        self.control_listeners: list = []
+        self.comparison = ComparisonEngine()                # jämförelsen mellan olika batteristyrningar (simulerad)
+        self._comparison_store = Store(hass, 1, f"axos_energy_comparison_{entry.entry_id}")
+        self._comparison_saved: datetime | None = None
+
+    async def async_load_comparison(self) -> None:
+        try:
+            self.comparison = ComparisonEngine(await self._comparison_store.async_load())
+        except Exception as err:   # noqa: BLE001 - trasig sparfil: börja om, jämförelsen är inte kritisk
+            _LOGGER.warning("Jämförelsens sparade data gick inte att läsa, börjar om: %s", err)
+            self.comparison = ComparisonEngine()
+
+    async def async_save_comparison(self, force: bool = False) -> None:
+        now = datetime.now().astimezone()
+        if not force and (not self.comparison.dirty or (self._comparison_saved and (now - self._comparison_saved).total_seconds() < 300)):
+            return
+        self._comparison_saved = now
+        self.comparison.dirty = False
+        await self._comparison_store.async_save(self.comparison.state)
+
+    # Kända sensorer där EMHASS publicerar batteriplanen (positivt = urladdning, i W). Hittas någon finns EMHASS i huset.
+    EMHASS_SENSORS = ("sensor.p_batt_forecast", "sensor.p_batt_forecast_battery0")
+    OTHER_FRESH_S = 90 * 60
+
+    def comparison_other(self) -> tuple[str | None, str]:
+        """Vilken sensor jämförelsen använder för ett annat system: (entitet, hur vi fick den). Inställd går före upptäckt."""
+        chosen = self.conf.get("compare_other_entity")
+        if chosen:
+            return str(chosen), "vald av dig"
+        for entity_id in self.EMHASS_SENSORS:
+            st = self.hass.states.get(entity_id)
+            if st is not None and str(st.attributes.get("unit_of_measurement", "")).strip().lower() in ("w", "kw"):
+                return entity_id, "hittad automatiskt"
+        return None, ""
+
+    @property
+    def comparison_other_on(self) -> bool:
+        return self.comparison_other()[0] is not None
+
+    def comparison_other_name(self) -> str:
+        name = str(self.conf.get("compare_other_name") or "").strip()
+        if name:
+            return name
+        entity_id, how = self.comparison_other()
+        return "EMHASS" if how == "hittad automatiskt" else "Annat system"
+
+    def _other_power_kw(self, now: datetime) -> float | None:
+        """Det andra systemets önskade batterieffekt i kW (+ = urladdning), eller None om det inte har något färskt värde.
+
+        Först sensorns eget värde (det en automation skulle läsa), om det är färskt. Annars systemets schema för just nu.
+        Aldrig en gissning: saknas båda räknas minuten inte alls för det systemet.
+        """
+        entity_id, _ = self.comparison_other()
+        st = self.hass.states.get(entity_id) if entity_id else None
+        if st is None:
+            return None
+        unit = str(st.attributes.get("unit_of_measurement", "")).strip().lower()
+        scale = 0.001 if unit == "w" else 1.0
+        value = None
+        touched = max(st.last_updated, getattr(st, "last_reported", st.last_updated))
+        if (now - touched).total_seconds() <= self.OTHER_FRESH_S:
+            value = _kw(self.hass, entity_id)
+        if value is None:
+            raw = comparison.scheduled_value(st.attributes.get("battery_scheduled_power"), now)
+            value = raw * scale if raw is not None else None
+        if value is not None and not self.conf.get("compare_other_positive_discharge", True):
+            value = -value
+        return value
+
+    def comparison_params(self) -> dict[str, float]:
+        cfg = {**planner.DEFAULTS, **self._planner_cfg()}
+        return {"capacity_kwh": cfg["battery_capacity_kwh"], "soc_min_pct": cfg["soc_min_pct"],
+                "soc_max_pct": cfg["soc_max_pct"], "max_power_kw": cfg["max_battery_power_kw"],
+                "charge_eff": cfg["charge_efficiency"], "discharge_eff": cfg["discharge_efficiency"],
+                "degradation_sek_kwh": cfg["degradation_sek_per_kwh"]}
+
+    def _current_prices(self, now: datetime) -> tuple[float | None, float | None]:
+        """Köp- och säljpris för kvarten vi är i, ur planen (samma avgifter som planeringen)."""
+        for slot in ((self.data or {}).get("optimizer") or {}).get("plan", []):
+            try:
+                start = datetime.fromisoformat(str(slot["start"]))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=now.tzinfo)
+                if start <= now < start + timedelta(minutes=15):
+                    return float(slot["buy_price_sek_kwh"]), float(slot["sell_price_sek_kwh"])
+            except (KeyError, TypeError, ValueError):
+                continue
+        return None, None
+
+    def _comparison_tick(self, now: datetime) -> None:
+        conf = self.conf
+        decision = ((self.data or {}).get("optimizer") or {}).get("current_decision") or {}
+        buy, sell = self._current_prices(now)
+        other_on = self.comparison_other_on
+        other_kw = self._other_power_kw(now) if other_on else None
+        counted = self.comparison.tick(
+            now, load_kw=_kw(self.hass, conf.get(CONF_LOAD_ENTITY)), solar_kw=_kw(self.hass, conf.get(CONF_SOLAR_ENTITY)),
+            buy=buy, sell=sell, mode=str(decision.get("axos_mode") or ""), power_kw=decision.get("axos_power_kw") or 0.0,
+            plan_age_s=plan_age_s((self.data or {}).get("generated_at"), now), real_soc=_num(self.hass, conf.get(CONF_SOC_ENTITY)),
+            p=self.comparison_params(), other_kw=other_kw, other_on=other_on)
+        if counted:
+            self.async_update_listeners()
+
+    @property
+    def control_on(self) -> bool:
+        return self.controller is not None
+
+    @property
+    def control_report(self) -> Report | None:
+        return self.controller.report if self.controller else None
+
+    def _refusal(self) -> str | None:
+        """Varför styrningen inte får slås på just nu (på svenska, så att användaren förstår), annars None."""
+        conf = self.conf
+        heos = migrate.heos_is_controlling(self.hass)
+        if heos:
+            return (f"HEOS styr fortfarande batteriet ({heos}). Stäng av Styr batteriet i HEOS först, så att två "
+                    "system aldrig styr samma växelriktare samtidigt.")
+        if conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD:
+            if not conf.get(CONF_API_KEY) or not conf.get(CONF_SERIAL):
+                return "API-nyckel eller serienummer för FoxESS Cloud saknas. Ändra under Konfigurera."
+            return self._plan_refusal()
+        if conf.get(CONF_INVERTER) == INVERTER_GENERIC:
+            names = [x for x in (conf.get(CONF_GEN_MODE), conf.get(CONF_GEN_POWER), conf.get(CONF_GEN_MINSOC)) if x]
+            missing = [n for n in names if (st := self.hass.states.get(n)) is None or st.state in ("unknown", "unavailable")]
+            if missing:
+                return "Växelriktarens styrentiteter saknas eller är otillgängliga: " + ", ".join(missing)
+            return self._plan_refusal()
+        e = FoxessModbusEntities()
+        names = (e.work_mode, e.force_charge_power, e.min_soc_on_grid, e.max_discharge_current)
+        missing = []
+        for entity_id in names:
+            st = self.hass.states.get(entity_id)
+            if st is None or st.state in ("unknown", "unavailable"):
+                missing.append(entity_id)
+        if missing:
+            return "Växelriktarens styrentiteter saknas eller är otillgängliga: " + ", ".join(missing)
+        return self._plan_refusal()
+
+    def _plan_refusal(self) -> str | None:
+        if not self.data:
+            return "Det finns ingen plan än."
+        age = plan_age_s(self.data.get("generated_at"), datetime.now().astimezone())
+        if age is None or age > 20 * 60:
+            return "Planen är för gammal. Vänta tills nästa plan har räknats."
+        return None
+
+    def ev_request(self, now: datetime) -> dict[str, Any]:
+        """Vad bilen ska ha och när. Engångsmål (t.ex. 100 % till 16:00) går före standardmålet (t.ex. 80 % till 07:00).
+
+        Behovet i kWh räknas från bilens batterinivå om kunden har gett AXOS den (sensor och batteristorlek). Annars
+        gäller kundens egen kWh-siffra. Vet AXOS inget om bilens nivå och finns ingen kWh-siffra planerar den ingenting.
+        """
+        # Ett passerat engångsmål är förbrukat
+        if self.ev_once_ready is not None and self.ev_once_ready <= now:
+            self.ev_once_pct, self.ev_once_ready = 0.0, None
+        once = self.ev_once_pct > 0 and self.ev_once_ready is not None
+        target = self.ev_once_pct if once else self.ev_target_pct
+        ready = self.ev_once_ready if once else ev_settings.ready_by(now, self.ev_ready, ev_settings.weekend_time(self.conf))
+        need, self.ev_source, self.ev_car_soc = 0.0, "av", None
+        car = self.active_car()
+        cap = car["battery_kwh"]
+        soc = _num(self.hass, car["soc_entity"])
+        st_car = self.hass.states.get(car["soc_entity"] or "")
+        unit = str(st_car.attributes.get("unit_of_measurement", "")).strip() if st_car else ""
+        if unit not in ("%", ""):
+            soc = None            # t.ex. kWh eller km: inte en nivå i procent, och får aldrig läsas som det
+        elif unit == "" and soc is not None and 0 < soc < 1:
+            soc = None            # utan enhet och mellan 0 och 1: troligen en andel (0,55 = 55 %), alltså inte att gissa
+        if self.ev_soc_suspect:
+            soc = None            # sensorn ändras inte medan bilen laddar: fel sensor, lita inte på den
+        if soc is not None and 0 <= soc <= 100 and cap > 0:
+            self.ev_car_soc = soc
+            need = max(0.0, (target - soc) / 100 * cap / EV_CHARGE_EFFICIENCY)
+            self.ev_source = ("engångsmål" if once else "standardmål") + " från bilens nivå"
+        elif self.ev_need_kwh > 0:
+            need = self.ev_need_kwh
+            self.ev_source = "kWh angivet för hand"
+        elif self.ev_soc_suspect:
+            self.ev_source = "bilens nivå ändras inte medan bilen laddar (fel sensor?)"
+        elif car["soc_entity"] and cap > 0:
+            self.ev_source = "bilens nivå är okänd just nu"
+        self.ev_effective_need = need
+        self.ev_ready_by = ready
+        self.ev_target_used = target
+        # Planeraren får säkerhetsmarginaler: lite mer energi, lägre effekt och tidigare klar-tid än kunden angett.
+        return {"need_kwh": need * NEED_BUFFER, "max_kw": self.ev_max_kw() * POWER_FACTOR,
+                "ready_by": (ready - timedelta(minutes=ev_settings.margin_minutes(self.conf))).isoformat(),
+                "rules": ev_settings.rules(self.conf, self.hass.config.time_zone)}
+
+    def _ev_commitment(self) -> bool:
+        """Har kunden bett AXOS ta ansvar för bilen? Då ska brister i bilplaneringen sägas högt."""
+        return bool(self.ev_charger or any(c["soc_entity"] or c["battery_kwh"] > 0 for c in self.ev_cars())
+                    or self.ev_need_kwh > 0)
+
+    def ev_summary(self, now: datetime) -> dict[str, Any]:
+        """Klartext om bilen: planeras den att bli laddad, och hinner den? (state, skäl, problem)"""
+        plan = (self.data or {}).get("optimizer") or {}
+        status = plan.get("ev_status")
+        ev = plan.get("ev") or {}
+        commit = self._ev_commitment()
+        need, ready = self.ev_effective_need, self.ev_ready_by
+        out = {"state": "", "reason": "", "problem": False, "commitment": commit}
+        if self.ev_charger is not None and self.ev_charger.vanished_while_paused:
+            out.update(state="LADDBOXEN FÖRSVANN UNDER PAUS", problem=True, reason=(
+                "Laddboxens brytare är inte tillgänglig medan AXOS hade pausat laddningen. Bilen laddar troligen inte nu. "
+                "Kontrollera laddboxen, eller starta laddningen i laddboxens egen app."))
+        elif self.ev_not_charging:
+            out.update(state="BILEN LADDAR INTE", problem=True, reason=(
+                "Laddningen ska vara igång men bilen drar ingen effekt. Är bilen inkopplad och är laddboxen påslagen?"))
+        elif need <= 0.05 and self.ev_source.startswith(("standardmål", "engångsmål")):
+            held = " AXOS har pausat laddningen tills nivån sjunker eller elen blir billig nog för extra laddning." if self._target_hold else ""
+            out.update(state="Bilen är redan på målet", reason=f"Bilens nivå {self.ev_car_soc:g} % räcker för målet {self.ev_target_used:g} %." + held)
+        elif need <= 0.05:
+            reason = ("AXOS kan inte läsa bilens batterinivå just nu." if "okänd" in self.ev_source else
+                      "AXOS vet inte hur mycket bilen behöver. Ange bilens batterinivå (sensor och batteristorlek) "
+                      "eller fyll i kWh för hand.")
+            out.update(state="INGEN LADDNING PLANERAD AV AXOS", reason=reason + " Laddboxen laddar som vanligt, men AXOS planerar och pausar ingenting.",
+                       problem=commit)
+        elif status == "planerad" and ev.get("unmet_kwh", 0) > 0.5:
+            out.update(state="VARNING: BILEN HINNER INTE BLI FULL", problem=True, reason=(
+                f"Det saknas ca {ev['unmet_kwh']:.0f} kWh till klar-tiden {ready:%H:%M}. Starta laddningen nu eller flytta klar-tiden. "
+                "AXOS laddar så mycket det går."))
+        elif status == "planerad":
+            slots = [x for x in plan.get("plan", []) if x.get("ev_kw", 0) > 0.01]
+            first = slots[0]["start"][11:16] if slots else "?"
+            avoided = any(x.get("ev_avoid") for x in slots)
+            out.update(state=f"Planerad: klar {ready:%H:%M}", reason=(
+                f"Laddar från ca {first}, målet {self.ev_target_used:g} % (källa: {self.ev_source}). "
+                + ("Delar av laddningen ligger utanför dina önskemål om pris eller tid, eftersom bilen annars inte hinner bli klar. "
+                   if avoided else "")
+                + (self.ev_control_reason if self.ev_charger else "Laddboxen styrs inte av AXOS: den laddar som vanligt.")))
+        else:
+            out.update(state="AXOS styr inte laddningen just nu", reason=(
+                f"Plan för bilen saknas ({status}). Laddboxen laddar som vanligt och AXOS pausar ingenting. "
+                f"Klar-tid {ready:%H:%M}." if ready else f"Plan för bilen saknas ({status})."))
+        return out
+
+    ev_car_soc: float | None = None
+    ev_effective_need: float = 0.0
+    ev_ready_by: datetime | None = None
+    ev_target_used: float = 0.0
+
+    def _charge_now_active(self, now: datetime) -> bool:
+        since = self.ev_charge_now_since
+        if since is None:
+            return False
+        if (now - since).total_seconds() > 12 * 3600 or self.ev_effective_need <= 0.05:
+            self.ev_charge_now_since = None            # klart (målet nått) eller för länge sedan: släpp
+            return False
+        return True
+
+    async def async_set_charge_now(self, on: bool) -> None:
+        self.ev_charge_now_since = datetime.now().astimezone() if on else None
+        self.async_update_listeners()
+        if on:
+            await self.async_control_tick()
+
+    async def async_set_ev_floor(self, pct: float) -> None:
+        self.ev_floor_pct = min(100.0, max(0.0, pct)) if pct == pct else 0.0
+        await self.async_request_refresh()
+
+    async def async_set_ev_target(self, pct: float) -> None:
+        self.ev_target_pct = min(100.0, max(0.0, pct)) if pct == pct else 80.0
+        await self.async_request_refresh()
+
+    async def async_set_ev_once(self, pct: float | None = None, ready: datetime | None = None) -> None:
+        if pct is not None:
+            self.ev_once_pct = min(100.0, max(0.0, pct)) if pct == pct else 0.0
+        if ready is not None:
+            self.ev_once_ready = ready
+        await self.async_request_refresh()
+
+    def ev_cars(self) -> list[dict[str, Any]]:
+        return ev_cars.cars(self.conf)
+
+    def active_car(self) -> dict[str, Any]:
+        return ev_cars.pick(self.ev_cars(), self.ev_car_index)
+
+    async def async_set_ev_car(self, name: str) -> None:
+        """Byt bil (t.ex. din eller partnerns). Allt som hör till bilens nivå börjar om, laddboxen rörs inte."""
+        car = ev_cars.by_name(self.ev_cars(), name)
+        if car is None:
+            raise ServiceValidationError(f"Okänd bil: {name}")
+        if car["index"] != self.ev_car_index:
+            self.ev_car_index = car["index"]
+            self._probe, self._probe_last, self.ev_soc_suspect = None, None, False
+            self._soc_live, self._target_hold = False, False
+            self._block_started, self._block_start = False, None
+            self.async_update_listeners()
+            await self.async_request_refresh()
+
+    def ev_max_kw(self) -> float:
+        """Laddeffekt: kundens värde, annars det AXOS lärt sig av bilens laddningar, annars 3,7 kW."""
+        configured = self.active_car()["max_kw"]
+        if configured > 0:
+            return configured
+        learned = self.model.ev.profiles
+        return max(learned) if learned else EV_DEFAULT_MAX_KW
+
+    async def async_set_ev_need(self, kwh: float) -> None:
+        self.ev_need_kwh = min(300.0, max(0.0, kwh)) if kwh == kwh else 0.0
+        await self.async_request_refresh()
+
+    async def async_set_ev_ready(self, ready: dtime) -> None:
+        self.ev_ready = ready
+        await self.async_request_refresh()
+
+    def _ev_refusal(self) -> str | None:
+        if not self.conf.get(CONF_EV_SWITCH_ENTITY):
+            return ("Välj laddboxens på/av-brytare under Inställningar, Enheter och tjänster, AXOS Energy, Konfigurera. "
+                    "Utan den kan AXOS visa planen för bilen men inte styra laddningen.")
+        st = self.hass.states.get(self.conf[CONF_EV_SWITCH_ENTITY])
+        if st is None or st.state in ("unknown", "unavailable"):
+            return "Laddboxens brytare finns inte eller är otillgänglig just nu."
+        return None
+
+    async def async_set_ev_control(self, on: bool) -> None:
+        if not on:
+            if self.ev_charger:
+                charger, self.ev_charger = self.ev_charger, None
+                await charger.release()
+                self.async_update_listeners()
+            return
+        if self.ev_charger:
+            return
+        reason = self._ev_refusal()
+        if reason:
+            raise ServiceValidationError(reason)
+        charger = EvChargerControl(self.hass, self.conf[CONF_EV_SWITCH_ENTITY],
+                                   Store(self.hass, 1, f"axos_energy_ev_charger_{self.entry.entry_id}"))
+        await charger.async_load()
+        self.ev_charger = charger
+        await self.async_control_tick()
+        self.async_update_listeners()
+
+    async def _probe_ev_soc(self, now: datetime, ev_kw: float | None) -> None:
+        """Ändras bilens nivå aldrig fast bilen laddar? Då är det troligen fel sensor (t.ex. 12 V-batteriet)."""
+        entity = self.active_car()["soc_entity"]
+        if not entity or ev_kw is None:
+            return
+        soc = _num(self.hass, entity)
+        last, self._probe_last = self._probe_last, now
+        if soc is None or ev_kw < 0.5 or last is None:
+            if ev_kw is not None and ev_kw < 0.1 and self._probe is not None and (
+                    now - self._probe["last_charge"]).total_seconds() > 600:
+                self._probe = None                                   # ny laddning börjar om från början
+                if not self._target_hold:
+                    self._soc_live = False
+            return
+        hours = min(120.0, (now - last).total_seconds()) / 3600
+        if self._probe is None:
+            self._probe = {"soc0": soc, "kwh": 0.0, "last_charge": now}
+        self._probe["kwh"] += ev_kw * hours
+        self._probe["last_charge"] = now
+        if abs(soc - self._probe["soc0"]) >= 1.0:
+            self._soc_live = True
+            if self.ev_soc_suspect:
+                self.ev_soc_suspect = False
+                self.async_update_listeners()
+            self._probe = {"soc0": soc, "kwh": 0.0, "last_charge": now}
+        elif not self.ev_soc_suspect and self._probe["kwh"] >= 3.0:
+            self.ev_soc_suspect = True
+            self.async_update_listeners()
+            await async_alert(
+                self.hass, self.conf, "AXOS: bilens nivå ändras inte",
+                "Bilen har laddat flera kWh men sensorn du valt för bilens batterinivå har inte ändrats. Det är troligen fel "
+                "sensor, t.ex. 12 V-batteriet (hos Kia och Hyundai ska du välja EV Battery Level). AXOS litar inte på den "
+                "just nu och bilen laddas som vanligt. Byt sensor under Konfigurera.", "axos_energy_ev_soc_suspect")
+
+    async def _ev_tick(self, now: datetime, ev_kw: float | None) -> None:
+        """Räkna ner behovet med det som faktiskt laddats, och styr laddboxen efter planen."""
+        last, self._last_ev_tick = self._last_ev_tick, now
+        if ev_kw is not None and ev_kw > 0.1 and last is not None and self.ev_need_kwh > 0:
+            hours = min(120.0, (now - last).total_seconds()) / 3600
+            self.ev_need_kwh = max(0.0, self.ev_need_kwh - ev_kw * hours)
+            if self.ev_need_kwh < 0.1:
+                self.ev_need_kwh = 0.0
+            self.async_update_listeners()
+        await self._probe_ev_soc(now, ev_kw)
+        charger = self.ev_charger
+        if not charger:
+            return
+        self.ev_request(now)                             # färskt behov (bilens nivå ändras hela tiden)
+        plan = (self.data or {}).get("optimizer") or {}
+        age = plan_age_s((self.data or {}).get("generated_at"), now)
+        decision = plan.get("current_decision") or {}
+        if await self._stop_at_target(now, plan, age):
+            return
+        if (self.ev_effective_need <= 0.05 or age is None or age > 20 * 60 or plan.get("ev_status") != "planerad"):
+            if self.ev_effective_need <= 0.05:
+                self._block_started, self._block_start = False, None
+            await charger.release()                      # inget att styra, eller planen är opålitlig: släpp
+            return
+        plan_ok = age is not None and age <= 20 * 60 and plan.get("ev_status") == "planerad"
+        wants = float(decision.get("ev_kw") or 0.0) > 0.05
+        block_note = ""
+        if self.conf.get(CONF_EV_ONE_BLOCK) and self.ev_ready_by is not None:
+            # Ett enda sammanhängande block: AXOS pausar högst före starten och aldrig efter den (bilar som ogillar
+            # att laddningen slås av och på flera gånger per natt).
+            if self._block_started or (ev_kw is not None and ev_kw > 0.3 and not charger.we_turned_off and wants):
+                self._block_started, wants = True, True
+            else:
+                hours = required_hours(self.ev_effective_need, self.ev_max_kw())
+                self._block_start = best_block_start(plan.get("plan", []), now, self.ev_ready_by - timedelta(minutes=ev_settings.margin_minutes(self.conf)), hours)
+                if self._block_start is not None:
+                    wants = now >= self._block_start
+                    self._block_started = wants
+                    block_note = f" (ett sammanhängande block, start {self._block_start:%H:%M})"
+        action, why = decide(
+            now, need_kwh=self.ev_effective_need, max_kw=self.ev_max_kw(), ready_by=self.ev_ready_by, plan_ok=plan_ok,
+            plan_wants_charge=wants, paused_since=charger.paused_since,
+            car_soc_pct=self.ev_car_soc, floor_pct=self.ev_floor_pct, charge_now=self._charge_now_active(now),
+            min_slack_h=slack_needed(charger.last_unavailable, now), margin_min=ev_settings.margin_minutes(self.conf))
+        self.ev_control_reason = why + block_note
+        if action == "release":
+            await charger.release()
+        else:
+            await charger.apply(now, action == "on", why)
+        # Bilen ska ladda men drar ingen effekt: troligen inte inkopplad. Säg det högt.
+        self.ev_not_charging = False
+        if action == "on" and ev_kw is not None:
+            self._ev_on_since = self._ev_on_since or now
+            if (now - self._ev_on_since).total_seconds() > 15 * 60 and ev_kw < 0.3:
+                self.ev_not_charging = True
+        else:
+            self._ev_on_since = None
+
+    async def _stop_at_target(self, now: datetime, plan: dict[str, Any], age: float | None) -> bool:
+        """Valfritt: pausa laddningen när bilen nått målet (annars laddar bilen tills den själv är full).
+
+        Fail-safe: bara när bilens nivå är känd, färsk och bevisat levande. Går något fel släpps laddboxen och bilen
+        laddar som vanligt. Returnerar True om AXOS skötte laddboxen i det här läget (pausade eller släppte).
+        """
+        charger = self.ev_charger
+        if not self.conf.get("ev_stop_at_target") or charger is None:
+            self._target_hold = False
+            return False
+        from_car = self.ev_source.endswith("från bilens nivå") and self.ev_car_soc is not None and not self.ev_soc_suspect
+        if not from_car or self._charge_now_active(now) or self.ev_target_used <= 0:
+            if self._target_hold:
+                self._target_hold = False
+                await charger.release()
+            return False
+        if self.ev_floor_pct > 0 and self.ev_car_soc < self.ev_floor_pct:
+            self._target_hold = False
+            return False
+        st = self.hass.states.get(self.active_car()["soc_entity"] or "")
+        sensor_age = (now - st.last_updated).total_seconds() if st is not None else None
+        price_now = None
+        rows = plan.get("plan") or []
+        if age is not None and age <= 20 * 60 and rows:
+            try:
+                price_now = float(rows[0]["buy_price_sek_kwh"])
+            except (KeyError, TypeError, ValueError):
+                price_now = None
+        try:
+            bonus_price = float(self.conf.get("ev_bonus_price") or 0.0)
+            bonus_target = float(self.conf.get("ev_bonus_target_pct") or 100.0)
+        except (TypeError, ValueError):
+            bonus_price, bonus_target = 0.0, 100.0
+        pause, why = target_hold(
+            holding=self._target_hold, soc=self.ev_car_soc, target_pct=self.ev_target_used, sensor_live=self._soc_live,
+            sensor_age_s=sensor_age, bonus_on=bool(self.conf.get("ev_bonus_on")), bonus_price=bonus_price,
+            price_now=price_now, bonus_target_pct=bonus_target)
+        if pause:
+            self._target_hold = True
+            self.ev_control_reason = why
+            await charger.apply(now, False, why)
+            return True
+        was_holding = self._target_hold
+        if was_holding and why.startswith("billig el"):
+            self.ev_control_reason = why                  # extra laddning: bilen laddar, pausen kvarstår som läge
+            await charger.release()
+            return True
+        self._target_hold = False           # den vanliga planeringen tar över (och släpper om behovet är slut)
+        return False
+
+    async def _ev_alert(self, now: datetime) -> None:
+        """Säg högt när bilen INTE planeras att bli full. Högst en gång per dygn och sort, och bara efter kl 15 (kvällen
+        före) eller direkt vid varning om att bilen inte hinner."""
+        summary = self.ev_summary(now)
+        if not (summary["problem"] and summary["commitment"]):
+            return
+        urgent = summary["state"].startswith(("VARNING", "BILEN LADDAR INTE", "LADDBOXEN FÖRSVANN"))
+        if not urgent and now.hour < 15:
+            return
+        key = (now.date(), summary["state"][:12])
+        if key == self._ev_alert_date:
+            return
+        self._ev_alert_date = key
+        when = f"Bilen ska vara klar {self.ev_ready_by:%a %H:%M}. " if self.ev_ready_by else ""
+        await async_alert(self.hass, self.conf, f"⚠️ AXOS: {summary['state']}",
+                          f"**{summary['state']}**\n\n{when}{summary['reason']}", "axos_energy_ev_problem", urgent=urgent)
+
+    async def async_set_control(self, on: bool) -> None:
+        self._release_retry = None                      # ett nytt på/av tar över: inget gammalt släpp ska ligga och försöka
+        self._gave_up_alerted = False
+        if not on:
+            if self.controller:
+                controller, self.controller = self.controller, None
+                await controller.release()
+                self.async_update_listeners()
+            return
+        if self.controller:
+            return
+        reason = self._refusal()
+        if reason:
+            raise ServiceValidationError(reason)
+        cfg = self._planner_cfg()
+        if self.conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD:
+            driver = FoxessCloudDriver(
+                CloudClient(async_get_clientsession(self.hass), self.conf[CONF_API_KEY], self.conf[CONF_SERIAL]),
+                min_soc_pct=cfg["soc_min_pct"], max_soc_pct=cfg["soc_max_pct"], max_power_kw=cfg["max_battery_power_kw"])
+        elif self.conf.get(CONF_INVERTER) == INVERTER_GENERIC:
+            driver = GenericEntitiesDriver(
+                self.hass, self.entry.entry_id,
+                GenericConfig(
+                    mode_entity=self.conf[CONF_GEN_MODE], normal_option=self.conf[CONF_GEN_NORMAL],
+                    charge_option=self.conf[CONF_GEN_CHARGE], hold_option=self.conf.get(CONF_GEN_HOLD),
+                    feed_in_option=self.conf.get(CONF_GEN_FEEDIN), power_entity=self.conf.get(CONF_GEN_POWER),
+                    min_soc_entity=self.conf.get(CONF_GEN_MINSOC)),
+                min_soc_pct=cfg["soc_min_pct"], max_soc_pct=cfg["soc_max_pct"], max_power_kw=cfg["max_battery_power_kw"])
+        else:
+            driver = FoxessModbusDriver(
+                self.hass, self.entry.entry_id, min_soc_pct=cfg["soc_min_pct"], max_soc_pct=cfg["soc_max_pct"],
+                max_power_kw=cfg["max_battery_power_kw"])
+        ev = EvProtector(EvConfig(
+            threshold_kw=float(self.conf.get(CONF_EV_THRESHOLD_KW, 1.0)), min_soc_pct=cfg["soc_min_pct"],
+            mode="freeze"))
+        if not self.conf.get(CONF_EV_PROTECT, True):
+            ev.cfg.mode = "allow"
+        old = "automation.heos_live_batteristyrning"
+        if self.hass.states.is_state(old, "on"):
+            # Bara en varning, ingen spärr: den gamla automationen finns bara hos de första användarna.
+            persistent_notification.async_create(
+                self.hass, f"Den gamla styrningen ({old}) är fortfarande på. Två system som styr samma växelriktare "
+                "motarbetar varandra. Slå av en av dem.", title="AXOS: två styrningar", notification_id="axos_energy_two")
+        if self.model.power is not None and self.conf.get(CONF_POWER_CALIBRATE, True):
+            driver.max_power_kw = self.model.power.limit_kw        # växelriktaren får be om provvärdet
+        self.controller = AxosController(driver, ev, soc_min_pct=cfg["soc_min_pct"], soc_max_pct=cfg["soc_max_pct"],
+                                         min_grid_charge_kw=cfg.get("min_grid_charge_kw", 1.0))
+        if self.model.power is not None and self.conf.get(CONF_POWER_CALIBRATE, True):
+            self.controller.power_for_command = lambda kw: self.model.power.command_kw(kw) if self.model.power else kw
+        days = self.model.days_installed(datetime.now().astimezone())
+        if days < SHADOW_RECOMMENDED_DAYS:
+            persistent_notification.async_create(
+                self.hass,
+                f"AXOS har bara varit installerat i {days} dygn. Vi rekommenderar att du låter AXOS planera utan att "
+                f"styra i ungefär en vecka först: då hinner den lära sig ditt hus, din sol och dina priser, och du kan "
+                "jämföra planen med vad som faktiskt händer. Styrningen är påslagen nu. Vill du vänta slår du av "
+                "Styr batteriet och väntar några dygn.", title="AXOS: rekommendation",
+                notification_id="axos_energy_shadow_week")
+        await self.async_control_tick()
+        self.async_update_listeners()
+
+    def _phase_amps(self) -> list[float]:
+        """Ström per fas från elmätaren (A). Finns bara effekt per fas (t.ex. FoxESS grid_consumption_r/s/t) räknas
+        den om till ström vid 230 V."""
+        conf, amps = self.conf, []
+        for entity_id in conf.get(CONF_PHASE_CURRENTS) or []:
+            value = _num(self.hass, entity_id)
+            if value is not None and 0 <= abs(value) <= 400:
+                amps.append(value)
+        if not amps:
+            for entity_id in conf.get(CONF_PHASE_POWERS) or []:
+                kw = _kw(self.hass, entity_id)
+                if kw is not None and abs(kw) <= 100:
+                    amps.append(abs(kw) * 1000 / 230.0)
+        return amps
+
+    def _update_fuse_guard(self, now, load_kw) -> None:
+        """Belastningsskyddet: hur mycket nätladdning ryms under huvudsäkringen just nu?"""
+        conf, guard, ctrl = self.conf, self.fuse_guard, self.controller
+        try:
+            guard.main_fuse_a = float(conf.get("main_fuse_a", 20.0))
+            guard.phases = 1 if float(conf.get("grid_phases", 3)) < 2 else 3
+        except (TypeError, ValueError):
+            pass
+        amps = self._phase_amps()
+        pv = _kw(self.hass, conf.get(CONF_SOLAR_ENTITY)) if conf.get(CONF_SOLAR_ENTITY) else None
+        house = None if load_kw is None else max(0.0, load_kw - max(0.0, pv or 0.0))
+        battery_ac = 0.0
+        if ctrl.report.action == "grid_charge":
+            dc = power_kw(self.hass, self.model.battery_power_entity())
+            eff = self.model.power.efficiency if self.model.power else 0.95
+            battery_ac = (dc / eff) if dc is not None else ctrl.driver.max_power_kw
+        cap = guard.update(now, house_kw=house, phase_amps=amps or None, battery_ac_kw=battery_ac)
+        ctrl.fuse_cap_kw = cap
+        ctrl.house_over_fuse = guard.house_over
+
+    def _learn_power(self, now, soc, decision) -> None:
+        """Under en nätladdning: gav batteriet den effekt vi begärde? Hittar och följer det verkliga taket."""
+        learner, controller = self.model.power, self.controller
+        if (not learner or not controller or controller.report.action != "grid_charge" or soc is None
+                or controller.report.fuse_limited                            # sänkt av belastningsskyddet: inget att lära
+                or getattr(controller.report, "rescue", False)             # skyddsnätet vid låg nivå: batteriet laddar långsamt där
+                or not self.conf.get(CONF_POWER_CALIBRATE, True)
+                or self.conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD     # molnet styr inte effekten
+                or (self.conf.get(CONF_INVERTER) == INVERTER_GENERIC and not self.conf.get(CONF_GEN_POWER))):
+            return
+        actual = power_kw(self.hass, self.model.battery_power_entity())
+        if actual is None:
+            return
+        commanded = min(learner.command_kw(float(decision.get("axos_power_kw") or 0.0)), controller.driver.max_power_kw)
+        self.model.zones.observe(now, commanded, actual, soc, learner.efficiency)
+        if learner.observe(commanded, actual, soc, now):
+            controller.driver.max_power_kw = learner.limit_kw
+            self.model._dirty = True
+            _LOGGER.info("AXOS har lärt sig batteriets maxeffekt: %.1f kW", learner.limit_kw)
+
+    def fuse_check(self, now: datetime) -> None:
+        """Snabbspår: anropas när husets last eller fasströmmarna ändras. Riskerar en fas att bli överbelastad
+        medan batteriet laddar, körs en styrrunda direkt i stället för att vänta upp till en minut."""
+        ctrl = self.controller
+        if not ctrl or ctrl.report.action != "grid_charge" or self._tick_lock.locked():
+            return
+        if self._fuse_fast_at is not None and (now - self._fuse_fast_at).total_seconds() < 10:
+            return
+        conf, guard = self.conf, self.fuse_guard
+        amps = self._phase_amps()
+        load = _kw(self.hass, conf.get(CONF_LOAD_ENTITY))
+        charging = float(ctrl.driver.max_power_kw or 0.0)
+        if guard.cap_kw is not None:
+            charging = min(charging, guard.cap_kw)
+        test = FuseGuard(main_fuse_a=guard.main_fuse_a, phases=guard.phases, margin=guard.margin)
+        room = test.headroom_kw(house_kw=None if amps else load, phase_amps=amps or None, battery_ac_kw=charging)
+        if room is not None and room < charging - 0.3:
+            self._fuse_fast_at = now
+            self.hass.async_create_task(self.async_control_tick())
+
+    async def async_control_tick(self, _now=None) -> None:
+        async with self._tick_lock:
+            await self._control_tick(_now)
+
+    async def _control_tick(self, _now=None) -> None:
+        """Varje minut: lär av bilens laddning, och ge styrningen färska mätvärden och senaste planen."""
+        conf = self.conf
+        now = datetime.now().astimezone()
+        ev = _kw(self.hass, conf.get(CONF_EV_ENTITY))
+        self.model.feed_ev(now, ev)
+        try:
+            await self._ev_tick(now, ev)
+        except Exception as err:   # noqa: BLE001 - laddboxen får aldrig fälla resten av styrningen
+            _LOGGER.warning("Billaddningsstyrningen misslyckades: %s", err)
+        await self._ev_alert(now)
+        try:
+            self._comparison_tick(now)
+            await self.async_save_comparison()
+        except Exception as err:   # noqa: BLE001 - jämförelsen får aldrig störa styrningen
+            _LOGGER.warning("Jämförelsen misslyckades: %s", err)
+        if self._release_retry is not None:
+            # Styrningen gav upp men växelriktaren kunde inte släppas då: försök igen tills det går (var femte minut)
+            await self._release_retry.tick(now, None, soc_pct=None, load_kw=0.0, ev_kw=None)
+            if not self._release_retry.release_pending:
+                self._release_retry = None
+        if not self.controller:
+            return
+        soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))
+        load = _kw(self.hass, conf.get(CONF_LOAD_ENTITY))
+        decision = (self.data or {}).get("optimizer", {}).get("current_decision") or {}
+        if self.model.ev._sessions:
+            self.controller.ev.cfg.threshold_kw = self.model.ev.threshold_kw    # lärd tröskel från bilens verkliga laddning
+        self._update_fuse_guard(now, load)
+        await self.controller.tick(
+            now, self.data, soc_pct=soc, load_kw=load if load is not None else 0.0,
+            ev_kw=ev, buy_price=decision.get("buy_price_sek_kwh"))
+        self._learn_power(now, soc, decision)
+        await self._watch_charging(now, soc, decision)
+        await self._watch_conflict(now)
+        report = self.controller.report
+        if report.gave_up and not self._gave_up_alerted:
+            # Styrningen behålls: den försöker själv släppa växelriktaren och tar tillbaka styrningen när den svarar igen.
+            self._gave_up_alerted = True
+            when = report.resume_at.astimezone().strftime("%H:%M") if report.resume_at else "snart"
+            await async_alert(
+                self.hass, self.conf, "AXOS styr inte just nu",
+                "Växelriktaren svarade inte tre gånger i rad, så AXOS släppte den till normalläge. "
+                f"AXOS försöker ta tillbaka styrningen automatiskt kl. {when}, och väntar längre för varje försök som "
+                "misslyckas (högst en timme). Händer det ofta: kontrollera anslutningen till växelriktaren.",
+                "axos_energy_gave_up", urgent=True)
+            self.async_update_listeners()
+        elif not report.gave_up and self._gave_up_alerted:
+            self._gave_up_alerted = False
+            self.async_update_listeners()
+
+    async def _watch_conflict(self, now) -> None:
+        """Säg till en gång om något annat (appen, molnet, ett annat system) ändrar det AXOS skriver."""
+        guard = getattr(getattr(self.controller, "driver", None), "guard", None)
+        if guard is None or not hasattr(guard, "conflict"):
+            return
+        conflict = guard.conflict(now)
+        if conflict and not self._conflict_alerted:
+            self._conflict_alerted = True
+            await async_alert(
+                self.hass, self.conf, "AXOS: något annat styr växelriktaren",
+                "Växelriktarens inställningar har ändrats av något annat än AXOS flera gånger den senaste timmen, "
+                "till exempel FoxESS-appen, molnet, en automation eller ett annat styrsystem. AXOS skriver nu högst "
+                "var femtonde minut i stället för att motarbeta det andra. Bestäm vilket system som ska styra och "
+                "stäng av det andra.", "axos_energy_conflict", urgent=True)
+        elif not conflict and self._conflict_alerted:
+            self._conflict_alerted = False
+
+    async def _watch_charging(self, now, soc, decision) -> None:
+        """Säg till om batteriet inte laddar trots att AXOS har beordrat nätladdning (en gång per episod)."""
+        ctrl = self.controller
+        charging = bool(ctrl and ctrl.report.action == "grid_charge")
+        commanded = float(decision.get("axos_power_kw") or 0.0) if charging else 0.0
+        if charging and getattr(ctrl, "fuse_cap_kw", None) is not None:
+            commanded = min(commanded, ctrl.fuse_cap_kw)
+        actual = power_kw(self.hass, self.model.battery_power_entity()) if charging else None
+        new = self.charge_watch.observe(now, charging, commanded, actual, soc)
+        if new == NOT_CHARGING:
+            level = self.charge_watch.level_pct
+            await async_alert(
+                self.hass, self.conf, "AXOS: batteriet laddar inte",
+                f"AXOS har beordrat nätladdning i en halvtimme, men batterinivån står still på {level:.0f} %. "
+                "Vanliga orsaker: växelriktarens fjärrstyrning eller arbetsläge är inte aktiverat, ett larm i "
+                "växelriktaren, eller att batteriet är för kallt för att ta emot laddning. AXOS fortsätter enligt "
+                "planen och säger till igen om det händer på nytt efter att det har fungerat.",
+                "axos_energy_not_charging", urgent=True)
+            self.async_update_listeners()
+        elif new == OK:
+            persistent_notification.async_dismiss(self.hass, "axos_energy_not_charging")
+            self.async_update_listeners()
+
+    @property
+    def conf(self) -> dict[str, Any]:
+        return {**self.entry.data, **self.entry.options}
+
+    def _planner_cfg(self) -> dict[str, float]:
+        conf = self.conf
+        cfg = {k: float(conf[k]) for k in planner.DEFAULTS if k in conf}
+        # Kapacitet: AXOS egen mätning går före inskrivet värde så snart den är tillförlitlig, och Auto (0) är
+        # alltid mätt eller hämtat värde. Inskrivet värde används bara medan AXOS fortfarande lär sig.
+        cfg["battery_capacity_kwh"] = self.model.capacity.effective_kwh
+        # Buffert över lägsta nivån: via molnet kommer kommandon fram sent och ibland inte alls, så där håller planen
+        # 2 procentenheter extra. Lokalt (Modbus) räcker lägsta nivån, skyddsnätet vid 1 under den finns för båda.
+        cfg["soc_reserve_pct"] = 2.0 if conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD else 0.0
+        # Verkningsgrad: AXOS egen mätning (tur och retur ur energiräknarna) går före det inskrivna när den är tillförlitlig.
+        learned_eff = self.model.efficiency.per_direction()
+        if learned_eff is not None:
+            cfg["charge_efficiency"] = cfg["discharge_efficiency"] = learned_eff
+        start = resolve_start_kw(conf.get(CONF_MAX_POWER), conf.get(CONF_MAX_POWER_DETECTED))
+        calibrate = bool(conf.get(CONF_POWER_CALIBRATE, True))
+        if calibrate and self.model.power is None:
+            self.model.init_power(start, hard_max_kw=min(MAX_POWER_KW, self.model.capacity.effective_kwh * MAX_C_RATE))
+        # Planen räknar bara med effekt som batteriet bevisligen klarat, aldrig med ett pågående provvärde.
+        cfg["max_battery_power_kw"] = self.model.power.planning_kw if (calibrate and self.model.power) else start
+        if self.model.standby.kw is not None:                       # uppmätt egen förbrukning ersätter startvärdet
+            cfg["battery_standby_kw"] = self.model.standby.kw
+        # Fart-zoner: uppmätt effekt nära fullt (78–90 % och 90–100 %), så att planen inte räknar med full fart dit upp.
+        for at, kw in self.model.zones.points(cfg["max_battery_power_kw"])[1:]:
+            cfg[f"taper_{int(at)}_kw"] = kw
+        if conf.get(CONF_QUIET_HOURS):
+            cfg["night_lock"] = 1.0
+            cfg["night_lock_start_h"] = float(conf.get(CONF_QUIET_START, 22))
+            cfg["night_lock_end_h"] = float(conf.get(CONF_QUIET_END, 6))
+        return sanitize_cfg(cfg)
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            conf = self.conf
+            now = datetime.now().astimezone()
+            prices = None
+            if core_nordpool_entry(self.hass, conf[CONF_PRICE_ENTITY]):
+                prices = await self._core_prices.get(conf[CONF_PRICE_ENTITY], float(conf.get("vat_multiplier", 1.25)), now)
+            live = build_live_input(self.hass, conf, prices)
+            live["ev"] = self.ev_request(now)
+            for text in self.model.feed_battery(now, live["measurements"]["soc_pct"]):
+                persistent_notification.async_create(
+                    self.hass, text, title="AXOS: batteriet", notification_id=f"axos_energy_capacity_{now.date()}")
+            self.model.seen(now)
+            self.model.overrides = {
+                "power": conf.get(CONF_BATTERY_POWER_ENTITY), "charged": conf.get(CONF_CHARGED_ENTITY),
+                "discharged": conf.get(CONF_DISCHARGED_ENTITY), "temp": conf.get(CONF_TEMP_ENTITY)}
+            if not self.model.type_noted:
+                self.model.type_noted = self.model._dirty = True
+                note = battery_type_note(conf.get(CONF_BATTERY_TYPE), conf.get("soc_max_pct"))
+                if note:
+                    persistent_notification.async_create(self.hass, note, title="AXOS: batterityp",
+                                                         notification_id="axos_energy_battery_type")
+            for title, text, nid in self.model.review_detection(now):
+                persistent_notification.async_create(self.hass, text, title=title, notification_id=nid)
+            await self.model.async_save(now)
+            load_history, legacy_solar, self.history_source = await async_load_history(
+                self.hass, conf[CONF_LOAD_ENTITY], conf.get(CONF_EV_ENTITY))
+            watts = await async_solar_watts(self.hass, conf, self._open_meteo)
+            if not watts and not self._no_solar_told and not self.hass.config_entries.async_entries("forecast_solar"):
+                self._no_solar_told = True
+                persistent_notification.async_create(
+                    self.hass,
+                    "AXOS får sin solprognos från Forecast.Solar, men den integrationen är inte installerad. Utan en "
+                    "solprognos planerar AXOS som om solen aldrig sken, och planen blir sämre. Två sätt att fixa det: "
+                    "lägg till Forecast.Solar under Inställningar → Enheter och tjänster → Lägg till integration "
+                    "(https://www.home-assistant.io/integrations/forecast_solar/) och ange panelernas lutning, riktning och "
+                    "effekt, eller välj Open-Meteo (https://open-meteo.com/) som solkälla under AXOS → Konfigurera och "
+                    "ange panelerna där. AXOS lär sig sedan hur din anläggning faktiskt producerar jämfört med prognosen.",
+                    title="AXOS: solprognos saknas", notification_id="axos_energy_no_solar_forecast")
+            live["solar_forecast"] = {"watts": watts}
+            # Första gången (ingen sparad solhistorik) tar vi med äldre AXOS observationer.
+            observations = [] if self._solar_state.exists() else list(legacy_solar)
+            new = observation(now, watts, _kw(self.hass, conf.get(CONF_SOLAR_ENTITY)))
+            if new:
+                observations.append(new)
+            result = await self.hass.async_add_executor_job(
+                planner.build_simulation, live, load_history, observations,
+                self._solar_state, now, self._planner_cfg(), self.last_mode,
+            )
+        except (ValueError, RuntimeError, KeyError) as err:
+            raise UpdateFailed(f"planen kunde inte räknas: {err}") from err
+        self.last_mode = result["optimizer"]["current_decision"]["axos_mode"]
+        return result

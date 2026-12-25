@@ -1,0 +1,307 @@
+# AXOS: färdig dashboard. Använder bara Home Assistants egna kort, så inget extra behöver installeras.
+# Så lägger du in den: Inställningar → Dashboards → Lägg till dashboard → öppna den → ⋮ → Redigera →
+# ⋮ → Rå konfigurationseditor → markera allt, klistra in det här → Spara.
+# Vad som syns väljer du själv: se kortet "Anpassa" längst ner. Allt är på från början.
+# Namnen på entiteterna (sensor.axos_…) bygger på att enheten heter "AXOS". Har du bytt namn på dem, ändra här.
+title: AXOS
+views:
+  - title: AXOS
+    path: axos
+    icon: mdi:solar-power
+    cards:
+      # ---------------------------------------------------------------- Läget just nu
+      - type: markdown
+        title: AXOS just nu
+        content: |
+          {%- set p = 'sensor.axos_batteriplan' -%}
+          {%- set names = {'grid_charge': '🔌 Laddar från nätet', 'self_use': '🏠 Self Use (batteriet täcker huset)', 'hold': '⏸ Håller batterinivån', 'feed_in': '☀️ Säljer solöverskott'} -%}
+          {%- set mode = states(p) -%}
+          ## {{ names.get(mode, 'Ingen plan än') }}
+          {% if mode in names -%}
+          {%- set soc = state_attr(p, 'soc_end_pct') -%}
+          {%- set price = state_attr(p, 'buy_price_sek_kwh') -%}
+          {%- set power = state_attr(p, 'axos_power_kw') -%}
+          {% if mode == 'grid_charge' and power is number %}Effekt: **{{ power | round(1) }} kW**. {% endif -%}
+          {% if soc is number %}Batteriet väntas ligga på **{{ soc | round(0) | int }} %** efter den här kvarten. {% endif -%}
+          {% if price is number %}Elpriset nu: **{{ price | round(2) }} kr/kWh**.{% endif %}
+          {% if state_attr(p, 'shadow_mode') %}
+          **Skuggläge:** AXOS planerar men styr ingenting ännu. Slå på *Styr batteriet* nedan när du har sett planen några dagar och litar på den.
+          {% else %}
+          AXOS styr batteriet.
+          {% endif %}
+          {%- else -%}
+          AXOS har inte räknat någon plan än. Det kan ta någon minut efter start.
+          {%- endif %}
+      - type: entities
+        entities:
+          - entity: switch.axos_styr_batteriet
+            name: Styr batteriet
+            secondary_info: last-changed
+
+      # ---------------------------------------------------------------- Planen
+      - type: conditional
+        conditions:
+          - entity: switch.axos_visa_plan
+            state: "on"
+        card:
+          type: markdown
+          title: Planen
+          content: |
+            {%- set p = 'sensor.axos_batteriplan' -%}
+            {%- set slots = state_attr(p, 'slots') -%}
+            {%- set labels = {'grid_charge': '🔌 Laddar från nätet', 'self_use': '🏠 Self Use', 'hold': '⏸ Håller nivån', 'feed_in': '☀️ Säljer överskott'} -%}
+            {%- set today = now().strftime('%Y-%m-%d') -%}
+            {%- if slots is not iterable or slots is string or slots | length == 0 -%}
+            Ingen plan än.
+            {%- else -%}
+            {%- set ns = namespace(m='', start='', day='', soc='', pw=0, rows=[]) -%}
+            {%- for s in slots -%}
+              {%- set f = s.split('|') -%}
+              {%- if f | length >= 6 -%}
+                {%- if f[1] != ns.m -%}
+                  {%- if ns.m != '' -%}
+                    {%- set ns.rows = ns.rows + [{'m': ns.m, 'from': ns.start, 'day': ns.day, 'to': f[0][11:16], 'soc': ns.soc, 'pw': ns.pw}] -%}
+                  {%- endif -%}
+                  {%- set ns.m = f[1] -%}{%- set ns.start = f[0][11:16] -%}{%- set ns.day = f[0][:10] -%}{%- set ns.pw = f[2] | float(0) -%}
+                {%- endif -%}
+                {%- set ns.soc = f[5] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- if ns.m != '' -%}
+              {%- set ns.rows = ns.rows + [{'m': ns.m, 'from': ns.start, 'day': ns.day, 'to': 'slut', 'soc': ns.soc, 'pw': ns.pw}] -%}
+            {%- endif -%}
+            | Tid | Läge | Effekt | Batteri efter |
+            |---|---|---|---|
+            {% for r in ns.rows[:16] -%}
+            | {{ r.from }}{% if r.day != today %} ({{ 'imorgon' if r.day > today else r.day }}){% endif %}–{{ r.to }} | {{ labels.get(r.m, r.m) }} | {{ (r.pw | round(1)) ~ ' kW' if r.m == 'grid_charge' else '' }} | {{ r.soc | float(0) | round(0) | int }} % |
+            {% endfor %}
+            {%- if ns.rows | length > 16 %}
+            …och {{ ns.rows | length - 16 }} perioder till längre fram.
+            {% endif %}
+            {%- endif %}
+
+      # ---------------------------------------------------------------- Bilen
+      - type: conditional
+        conditions:
+          - entity: switch.axos_visa_billaddning
+            state: "on"
+        card:
+          type: vertical-stack
+          cards:
+            - type: markdown
+              title: Billaddning
+              content: |
+                {%- set e = 'sensor.axos_billaddning' -%}
+                {%- set p = 'sensor.axos_batteriplan' -%}
+                {%- set problem = is_state('binary_sensor.axos_billaddning_problem', 'on') -%}
+                ## {{ '⚠️ ' if problem else '' }}{{ states(e) if states(e) not in ['unknown', 'unavailable'] else 'Ingen information än' }}
+                {{ state_attr(e, 'förklaring') or '' }}
+                {%- set cars = state_attr(e, 'bilar') -%}
+                {% if cars is iterable and cars is not string and cars | length > 0 %}
+
+                | Bil | Batterinivå | Laddas nu |
+                |---|---|---|
+                {% for c in cars -%}
+                | {{ c.namn }}{% if c.get('batteri_kwh') %} ({{ c.batteri_kwh | round(0) | int }} kWh){% endif %} | {{ (c['nivå_pct'] | round(0) | int ~ ' %') if c['nivå_pct'] is number else 'okänd' }} | {{ '✅' if c.get('vald') else '' }} |
+                {% endfor %}
+                {%- endif %}
+                {%- set planned = state_attr(p, 'ev_planned_kwh') -%}
+                {%- set ready = state_attr(p, 'ev_ready_by') -%}
+                {%- set target = state_attr(p, 'ev_target_pct') -%}
+                {%- set slots = state_attr(p, 'ev_slots') -%}
+                {% if planned is number and planned > 0 %}
+                Planerad laddning: **{{ planned | round(1) }} kWh**{% if target is number and target > 0 %} till **{{ target | round(0) | int }} %**{% endif %}{% if ready %}, klar senast **{{ as_datetime(ready).strftime('%H:%M') if as_datetime(ready) else ready }}**{% endif %}.
+                {%- if slots is iterable and slots is not string and slots | length > 0 and as_datetime(slots[-1].split('|')[0]) %}
+                Laddar ungefär {{ slots[0].split('|')[0][11:16] }}–{{ (as_datetime(slots[-1].split('|')[0]) + timedelta(minutes=15)).strftime('%H:%M') }}.
+                {%- endif %}
+                {% endif %}
+                {%- set now_kw = state_attr(p, 'ev_now_kw') -%}
+                {% if now_kw is number and now_kw > 0.05 %}AXOS vill ladda bilen med **{{ now_kw | round(1) }} kW** just nu.{% endif %}
+            - type: entities
+              entities:
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_ladda_direkt
+                      state: "on"
+                  row:
+                    entity: switch.axos_ladda_bilen_direkt
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_styr_billaddning
+                      state: "on"
+                  row:
+                    entity: switch.axos_styr_billaddning
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_vilken_bil
+                      state: "on"
+                  row:
+                    entity: select.axos_vilken_bil_laddas
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_standardmal
+                      state: "on"
+                  row:
+                    entity: number.axos_bilens_standardmal
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_klar_tid
+                      state: "on"
+                  row:
+                    entity: time.axos_bilen_ska_vara_klar
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_engangsmal
+                      state: "on"
+                  row:
+                    entity: number.axos_bilens_engangsmal
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_engangsmal
+                      state: "on"
+                  row:
+                    entity: datetime.axos_bilens_engangsmal_klart_senast
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_miniminiva
+                      state: "on"
+                  row:
+                    entity: number.axos_bilens_miniminiva_laddas_direkt
+                - type: conditional
+                  conditions:
+                    - entity: switch.axos_visa_bilknapp_behover_ladda
+                      state: "on"
+                  row:
+                    entity: number.axos_bilen_behover_ladda
+
+      # ---------------------------------------------------------------- Jämförelse
+      - type: conditional
+        conditions:
+          - entity: switch.axos_visa_jamforelse
+            state: "on"
+        card:
+          type: markdown
+          title: Vilken styrning är billigast?
+          content: |
+            {%- set e = 'sensor.axos_jamforelse' -%}
+            {%- set names = state_attr(e, 'names') -%}
+            {%- set w = state_attr(e, 'windows') -%}
+            {%- if names is not mapping or w is not mapping -%}
+            Jämförelsen har inte börjat räkna än. Den startar när AXOS fått sin första plan och räknar sedan en gång i minuten.
+            {%- else -%}
+            {%- set labels = {'today': 'Idag', '7d': '7 dagar', '30d': '30 dagar', 'total': 'Sedan start'} -%}
+            {%- set total = w['total'] -%}
+            {%- set order = ['no_battery', 'self_use', 'axos', 'other'] -%}
+            **Lägre är bättre.** Kostnad för el (köpt minus sålt, plus batteriets slitage), justerad för hur fullt batteriet är. 🏆 = billigast.
+
+            | System | {{ labels.today }} | {{ labels['7d'] }} | {{ labels['30d'] }} | {{ labels.total }} |
+            |---|---:|---:|---:|---:|
+            {% for k in order if k in total.systems -%}
+            | **{{ names[k] }}** |
+            {%- for key in ['today', '7d', '30d', 'total'] -%}
+              {%- set win = w[key] -%}
+              {%- if win.hours > 0 and k in win.systems %} {{ '%.2f' | format(win.systems[k].adjusted_net_cost_sek) }} kr{{ ' 🏆' if win.cheapest == k else '' }} |
+              {%- else %} – |{% endif -%}
+            {%- endfor %}
+            {% endfor %}
+            {%- if total.hours > 0 and 'axos' in total.systems and 'self_use' in total.systems %}
+            {%- set saved = total.systems.self_use.adjusted_net_cost_sek - total.systems.axos.adjusted_net_cost_sek %}
+
+            {% if saved | abs < 0.005 %}AXOS och Self Use kostar lika mycket sedan start.{% else %}AXOS jämfört med Self Use sedan start: **{{ ('%.2f' | format(saved | abs)) ~ ' kr ' ~ ('billigare' if saved >= 0 else 'dyrare') }}**.{% endif %}
+            {%- endif %}
+            {%- if total.hours < 48 %}
+
+            ⏳ För tidigt för slutsatser: jämförelsen har bara räknat i {{ total.hours | round(0) | int }} h. Ge den några dygn.
+            {%- endif %}
+
+            | Sedan start | Köpt | Sålt | Slitage | Batteri nu |
+            |---|---:|---:|---:|---:|
+            {% for k in order if k in total.systems -%}
+            | {{ names[k] }} | {{ '%.2f' | format(total.systems[k].buy_sek) }} kr | {{ '%.2f' | format(total.systems[k].sell_sek) }} kr | {{ '%.2f' | format(total.systems[k].deg_sek) }} kr | {{ (total.systems[k].soc_pct | round(0) | int ~ ' %') if total.systems[k].soc_pct is number else '–' }} |
+            {% endfor %}
+            {%- if state_attr(e, 'other_enabled') %}
+            {%- set on = names['other'] %}
+
+            **{{ on }}:** följer batterieffekten i `{{ state_attr(e, 'other_entity') }}` ({{ state_attr(e, 'other_source') }}), positivt värde = urladdning.
+            {%- if total.paired %}
+            Vi räknar bara de minuter då {{ on }} har ett färskt värde och jämför då alla system över exakt de minuterna: just nu {{ total.other_hours | round(0) | int }} av {{ total.all_hours | round(0) | int }} timmar. Raden visar vad batteriplanen från {{ on }} hade gett om batteriet fått följa den. Styr inte ditt batteri efter den planen är raden bara teoretisk.
+            {%- else %}
+            {{ on }} har inte publicerat något färskt värde än. Jämförelsen med det börjar räknas så fort det har det.
+            {%- endif %}
+            {%- endif %}
+
+            *Det här är en simulering: alla system räknas på samma hus, samma elpris och samma batterimodell, var och ett med ett eget virtuellt batteri. Det mäter alltså inte vad som hände i ditt verkliga batteri, utan vad varje strategi hade gett. Startade {{ (as_datetime(state_attr(e, 'started_at')).strftime('%Y-%m-%d') if state_attr(e, 'started_at') else '–') }}.*
+            {%- endif %}
+
+      # ---------------------------------------------------------------- Vad AXOS lärt sig
+      - type: conditional
+        conditions:
+          - entity: switch.axos_visa_vad_axos_lart_sig
+            state: "on"
+        card:
+          type: markdown
+          title: Vad AXOS har lärt sig om din anläggning
+          content: |
+            {%- set e = 'sensor.axos_inlarda_varden' -%}
+            {%- set i = state_attr(e, 'installation') or {} -%}
+            {%- set b = state_attr(e, 'batteri') or {} -%}
+            {%- set v = state_attr(e, 'verkningsgrad') or {} -%}
+            {%- set f = state_attr(e, 'effekt') or {} -%}
+            {%- set s = state_attr(e, 'sol') or {} -%}
+            {%- set l = state_attr(e, 'forbrukning') or {} -%}
+            {%- set car = state_attr(e, 'bil') or {} -%}
+            {%- set q = {'very_low': 'mycket låg', 'low': 'låg', 'medium': 'medel', 'high': 'hög'} -%}
+            {%- set st = {'lär': 'lär sig', 'ok': 'ok', 'kyla': 'lägre men det är kallt', 'auto': 'mäts av AXOS', 'slitage': 'slitage, se varning', 'fel_inställning': 'inställningen verkar fel'} -%}
+            {%- macro n(x, d=1, unit='') -%}{{ (('%.' ~ d ~ 'f') | format(x) ~ unit) if x is number else '–' }}{%- endmacro -%}
+            Allt AXOS har lärt sig visas här, mätning för mätning. Inget är dolt. Samma värden finns som attribut på `sensor.axos_inlarda_varden`.
+
+            **Batteriet** ({{ b.get('antal_matningar', 0) }} av {{ b.get('kravs_matningar', 3) }} mätningar som krävs)
+            - Inskriven storlek: {{ n(b.get('inskriven_kwh'), 1, ' kWh') }}. AXOS räknar med: **{{ n(b.get('anvands_kwh'), 2, ' kWh') }}** ({{ st.get(b.get('status'), b.get('status')) or '–' }}), hälsa {{ n(b.get('halsa_pct'), 0, ' %') }}, tappar {{ n(b.get('forlust_per_ar_pct'), 1, ' % per år') }}
+            - Senaste mätningar: {% for m in (b.get('matningar') or [])[-5:] %}{{ n(m.get('kwh'), 2, ' kWh') }} ({{ (m.get('tid') or '')[:10] }}{{ ', varmt' if m.get('varmt') else ', kallt' }}){{ ', ' if not loop.last }}{% else %}inga än{% endfor %}
+            - Energiräknare som används: {{ (b.get('energiraknare') or []) | join(', ') or 'inga hittade' }}
+
+            **Verkningsgrad** ({{ v.get('antal_matningar', 0) }} av {{ v.get('kravs_matningar', 5) }} mätningar som krävs)
+            - Tur och retur: {% if v.get('tur_och_retur_pct') is number %}**{{ n(v.get('tur_och_retur_pct'), 1, ' %') }}** uppmätt, planen använder {{ n(v.get('anvands_per_hall_pct'), 1, ' %') }} per håll{% else %}lär sig, planen använder inskrivna {{ n(v.get('inskriven_per_hall_pct'), 1, ' %') }} per håll{% endif %}
+            - Senaste mätningar: {% for m in (v.get('matningar') or [])[-5:] %}{{ n(m.get('tur_och_retur_pct'), 1, ' %') }} ({{ (m.get('tid') or '')[:10] }}){{ ', ' if not loop.last }}{% else %}inga än{% endfor %}
+
+            **Högsta effekt**
+            - {{ n(f.get('grans_kw'), 1, ' kW') }}. {{ f.get('forklaring', '') }}
+
+            **Din förbrukning**
+            - Prognoskvalitet {{ q.get(l.get('kvalitet'), l.get('kvalitet')) or '–' }}, {{ l.get('matpunkter') or 0 }} mätpunkter över {{ l.get('historik_dagar') or 0 }} dagar (källa: {{ l.get('kalla') or '–' }}). Förväntad förbrukning i planen: {{ n(l.get('prognos_kwh'), 1, ' kWh') }}
+
+            **Solen**
+            - Prognoskvalitet {{ q.get(s.get('kvalitet'), s.get('kvalitet')) or '–' }}, {{ s.get('anvandbara_matpunkter') or 0 }} användbara av {{ s.get('sparade_matpunkter') or 0 }} sparade mätpunkter över {{ s.get('historik_dagar') or 0 }} dagar
+            - Prognos {{ n(s.get('prognos_ratt_kwh'), 2, ' kWh') }}, rättad av AXOS till {{ n(s.get('prognos_anvand_kwh'), 2, ' kWh') }}. Rättning (medel {{ n(s.get('korrigering_medel'), 2) }}, lägst {{ n(s.get('korrigering_min'), 2) }}, högst {{ n(s.get('korrigering_max'), 2) }}), säkerhet {{ n(s.get('sakerhet_medel'), 2) }}
+
+            **Bilen**
+            - Typisk laddeffekt per bil: {{ (car.get('profiler_kw') or []) | join(' kW, ') ~ ' kW' if car.get('profiler_kw') else 'inget inlärt än' }}. Laddning räknas från {{ n(car.get('troskel_kw'), 1, ' kW') }}
+            - Senaste laddningar: {{ (car.get('laddningar_kw') or []) | join(' kW, ') ~ ' kW' if car.get('laddningar_kw') else 'inga än' }}
+
+            **Installation:** första gången sedd {{ (i.get('forst_sedd') or '–')[:10] }}, {{ i.get('dagar') if i.get('dagar') is not none else '–' }} dagar sedan.
+            {% if state_attr('sensor.axos_batteriplan', 'capacity_note') %}
+            {{ state_attr('sensor.axos_batteriplan', 'capacity_note') }}
+            {% endif %}
+
+      # ---------------------------------------------------------------- Anpassa
+      - type: entity-filter
+        entities:
+          - switch.axos_visa_plan
+          - switch.axos_visa_billaddning
+          - switch.axos_visa_jamforelse
+          - switch.axos_visa_vad_axos_lart_sig
+          - switch.axos_visa_bilknapp_ladda_direkt
+          - switch.axos_visa_bilknapp_styr_billaddning
+          - switch.axos_visa_bilknapp_vilken_bil
+          - switch.axos_visa_bilknapp_standardmal
+          - switch.axos_visa_bilknapp_klar_tid
+          - switch.axos_visa_bilknapp_engangsmal
+          - switch.axos_visa_bilknapp_miniminiva
+          - switch.axos_visa_bilknapp_behover_ladda
+        state_filter:
+          - "on"
+          - "off"
+        card:
+          type: entities
+          title: Anpassa vad som syns
+          show_header_toggle: false

@@ -1,0 +1,237 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AXOS",
+        "description": "Välj din växelriktare. AXOS startar i skuggläge och styr ingenting förrän du slår på det. FoxESS via Modbus kräver https://github.com/nathanmarlor/foxess_modbus. Andra märken: välj Annan växelriktare.",
+        "data": {
+          "inverter": "Växelriktare"
+        }
+      },
+      "entities": {
+        "title": "Dina sensorer",
+        "description": "AXOS har gissat rätt sensorer. Kontrollera och ändra vid behov. Saknas elpris: Nord Pool https://www.home-assistant.io/integrations/nordpool eller https://github.com/custom-components/nordpool. Saknas solprognos: https://www.home-assistant.io/integrations/forecast_solar/.",
+        "data": {
+          "price_entity": "Elpris (Nord Pool)",
+          "soc_entity": "Batterinivå (%)",
+          "load_power_entity": "Husets effekt",
+          "solar_power_entity": "Solproduktion (effekt)",
+          "ev_power_entity": "Laddboxens effekt (valfri)"
+        }
+      },
+      "battery": {
+        "title": "Batteri",
+        "data": {
+          "battery_capacity_kwh": "Användbar kapacitet i kWh (från batteriets datablad)",
+          "soc_min_pct": "Lägsta nivå",
+          "soc_max_pct": "Högsta nivå",
+          "max_battery_power_kw": "Max laddnings- och urladdningseffekt (0 = auto)",
+          "power_calibrate": "Låt AXOS kalibrera maxeffekten själv",
+          "battery_type": "Batterityp"
+        },
+        "description": "{detected} Kapacitet: skriv den användbara kapaciteten från batteriets datablad. Det värdet blir måttstocken för batteriets hälsa (100 % = det du skriver). Planen räknar med det tills AXOS har mätt kapaciteten själv (tre mätningar), sedan alltid med det uppmätta. Maxeffekt: skriv 0 så väljer AXOS själv. Skriver du ett värde (gärna lite lågt om du vill vara säker) används det som startvärde. Med kalibrering på lär sig AXOS det verkliga värdet under några dagar."
+      },
+      "fees": {
+        "title": "Avgifter",
+        "description": "Kronor per kWh (inte öre). Osäker? Låt en AI läsa dina fakturor: [så fyller du i rätt]({prompt_url}). Moms 1,25 = 25 %.",
+        "data": {
+          "vat_multiplier": "Momsfaktor",
+          "buy_trade_fee_sek_kwh": "Elhandelsavgift (exkl. moms)",
+          "grid_transfer_ex_vat_sek_kwh": "Elnätets överföringsavgift (exkl. moms)",
+          "energy_tax_inc_vat_sek_kwh": "Energiskatt (inkl. moms)",
+          "sell_deduction_sek_kwh": "Avdrag på såld el",
+          "sell_grid_benefit_sek_kwh": "Nätnytta för såld el"
+        }
+      },
+      "cloud": {
+        "title": "FoxESS Cloud",
+        "description": "Skapa en API-nyckel på https://www.foxesscloud.com/ (under din användarprofil). Serienumret står i appen och på växelriktaren. Nyckeln sparas bara i din Home Assistant.",
+        "data": {
+          "api_key": "API-nyckel",
+          "serial_number": "Växelriktarens serienummer"
+        }
+      },
+      "grid": {
+        "title": "Huvudsäkring och faser",
+        "description": "Välj rätt själv, det är viktigt: AXOS laddar aldrig så hårt att huvudsäkringen riskerar att lösa ut. 20 A är vanligast i villor, men kolla huvudsäkringen i elskåpet eller på elnotan. Antal faser står på elnotan (de flesta villor har 3).",
+        "data": {
+          "main_fuse_a": "Huvudsäkring",
+          "grid_phases": "Antal faser",
+          "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt)",
+          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt)"
+        },
+        "data_description": {
+          "phase_current_entities": "Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
+          "phase_power_entities": "Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda."
+        }
+      },
+      "klart": {
+        "title": "Klart – läs detta",
+        "description": "AXOS är installerat och står i skuggläge: den planerar men styr ingenting förrän du själv slår på \"Styr batteriet\". Under tiden lär sig AXOS ditt hus.\n\nDet här behövs, och allt har en länk:\n\n• Solprognos. Forecast.Solar är en vanlig integration i Home Assistant (https://www.home-assistant.io/integrations/forecast_solar/). Lägg till den under Inställningar → Enheter och tjänster → Lägg till integration och ange panelernas lutning, riktning och effekt. Utan solprognos planerar AXOS som om solen aldrig sken. Du kan i stället välja Open-Meteo (https://open-meteo.com/) under Konfigurera, med samma panelvärden. AXOS lär sig sedan hur din anläggning faktiskt producerar jämfört med prognosen, och rättar den efter tid på dygnet och årstid.\n\n• Elpris. Nord Pool-integrationen i Home Assistant (https://www.home-assistant.io/integrations/nordpool) eller HACS-versionen (https://github.com/custom-components/nordpool). HACS installeras enligt https://hacs.xyz/.\n\n• Växelriktare. FoxESS via Modbus: https://github.com/nathanmarlor/foxess_modbus. FoxESS Cloud: skapa en API-nyckel på https://www.foxesscloud.com/. Andra märken: välj \"Annan växelriktare\" i guiden.\n\nNågra saker gör du under Inställningar → Enheter och tjänster → AXOS → Konfigurera, när du vill ha dem:\n\n• Pushnotis till telefonen. Installera Home Assistant-appen (https://companion.home-assistant.io/), logga in och tillåt notiser. Då skapas en tjänst som heter notify.mobile_app_ och telefonens namn (https://companion.home-assistant.io/docs/notifications/notifications-basic/). Välj den i Konfigurera. Utan den kommer varningar bara som notis inne i Home Assistant.\n\n• Billaddning. Ange laddboxens på/av-brytare, annars styr AXOS ingenting. Ange också bilens batterinivå i % om bilen har en integration i Home Assistant. Hitta din på https://www.home-assistant.io/integrations/ eller i HACS. Kia och Hyundai: https://github.com/Hyundai-Kia-Connect/kia_uvo, och välj EV Battery Level, inte Car Battery Level.\n\n• Att bilen inte är inkopplad. Det kan AXOS bara upptäcka med en effektsensor för laddboxen. Det är en sensor i Home Assistant som visar hur många watt eller kilowatt laddboxen levererar. Öppna Inställningar → Enheter och tjänster, klicka på din laddbox och titta under Sensorer efter en som visar W eller kW och ändras när bilen laddar. Saknas den kan en smart kontakt med effektmätning mellan vägguttaget och laddboxen ge samma sak.\n\n• Strömavbrott, internetavbrott och att Home Assistant ligger nere kan AXOS inte göra något åt. Då styr AXOS inte, och växelriktaren och laddboxen beter sig som utan AXOS.\n\n• Just nu stöds en bil och en laddbox. Flera bilar och laddboxar jobbar vi på.\n\nSkicka gärna in diagnosfilen första veckan (Inställningar → Enheter och tjänster → AXOS → ⋮ → Ladda ner diagnostik). Den innehåller inga värden, bara vilka sensorer som valts, och hjälper oss bli bättre."
+      },
+      "generic": {
+        "title": "Annan växelriktare",
+        "description": "AXOS kan styra de flesta växelriktare som visar sitt arbetsläge som en väljare (select) i Home Assistant. Välj den väljare som styr arbetsläget, ofta något som heter work mode, operation mode eller storage mode. Hittar du den inte: titta på växelriktarens enhet under Inställningar → Enheter och tjänster. AXOS har inte provats mot din växelriktare, så börja i skuggläge. Din växelriktares egen integration hittar du på https://www.home-assistant.io/integrations/.",
+        "data": {
+          "generic_mode_entity": "Väljare för arbetsläge"
+        }
+      },
+      "generic_modes": {
+        "title": "Vad betyder alternativen?",
+        "description": "Välj vilket alternativ som betyder vad. Normalläge är det där batteriet och solen styr huset själva. Ladda från nätet är obligatoriskt, håll och sälj är valfria. Laddeffekt ska vara en entitet i W eller kW. Lägsta nivå är en entitet i %. Saknas något av de valfria använder AXOS närmaste säkra alternativ.",
+        "data": {
+          "generic_normal_option": "Normalläge",
+          "generic_charge_option": "Ladda från nätet",
+          "generic_hold_option": "Håll batterinivån (valfritt)",
+          "generic_feed_in_option": "Sälj till nätet (valfritt)",
+          "generic_power_entity": "Laddeffekt, W eller kW (valfritt)",
+          "generic_min_soc_entity": "Lägsta batterinivå i % (valfritt)"
+        }
+      },
+      "import_heos": {
+        "title": "Hittade HEOS",
+        "description": "HEOS är installerat här. AXOS är samma program under nytt namn. Vill du flytta inställningarna och allt HEOS har lärt sig (batteriets kapacitet, verkningsgrad, maxeffekt, solhistorik och jämförelsen)? HEOS lämnas orört, så du kan alltid gå tillbaka. AXOS startar i skuggläge, och styr först när du stängt av styrningen i HEOS och slagit på den i AXOS.",
+        "data": {
+          "flytta": "Flytta inställningar och inlärt från HEOS"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "AXOS är redan installerat."
+    },
+    "error": {
+      "implausible_fee": "Ett av värdena ser ut att vara angivet i öre eller är orimligt stort. Ange kronor per kWh, t.ex. 0,0636 (inte 6,36).",
+      "implausible_vat": "Momsfaktorn ska vara 1,25 för 25 % moms.",
+      "same_entity": "Samma sensor är vald för två olika uppgifter. Välj en egen sensor för varje rad.",
+      "implausible_capacity": "Kapaciteten ser fel ut. Ange batteriets användbara kapacitet i kWh, t.ex. 10 (inte 10000). Den står i datablad eller i batteriets app.",
+      "soc_window": "Lägsta nivån måste vara minst 10 procentenheter under högsta nivån.",
+      "implausible_power": "Maxeffekten ser fel ut för ett batteri av den storleken. Ange kW (inte W), eller 0 för Auto så mäter AXOS den själv.",
+      "cloud_auth": "Molnet godtog inte nyckeln eller serienumret. Kontrollera båda och försök igen.",
+      "implausible_fuse": "Huvudsäkringen ska vara mellan 6 och 200 A. Kolla elskåpet eller elnotan.",
+      "implausible_phases": "Antal faser ska vara 1 eller 3.",
+      "generic_no_options": "Den entiteten har inga alternativ att välja mellan. Välj väljaren (select) för arbetsläget.",
+      "generic_same_option": "Normalläge och ladda från nätet måste vara olika alternativ, och håll eller sälj får inte vara samma som ladda från nätet.",
+      "generic_power_unit": "Laddeffekten måste ha enheten W eller kW."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Inställningar",
+        "data": {
+          "vat_multiplier": "Momsfaktor",
+          "buy_trade_fee_sek_kwh": "Elhandelsavgift (exkl. moms)",
+          "grid_transfer_ex_vat_sek_kwh": "Elnätets överföringsavgift (exkl. moms)",
+          "energy_tax_inc_vat_sek_kwh": "Energiskatt (inkl. moms)",
+          "sell_deduction_sek_kwh": "Avdrag på såld el",
+          "sell_grid_benefit_sek_kwh": "Nätnytta för såld el",
+          "degradation_sek_per_kwh": "Batteriets slitagekostnad (kr per kWh, åt varje håll)",
+          "compare_other_entity": "Jämförelse: annat system, sensor med batteriets effekt (t.ex. EMHASS batteriprognos)",
+          "compare_other_name": "Jämförelse: namn på det andra systemet",
+          "compare_other_positive_discharge": "Jämförelse: positivt värde betyder att batteriet laddas ur (EMHASS gör så)",
+          "ev_protect": "Skydda batteriet när bilen laddas",
+          "ev_threshold_kw": "Bil räknas som laddande över",
+          "quiet_hours": "Frys batteriet under vissa timmar",
+          "quiet_start_h": "Start (timme)",
+          "quiet_end_h": "Slut (timme)",
+          "battery_power_entity": "Batteriets effektsensor (om AXOS inte hittat den)",
+          "battery_charged_total_entity": "Batteriets totalt laddade energi (kWh)",
+          "battery_discharged_total_entity": "Batteriets totalt urladdade energi (kWh)",
+          "battery_temperature_entity": "Batteriets temperatur (valfri)",
+          "ev_switch_entity": "Laddboxens på/av-brytare (valfri, för att AXOS ska styra billaddningen)",
+          "ev_max_kw": "Bilens/laddboxens maxeffekt (0 = auto)",
+          "ev_soc_entity": "Bilens batterinivå i % (valfri, om bilens integration ger den)",
+          "ev_battery_kwh": "Bilens batteristorlek (kWh, 0 = vet inte)",
+          "notify_service": "Pushnotis till telefonen (välj din notify-tjänst, t.ex. mobile_app_...)",
+          "solar_source": "Solprognos från",
+          "solar_kwp": "Paneler: total toppeffekt i kWp (0 = hämta ur Forecast.Solar)",
+          "solar_tilt": "Paneler: lutning i grader (0 = platt, 90 = lodrätt)",
+          "solar_azimuth": "Paneler: riktning (0 = norr, 90 = öst, 180 = syd, 270 = väst)",
+          "solar_inverter_kw": "Växelriktarens maxeffekt i kW (0 = ingen begränsning)",
+          "solar_losses_pct": "Förluster i %, för Open-Meteo (kablar, växelriktare, smuts)",
+          "ev_one_block": "Ladda bilen i ett sammanhängande block (slå av/på laddboxen så få gånger som möjligt)",
+          "ev_max_price": "Ladda inte när hela elpriset är högre än (kr/kWh, 0 = ingen gräns)",
+          "ev_window_on": "Ladda bara inom ett tidsfönster",
+          "ev_window_start": "Fönstret börjar",
+          "ev_window_end": "Fönstret slutar",
+          "ev_weekend_on": "Annan klar-tid på lördag och söndag",
+          "ev_ready_weekend": "Klar-tid på helger",
+          "ev_margin_min": "Extra marginal före klar-tiden (minuter)",
+          "ev_name": "Bil 1: namn (t.ex. din bil)",
+          "ev2_name": "Bil 2: namn (lämna tomt om du inte har en bil till)",
+          "ev2_battery_kwh": "Bil 2: batteristorlek (kWh)",
+          "ev2_max_kw": "Bil 2: laddeffekt (kW, 0 = auto)",
+          "ev2_soc_entity": "Bil 2: batterinivå i % (valfri)",
+          "ev3_name": "Bil 3: namn (lämna tomt om du inte har en bil till)",
+          "ev3_battery_kwh": "Bil 3: batteristorlek (kWh)",
+          "ev3_max_kw": "Bil 3: laddeffekt (kW, 0 = auto)",
+          "ev3_soc_entity": "Bil 3: batterinivå i % (valfri)",
+          "ev4_name": "Bil 4: namn (lämna tomt om du inte har en bil till)",
+          "ev4_battery_kwh": "Bil 4: batteristorlek (kWh)",
+          "ev4_max_kw": "Bil 4: laddeffekt (kW, 0 = auto)",
+          "ev4_soc_entity": "Bil 4: batterinivå i % (valfri)",
+          "ev_solar_only": "Ladda helst bara på solöverskott",
+          "ev_solar_min_kw": "Minsta solöverskott för att ladda (kW)",
+          "ev_stop_at_target": "Stoppa laddningen när bilen nått målet",
+          "ev_bonus_price": "Extra laddning när hela elpriset är under (kr/kWh, 0 = bara gratis eller negativ el)",
+          "ev_bonus_target_pct": "Extra laddning går upp till (%)",
+          "ev_bonus_on": "Ladda extra över målet när elen är billig",
+          "ev_info_hidden": "Visa inte förklaringarna om billaddning igen",
+          "battery_capacity_kwh": "Batteriets användbara kapacitet (kWh, 0 = Auto)",
+          "main_fuse_a": "Huvudsäkring (A)",
+          "grid_phases": "Antal faser",
+          "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt)",
+          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt)"
+        },
+        "description": "Här väljer du sådant som AXOS inte kan hitta själv.\n\n• Pushnotis: välj din notify.mobile_app_…-tjänst (kräver Home Assistant-appen på telefonen).\n• Billaddning: laddboxens på/av-brytare för att AXOS ska få styra, och en effektsensor för laddboxen (visar W eller kW) för att kunna se att bilen inte är inkopplad.\n• Bilens batterinivå (%) från bilmärkets integration, för att ladda direkt när bilen är lågt laddad.\n• Strömavbrott och att Home Assistant ligger nere kan AXOS inte göra något åt.\n• Solprognos: Forecast.Solar är standard (https://www.home-assistant.io/integrations/forecast_solar/). Open-Meteo (https://open-meteo.com/) använder samma panelparametrar: lutning, riktning och toppeffekt. Lämnar du kWp på 0 hämtar AXOS dem ur Forecast.Solar. AXOS lär sig sedan hur din anläggning faktiskt producerar jämfört med prognosen.\n\n{ev_info}",
+        "data_description": {
+          "battery_capacity_kwh": "Från batteriets datablad. Det är måttstocken för batteriets hälsa. AXOS mäter också kapaciteten själv och planerar med den uppmätta när den är tillförlitlig.",
+          "phase_current_entities": "Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
+          "phase_power_entities": "Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda."
+        }
+      }
+    },
+    "error": {
+      "ev_soc_12v": "Den sensorn ser ut att vara bilens 12 V-batteri, inte drivbatteriet. Hos Kia och Hyundai heter rätt sensor EV Battery Level. Välj sensorn för drivbatteriet.",
+      "ev_window_same": "Fönstret måste börja och sluta på olika klockslag. Varför: samma start och slut betyder hela dygnet, och då finns inget fönster att begränsa till. Vill du ladda när som helst, stäng av \"Ladda bara inom ett tidsfönster\".",
+      "ev_time_invalid": "Klockslaget går inte att läsa. Välj tiden med tidväljaren i stället för att skriva den, så blir formatet rätt.",
+      "ev_cars_same_sensor": "Två bilar kan inte använda samma batterinivå-sensor. Varför: då visar AXOS fel bils nivå efter att du bytt bil, och räknar fel på hur mycket som behöver laddas. Välj olika sensorer, eller lämna den tom för en av bilarna.",
+      "ev_bonus_needs_stop": "Extra laddning vid billig el kräver att \"Stoppa laddningen när bilen nått målet\" är på. Varför: utan stopp laddar bilen redan vidare tills den själv är full, till vilket pris som helst, så det finns inget för AXOS att lägga till när det är billigt. Slå på \"Stoppa laddningen när bilen nått målet\", eller stäng av extra laddningen.",
+      "implausible_fee": "Ett av värdena ser ut att vara angivet i öre eller är orimligt stort. Ange kronor per kWh, t.ex. 0,0636 (inte 6,36).",
+      "implausible_vat": "Momsfaktorn ska vara 1,25 för 25 % moms.",
+      "implausible_wear": "Slitagekostnaden ska vara kronor per kWh mellan 0 och 2. Varför: ett högre värde betyder nästan säkert fel enhet (öre i stället för kronor), och då skulle AXOS aldrig använda batteriet.",
+      "implausible_fuse": "Huvudsäkringen ska vara mellan 6 och 200 A. Kolla elskåpet eller elnotan.",
+      "implausible_phases": "Antal faser ska vara 1 eller 3."
+    }
+  },
+  "selector": {
+    "inverter": {
+      "options": {
+        "foxess_modbus": "FoxESS via Modbus (lokalt)",
+        "foxess_cloud": "FoxESS via Cloud",
+        "generic": "Annan växelriktare (via entiteter i Home Assistant)"
+      }
+    },
+    "battery_type": {
+      "options": {
+        "lfp": "Litiumjärnfosfat (LFP), vanligast",
+        "other_lithium": "Annat litium (NMC med flera)",
+        "unknown": "Vet inte"
+      }
+    },
+    "solar_source": {
+      "options": {
+        "forecast_solar": "Forecast.Solar (standard)",
+        "open_meteo": "Open-Meteo",
+        "average": "Medel av båda"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "control": {
+        "name": "Styr batteriet"
+      }
+    }
+  }
+}

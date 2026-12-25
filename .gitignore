@@ -1,0 +1,7 @@
+secrets.yaml
+*.bak*
+__pycache__/
+*.pyc
+heos_data/
+axos_data/
+.env

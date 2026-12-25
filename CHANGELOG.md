@@ -1,0 +1,164 @@
+# Ändringslogg
+
+Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
+
+- Första siffran ökar när något ändras så mycket att man kan behöva göra om sin inställning.
+- Mittensiffran ökar när det kommer nya funktioner som inte förstör något gammalt.
+- Sista siffran ökar för rena felrättningar.
+
+Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
+
+## 3.1.4 – 2026-12-25
+
+- Länken "Stötta AXOS" längst ner i vyn Mer leder till AXOS sida på Ko-fi (ko-fi.com/axosenergy). Samma länk finns i README, och GitHub visar en Sponsor-knapp på repot.
+- README: namnet på upphovspersonen och en uppdaterad lista över provad hårdvara.
+
+## 3.1.3 – 2026-12-23
+
+- Installationsguiden frågar nu efter sensorerna per fas på elnätssidan, och fyller i FoxESS Grid Consumption R, S och T av sig själv när de finns. Tidigare fanns de bara under Konfigurera, så den som bara gick igenom guiden fick ett belastningsskydd som räknade på husets totala effekt och inte såg en enskild hårt belastad fas (till exempel bastun).
+
+## 3.1.2 – 2026-12-23
+
+- **Rättat:** AXOS vägrade slå på styrningen för att HEOS knapp för billaddning (visa bilknapp / styr billaddning) var på. Nu hindrar bara HEOS brytare *Styr batteriet* AXOS från att styra.
+- **Belastningsskyddet kan använda effekt per fas** när strömmen per fas saknas, till exempel FoxESS Grid Consumption R, S och T. AXOS föreslår dem själv under Konfigurera om de finns, och räknar om effekten till ström.
+- Kapacitetsmätningen väntar sex minuter (förut tre) efter en snabb laddning innan ett mätfönster avslutas, så att även en batterinivå som uppdateras med flera minuters fördröjning hinner ikapp.
+
+## 3.1.1 – 2026-12-23
+
+- **Batteriet glider aldrig under lägsta nivån.** Natten 22–23 december lönade det sig inte att ladda, och batteriet blev stående vid lägsta nivån (10 %) i timmar för första gången. Batteriets egen förbrukning (styrning och värme, ungefär 0,1 kW, förbi växelriktaren) drog sedan ner det till 5 %, och där tar batteriet bara emot 0,4 kW. Tre fel i planen rättas:
+  - Planen räknade som om batteriet låg på minst lägsta nivån, även när det låg under. Den trodde allt var i ordning och laddade aldrig upp. Nu räknar planen med den verkliga nivån och laddar upp ett batteri som ligger under lägsta nivån.
+  - Planen räknar med batteriets egen förbrukning och lägger in en påfyllning på en billig kvart innan nivån glider under lägsta nivån. Förbrukningen mäts när batteriet står still (syns under `egenforbrukning` i Inlärda värden). Innan den är uppmätt räknas med 0,1 kW.
+  - Via FoxESS-molnet, där kommandon kan komma fram sent, håller planen sig 2 procentenheter över lägsta nivån. Lokalt (Modbus) siktar den på lägsta nivån.
+- **Skyddsnät:** hamnar batteriet ändå 1 procentenhet under lägsta nivån (t.ex. för att batteriet rättar sin nivå nedåt) laddar AXOS direkt upp till 2 över den, oavsett pris och även utan plan. Belastningsskyddet gäller som vanligt, och laddningen lärs inte in som batteriets maxeffekt.
+- I simuleringen av sådana nätter gick 3.1.0 ner till 0 %, och 3.1.1 höll sig vid lägsta nivån.
+
+## 3.1.0 – 2026-12-23
+
+- **Belastningsskydd för huvudsäkringen.** AXOS följer husets verkliga last och sänker batteriets nätladdning innan säkringen blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt mitt i natten. Med elmätarens strömsensorer per fas (välj dem under Konfigurera) ser skyddet varje fas, annars husets totala effekt. Ryms ingen laddning alls pausas den och batteriet hjälper huset, och tar huset ensamt mer än säkringen klarar hjälper batteriet till oavsett plan (så länge det inte är på sin lägsta nivå). Skyddet reagerar direkt när lasten ändras, inte bara en gång i minuten, och höjer laddningen försiktigt igen efteråt. En sänkning lärs aldrig in som batteriets tak. I simuleringen gick den mest belastade fasen från 35 A till under 23 A, och den enda överlast som återstår är när huset ensamt tar mer än säkringen och batteriet redan är tomt.
+- **Rättat (allvarligt):** stängde man av styrningen inom en minut efter att AXOS skrivit Force Charge, stoppade skrivskyddet återgången till Self Use, och växelriktaren blev stående i Force Charge. Ett släpp (styrningen av, Home Assistant stängs, AXOS ger upp) går nu alltid igenom. Hittat av ett test som bara slog larm mitt i natten, när planen laddar.
+- **Kapacitet, huvudsäkring och faser kan ändras under Konfigurera.**
+- **Fart-zoner.** AXOS mäter hur mycket effekt batteriet tar när det börjar bli fullt (78–90 % och 90–100 %), och planen räknar med att laddningen går långsammare dit upp. Då stämmer planens förväntade batterinivå på morgonen bättre med verkligheten, och billiga kvartar används där de faktiskt gör nytta. Värdena syns under `laddfart` i Inlärda värden och följer årstiden (de senaste 14 dygnen).
+- **Kapaciteten mäts nu nästan exakt.** Antagandet om förluster gjorde att mätningar under laddning visade lite för lite och mätningar under urladdning lite för mycket, så att ett 15,6 kWh-batteri mättes till ungefär 16,3 kWh. Nu vägs de två riktningarna ihop så att felen tar ut varandra: Har batteriet bevisligen ändrats (tre överens i rad) ersätter de nya mätningarna de gamla. Ett mätfönster avslutas dessutom bara när batteriet har vilat några minuter, så att en batterinivå som uppdateras med fördröjning hinner ikapp: i simuleringen mäts elva av tolv batterier inom 3 % (de flesta runt 1 %), och det med fem minuters fördröjning inom 5 % (förut 6–11 %).
+- **Frågor och idéer direkt i appen.** Kortet `axos-feedback-card` (på fliken MER) har tre knappar: ställ en fråga, föreslå en idé och rapportera ett fel. De öppnar ett färdigt ärende på GitHub med AXOS- och Home Assistant-versionen ifyllda, inget annat, och inget skickas förrän du själv trycker på knappen där.
+- Fler tester som bara fungerade vid vissa klockslag (runt klar-tiden för bilen och mitt i natten) körs nu med fast tid. Hela snabbsviten körs dessutom vid flera låtsade klockslag, nyårsafton och nätterna när klockan ställs om (`AXOS_FAKE_NOW`).
+- Korten visar nu alltid rätt version (den hämtas från integrationen i stället för att stå i koden).
+
+## 3.0.3 – 2026-12-23
+
+- **AXOS säger till när batteriet inte laddar.** Om AXOS har beordrat nätladdning i sammanlagt en halvtimme under natten men batterinivån står still, kommer en avisering (en gång, och igen först om det har fungerat emellan). Vanliga orsaker är att växelriktarens fjärrstyrning eller arbetsläge inte är aktiverat, ett larm i växelriktaren, eller ett batteri som är för kallt för att ta emot laddning. Brytaren Styr batteriet visar `laddar_inte`.
+- **AXOS märker när något annat styr växelriktaren** (FoxESS-appen, molnet, en automation eller ett annat styrsystem). Ändras AXOS värden utifrån tre gånger inom en timme skriver AXOS högst var femtonde minut i stället för att slåss om växelriktaren varje minut, och säger till en gång.
+- **Rättat:** en effektsensor utan enhet lästes alltid som kW, så 7 500 W blev 7 500 kW. Nu räknas ett tal över 100 utan enhet som watt. Gäller batteriets, husets, solens och bilens effekt.
+- Nya tester med konstiga växelriktare och tröga batterier: kommandon som når fram flera minuter sent via moln, skrivningar som nekas, batterier som vaknar långsamt, BMS som vägrar ladda i kyla, sensorer som fastnar, en effektsensor med omvänt tecken (fungerar, eftersom AXOS läser beloppet), en växelriktare som aldrig laddar, natten när klockan ställs om (23- och 25-timmarsdygn), och allt på en gång. Laddvakten larmar aldrig i onödan för något av de vanliga fallen eller de tolv påhittade batterierna.
+
+## 3.0.2 – 2026-12-23
+
+- Samma rättning som HEOS 2.3.11: avvikande kapacitetsmätningar kastas (mer än 25 % från medianen, tre överens i rad följs), mätfönstret börjar om efter en omstart, och gamla avvikande mätningar städas en gång. Mätningar som flyttas från HEOS städas på samma sätt.
+- Snabbtest: `python -m pytest -m "not slow"` tar under en minut. Fullt facit kör allt.
+
+## 3.0.1 – 2026-12-22
+
+- Samma rättningar som HEOS 2.3.10: batteriets inbromsning mot fullt tas inte för ett tak (inlärning bara under 78 %, sänkning först efter två fönster i rad, inbromsning känns igen), omprov direkt till värdet före en sänkning, och växelriktaren får nu veta när ett omprov höjer gränsen.
+- En gräns sparad av HEOS 2.3.9 eller äldre (eller AXOS 3.0.0) används inte: AXOS börjar om från startvärdet.
+- Tolv påhittade batterier i testerna.
+
+## 3.0.0 – 2026-12-22
+
+- **HEOS heter nu AXOS (Adaptive eXtended Operating System).** Domänen är `axos_energy`, och entiteterna heter `sensor.axos_...`, `switch.axos_...` och så vidare. Första siffran ökar eftersom man behöver lägga till integrationen på nytt och byta entitetsnamn i sin dashboard.
+- **Flytt från HEOS:** installationsguiden hittar en befintlig HEOS och erbjuder att flytta inställningarna och allt HEOS har lärt sig (kapacitet, verkningsgrad, maxeffekt, bilens laddningar, solhistorik och jämförelsens räknare). HEOS egna filer lämnas orörda, så det går att gå tillbaka. AXOS startar i skuggläge och vägrar slå på styrningen så länge HEOS styr.
+- **Robustare start:** en trasig solhistorik eller sparfil får inte längre hela integrationen att vägra starta. Filen sparas som `*.trasig` och inlärningen börjar om på den delen. (Hittat när flytten testades.)
+- **AXOS egna dashboard-kort** följer med integrationen (`custom:axos-header-card`, `axos-flow-card`, `axos-now-card`, `axos-plan-card`, `axos-chart-card`, `axos-comparison-card`, `axos-learned-card`, `axos-nav-card`), med en färdig dashboard i `dashboard/axos-kort.yaml`. Inget behöver installeras från HACS. Dashboarden med Home Assistants egna kort finns kvar.
+- Planens kvartar (`slots` på `sensor.axos_batteriplan`) har fått köppriset som sjunde fält, för diagrammet.
+- Historikkort som läser Home Assistants egen statistik: dagens nyckeltal (`axos-kpi-card`), produktion och förbrukning Dag/Vecka/Månad (`axos-energy-card`), batterinivån bakåt i tiden (`axos-soc-card`) och effekten de senaste timmarna (`axos-power-card`). Prisdiagrammet visar också nätflödet i planen.
+- Ny ikon och logga för AXOS.
+- Planering och styrning är oförändrade: alla tester från 2.3.9 går igenom och alla 109 simulerade dygn ger exakt samma siffror som facit för 2.3.9.
+
+## 2.3.9 – 2026-12-22
+
+- **Felrättning:** efter tre fel i rad (till exempel ett kort Modbus-avbrott) gav HEOS upp för gott och tog aldrig tillbaka styrningen av sig själv. Ett avbrott på några minuter kunde kosta en hel natts laddning. Nu försöker HEOS ta tillbaka styrningen efter 10 minuter, sedan 20, 40 och högst 60 minuter mellan försöken, och väntetiden går tillbaka till 10 minuter efter en timme utan fel. Så länge växelriktaren inte ens kan släppas tar HEOS inte tillbaka den. Du får en notis när HEOS släpper styrningen, och `switch.heos_styr_batteriet` visar `gav_upp` och `forsoker_igen`.
+- **Ny realistisk simulering (`tests/sim_real.py`, `tests/test_real_nights.py`):** hela nätter och dygn minut för minut mot en anläggning med omvandlingsförlust, uppstart, eget batteritak, kyla, Modbus-avbrott, en växelriktare som själv hoppar till Self Use och lastströmmar per fas. Hittade felet ovan, och visar att huvudsäkringen kan överskridas på en fas när huset drar mycket under en nätladdning (säkringsskydd i realtid byggs härnäst; testet är markerat som känt fel tills dess).
+
+## 2.3.8 – 2026-12-21
+
+- **Felrättningar (maxeffekt), hittade med 30 nya tester för verklig hårdvara (`tests/test_real_world_battery.py`):**
+  - Växelriktaren behöver en till två minuter att gå upp i effekt efter Force Charge. De första två minuterna av varje laddblock, och efter varje ny effekt, räknas nu inte.
+  - Visar batterisensorn 0 eller nästan 0 (Modbus hackar, växelriktaren lyder inte) lärs ingenting. Mätningen börjar om när värdena är tillbaka. Antalet kastade mätningar syns på `sensor.heos_inlarda_varden`.
+  - Två laddblock blandas aldrig i samma mätning.
+  - Ett lägre tak hittas fortfarande, men gränsen sänks högst till hälften per mätning.
+  - Brus i sensorn får inte längre gränsen att vandra nedåt.
+- Testerna täcker även enheter (W, kWh, Wh, °F), räknare som nollställs eller hoppar, BMS-omkalibrering, frusen batterinivå, växelriktarens egna gränser, avbrott, och FoxESS Cloud med förlorade svar, avbrott, anropstak och midnatt.
+
+## 2.3.7 – 2026-12-21
+
+- README omskriven: beskriver vad HEOS gör, med en kort förklaring där det behövs. Begränsningar står kvar som "Det här stöds i dag" och "Provas härnäst". Jämförelsen med andra system, till exempel EMHASS, beskrivs utifrån vad den gör. Bara text.
+
+## 2.3.6 – 2026-12-21
+
+- README: vad som är bekräftat på riktig hårdvara efter första kvällen med styrning (nätladdning, spara batteriet), och lärdomen om omvandlingsförlusten. Bara text.
+
+## 2.3.5 – 2026-12-21
+
+- **Felrättning (maxeffekt).** Inlärningen jämförde begärd effekt (det växelriktaren tar från nätet) rakt av med batteriets uppmätta effekt. Växelriktarens omvandlingsförlust (cirka 5 %) tolkades då som att batteriet inte klarade mer, och gränsen sänktes steg för steg under en nätladdning. Hittades första kvällen med riktig styrning: 7,5 kW begärt, 7,14 kW i batteriet.
+- Nu jämförs uppmätt effekt med begärd effekt gånger laddverkningsgraden. Är förlusten större än antaget känner HEOS igen det (uppmätt effekt sjunker i samma takt som den begärda) och lär sig förlusten i stället för att sänka gränsen. Förlusten syns som `omvandling_pct` på `sensor.heos_inlarda_varden`.
+- En maxeffekt som sparats av den gamla inlärningen används inte. HEOS börjar om från startvärdet.
+- Nya tester med riktiga förluster, bland annat exakt det fall som hände.
+
+## 2.3.4 – 2026-12-21
+
+- Installationsguiden och README förklarar kapaciteten: skriv den användbara kapaciteten från databladet. Den är måttstocken för batteriets hälsa, medan planen räknar med HEOS egen mätning så snart den finns. Bara text, ingen ändring av beteendet.
+
+## 2.3.3 – 2026-12-21
+
+- Planen räknar bara med maxeffekt som batteriet bevisligen har levererat. När HEOS provar uppåt ber den växelriktaren om lite mer, men planen räknar inte med att det lyckas. Tidigare kunde planen under ett försök räkna med provvärdet.
+- "Klarade" betyder nu det batteriet faktiskt levererade, inte det HEOS bad om.
+- `sensor.heos_inlarda_varden` och planen visar vilken effekt planen räknar med (`planen_raknar_med_kw`, `max_power_kw_planning`).
+- Efter en omstart börjar HEOS från det bevisade värdet, inte från ett pågående försök.
+
+## 2.3.2 – 2026-12-21
+
+- Maxeffekten provas uppåt igen efter en vecka i stället för 30 dagar.
+- Sänks maxeffekten tydligt (mer än 3 % under det batteriet senast klarade, till exempel en kall natt med batteriet i ett kallförråd) provar HEOS igen redan nästa dygn. Är batteriet fortfarande trögt då väntar HEOS en vecka igen.
+- `sensor.heos_inlarda_varden` visar nu även senast klarade effekt, när taket hittades och om hur många dygn nästa försök uppåt sker.
+- Gäller bara när HEOS styr. I skuggläge lärs maxeffekten fortfarande inte.
+
+## 2.3.1 – 2026-12-20
+
+- README faktagranskad rad för rad mot koden och testerna. Rättat: antal tester, siffrorna för vad simuleringen visar (nu bara sådant testerna faktiskt kräver), beskrivningen av vad en drivrutin måste ha, lista över sensorer.
+- `hacs.json` tillagd så att HACS kan läsa arkivet som anpassat arkiv.
+- Ingen ändring av beteendet.
+
+## 2.3.0 – 2026-12-20
+
+Allt HEOS lär sig är synligt.
+
+- Ny sensor `sensor.heos_inlarda_varden` med alla inlärda värden och varje enskild mätning (batteri, verkningsgrad, effekt, bil, sol, förbrukning, aviseringar).
+- Dashboard-kortet "Vad HEOS har lärt sig" visar allt det, med de senaste mätningarna.
+- Solinlärningen visar nu hur mycket prognosen rättas (medel, lägst, högst) och hur säker HEOS är.
+- Test som misslyckas om HEOS sparar något nytt som inte syns.
+
+## 2.2.0 – 2026-12-20
+
+HEOS lär sig batteriets verkningsgrad.
+
+- Ny inlärning: verkningsgraden (tur och retur) mäts ur batteriets energiräknare över hela varv, med korrigering om batterinivån slutar något högre eller lägre. Fem godkända mätningar krävs. Tills dess gäller 95 % in och 95 % ut. Det uppmätta värdet hålls inom tio procentenheter från det förvalda, och omöjliga mätningar kastas.
+- Planen, kapacitetsmätningen och jämförelsen använder samma verkningsgrad.
+- Nya attribut på `sensor.heos_batteriplan`: `efficiency_status`, `efficiency_measurements`, `efficiency_round_trip_pct`.
+- Dashboarden visar verkningsgraden och säger tydligt när "högsta effekt" bara är ett startvärde.
+- Rättning av texten i 2.1.1: README sa att verkningsgraden går att ändra under Konfigurera, men det fältet finns inte. Borttaget.
+
+## 2.1.1 – 2026-12-19
+
+Rättningar i texten och en död inställning borttagen. Ingen ny funktion.
+
+- README sa att HEOS lär sig batteriets verkningsgrad. Det stämde inte: verkningsgraden är ett fast värde. Rättat.
+- Ny tabell i README över vad HEOS lär sig i skuggläge och vad som kräver att HEOS styr. Viktigast: batteriets maxeffekt lärs bara under en nätladdning som HEOS själv begär, aldrig i skuggläge. Låst med tester (`tests/test_shadow_learning.py`).
+- Borttagna inställningarna `use_learned_efficiency` och `learned_efficiency_max_dev`: de gjorde ingenting.
+
+## 2.1.0 – 2026-12-17
+
+Första numrerade utgåvan av andra generationen.
+
+- Sol, batteri och billaddning enligt README (skuggläge först, styr först när du slår på det).
+- Färdig dashboard (`dashboard/heos-dashboard.yaml`) med bara Home Assistants egna kort. Du väljer själv vilka kort och bilknappar som syns. Stöd för flera bilar.
+- Jämförelse mellan Utan batteri, Self Use, HEOS och ett valfritt annat system. EMHASS hittas automatiskt om det finns. Öppet och rättvist: bara minuter med färska data, alla system över samma minuter.
+- Avgifter och batteriets slitagekostnad kan ändras under Konfigurera.
+- Felrapporten läser versionen från `manifest.json`.

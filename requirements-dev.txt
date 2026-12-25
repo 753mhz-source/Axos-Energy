@@ -1,0 +1,4 @@
+pulp>=2.8,<3
+highspy
+pytest
+time-machine
