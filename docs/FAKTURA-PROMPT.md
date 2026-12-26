@@ -1,5 +1,7 @@
 # Fyll i avgifterna med hjälp av en AI
 
+Del 1 gäller avgifterna per kWh, del 2 (längst ner) effektavgiften per kW.
+
 Avgifterna avgör vad AXOS tror att varje kWh kostar, och därmed när batteriet laddas och urladdas.
 Fel värden ger en dålig plan som ser sämre ut än den är. Så här får du rätt värden utan att räkna själv.
 
@@ -57,3 +59,49 @@ D. En kontrollräkning: vad en kWh kostar mig i rörliga avgifter vid ett spotpr
 
 ## Kontrollera själv
 Kontrollräkningen i svaret ska hamna nära det du själv ser på fakturorna. Skiljer det mer än några öre, fråga AI:n varför.
+
+---
+
+# Del 2: Effektavgift (bara om din elnätsfaktura har en avgift per kW)
+
+Har ditt nätbolag en **effektavgift** (kr per kW för månadens högsta timmar) kan AXOS hålla nere topparna. Reglerna skiljer sig mellan nätbolagen. Låt en AI läsa elnätsfakturan, och gärna nätbolagets prislista eller webbsida om effektavgiften, och räkna ut vad du ska skriva under **AXOS → Konfigurera → Effektavgift**.
+
+## Prompten för effektavgiften (kopiera allt)
+
+```
+Du hjälper mig fylla i effektavgiften i AXOS Energy, ett Home Assistant-tillägg för batteristyrning.
+Jag bifogar min elnätsfaktura och, om jag har den, nätbolagets prislista eller text om effektavgiften.
+Gissa ALDRIG: är du osäker på ett värde, skriv "OSÄKER" och fråga mig. Säg till om fakturan inte har någon
+effektavgift alls (då ska jag låta den vara avstängd i AXOS).
+
+DE VÄRDEN AXOS BEHÖVER
+1. Pris per kW och månad, högsäsong (kr/kW, INKLUSIVE moms).
+2. Pris per kW och månad, övriga månader (kr/kW, inklusive moms). 0 om avgiften bara gäller högsäsong.
+3. Vilka månader som är högsäsong (t.ex. november-mars).
+4. Hur många toppar snittet räknas på (ofta 3 eller 5). Står det bara "högsta timmen i månaden" är det 1.
+5. Räknas högst en topp per dygn? (ja/nej)
+6. Räknas bara vardagar? (ja/nej)
+7. Vilka timmar som räknas: från klockan och till klockan (t.ex. 7 och 19). Hela dygnet = 0 och 24.
+8. Räknas natten bara till en del, och i så fall hur stor del kl 22-06? (t.ex. 0,5 = hälften. Annars 1.)
+9. Mäts effekten per timme eller per kvart?
+
+SVARA SÅ HÄR
+A. En tabell: nummer, värde, var du hittade det (fakturarad eller text i prislistan).
+B. En lista "OSÄKERT" med det jag ska kontrollera med nätbolaget.
+C. Ett block "SKRIV IN SÅ HÄR" med exakt dessa rader, med decimalkomma:
+   Pris per kW och månad (högsäsong): ...
+   Pris per kW och månad (övriga månader): ...
+   Månader med högsäsongspris: ...
+   Antal toppar i snittet: ...
+   Högst en topp per dygn: ja/nej
+   Bara vardagar räknas: ja/nej
+   Toppar räknas från klockan: ...
+   Toppar räknas till klockan: ...
+   Andel som räknas kl 22-06: ...
+   Mätperiod: timme/kvart
+D. En kontrollräkning: om mina tre högsta toppar en högsäsongsmånad var 6, 5 och 4 kW, vad blir effektavgiften
+   den månaden enligt reglerna ovan? Visa uträkningen.
+```
+
+## Kontrollera själv
+Jämför kontrollräkningen med en effektavgift på en tidigare faktura: med samma toppar ska det bli samma belopp. Skiljer det, fråga AI:n varför innan du skriver in värdena.

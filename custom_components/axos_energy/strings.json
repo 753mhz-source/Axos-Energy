@@ -3,62 +3,90 @@
     "step": {
       "user": {
         "title": "AXOS",
-        "description": "Välj din växelriktare. AXOS startar i skuggläge och styr ingenting förrän du slår på det. FoxESS via Modbus kräver {url_foxess_modbus}. Andra märken: välj Annan växelriktare.",
+        "description": "Välj din växelriktare. AXOS startar i skuggläge och styr ingenting förrän du slår på det. FoxESS via Modbus kräver {url_foxess_modbus}. Andra märken: välj Annan växelriktare.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "inverter": "Växelriktare"
+        },
+        "data_description": {
+          "inverter": "Måste väljas. Välj det märke och den integration du har i Home Assistant. Är ditt märke inte med: välj Annan växelriktare."
         }
       },
       "entities": {
         "title": "Dina sensorer",
-        "description": "{steg}. AXOS har gissat rätt sensorer. Kontrollera och ändra vid behov. Saknas elpris: Nord Pool {url_nordpool} eller {url_nordpool_custom}. Saknas solprognos: {url_forecast_solar}.",
+        "description": "{steg}. AXOS har gissat rätt sensorer. Kontrollera och ändra vid behov. Saknas elpris: Nord Pool {url_nordpool} eller {url_nordpool_custom}. Saknas solprognos: {url_forecast_solar}.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "price_entity": "Elpris (Nord Pool)",
           "soc_entity": "Batterinivå (%)",
           "load_power_entity": "Husets effekt",
           "solar_power_entity": "Solproduktion (effekt)",
-          "ev_power_entity": "Laddboxens effekt (valfri)"
+          "ev_power_entity": "Laddboxens effekt (valfritt: lämna tomt om du inte har det)"
+        },
+        "data_description": {
+          "price_entity": "Måste fyllas i. Elprissensorn från Nord Pool för ditt elområde. AXOS har gissat, kontrollera att det är ditt elområde (SE1–SE4).",
+          "soc_entity": "Måste fyllas i. Batteriets laddnivå i procent, från växelriktarens integration.",
+          "load_power_entity": "Måste fyllas i. Husets förbrukning just nu (W eller kW). Används för förbrukningsprognosen och säkringsskyddet.",
+          "solar_power_entity": "Måste fyllas i. Solcellernas produktion just nu (W eller kW). Har du inga solceller: välj samma som husets effekt går inte, välj en sensor som visar 0.",
+          "ev_power_entity": "Valfritt: lämna tomt om du inte har det. Laddboxens effekt (W eller kW). Behövs för att skydda husbatteriet när bilen laddar och för att se om bilen är inkopplad."
         }
       },
       "battery": {
         "title": "Batteri",
-        "description": "{steg}. {detected} Skriv den användbara kapaciteten från batteriets datablad. Det värdet blir måttstocken för batteriets hälsa (100 % = det du skriver). Planen räknar med det tills AXOS har mätt kapaciteten själv (tre mätningar), sedan alltid med det uppmätta.",
+        "description": "{steg}. {detected} Skriv den användbara kapaciteten från batteriets datablad. Det värdet blir måttstocken för batteriets hälsa (100 % = det du skriver). Planen räknar med det tills AXOS har mätt kapaciteten själv (tre mätningar), sedan alltid med det uppmätta.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "battery_capacity_kwh": "Användbar kapacitet i kWh (från batteriets datablad)",
           "soc_min_pct": "Lägsta nivå",
           "soc_max_pct": "Högsta nivå",
           "battery_type": "Batterityp"
+        },
+        "data_description": {
+          "battery_capacity_kwh": "Måste fyllas i. Batteriets användbara kapacitet i kWh, från databladet. 0 betyder att AXOS mäter den själv.",
+          "soc_min_pct": "Måste fyllas i. Lägsta nivå batteriet får laddas ur till. Ofta 10 %. AXOS går aldrig under den.",
+          "soc_max_pct": "Måste fyllas i. Högsta nivå AXOS laddar till från nätet. 100 % går bra för LFP; för annat litium är 90 % skonsammare.",
+          "battery_type": "Måste väljas. LFP är vanligast i hemmabatterier. Vet du inte, välj Vet inte."
         }
       },
       "fees": {
         "title": "Avgifter: köpt el",
-        "description": "{steg}. Kronor per kWh (inte öre). Osäker? Låt en AI läsa dina fakturor: [så fyller du i rätt]({prompt_url}). Moms 1,25 = 25 %.",
+        "description": "{steg}. Kronor per kWh (inte öre). Alla fält måste fyllas i. Osäker? Ladda upp dina fakturor till en AI, som räknar ut vad du ska skriva: [så fyller du i rätt]({prompt_url}). Moms 1,25 = 25 %.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "vat_multiplier": "Momsfaktor",
           "buy_trade_fee_sek_kwh": "Elhandelsavgift (exkl. moms)",
           "grid_transfer_ex_vat_sek_kwh": "Elnätets överföringsavgift (exkl. moms)",
           "energy_tax_inc_vat_sek_kwh": "Energiskatt (inkl. moms)"
+        },
+        "data_description": {
+          "vat_multiplier": "Måste fyllas i. Moms som faktor: 1,25 betyder 25 % moms. Ändra bara om du vet att det ska vara annat.",
+          "buy_trade_fee_sek_kwh": "Måste fyllas i. Elhandlarens påslag per kWh utan moms, i kronor (inte öre). 0 om du inte vet; AI-hjälpen räknar ut det ur fakturan.",
+          "grid_transfer_ex_vat_sek_kwh": "Måste fyllas i. Elnätets rörliga överföringsavgift per kWh utan moms, i kronor. Inte fast avgift och inte effektavgift.",
+          "energy_tax_inc_vat_sek_kwh": "Måste fyllas i. Energiskatten per kWh inklusive moms, i kronor. Står på elnätsfakturan."
         }
       },
       "cloud": {
         "title": "FoxESS Cloud",
-        "description": "{steg}. Skapa en API-nyckel på {url_foxess_cloud} (under din användarprofil). Serienumret står i appen och på växelriktaren. Nyckeln sparas bara i din Home Assistant.",
+        "description": "{steg}. Skapa en API-nyckel på {url_foxess_cloud} (under din användarprofil). Serienumret står i appen och på växelriktaren. Nyckeln sparas bara i din Home Assistant.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "api_key": "API-nyckel",
           "serial_number": "Växelriktarens serienummer"
+        },
+        "data_description": {
+          "api_key": "Måste fyllas i. API-nyckeln från FoxESS Cloud (under din användarprofil). Sparas bara i din Home Assistant.",
+          "serial_number": "Måste fyllas i. Växelriktarens serienummer. Står i appen och på växelriktaren."
         }
       },
       "grid": {
         "title": "Huvudsäkring och faser",
-        "description": "{steg}. Välj rätt själv, det är viktigt: AXOS laddar aldrig så hårt att huvudsäkringen riskerar att lösa ut. 20 A är vanligast i villor, men kolla huvudsäkringen i elskåpet eller på elnotan. Antal faser står på elnotan (de flesta villor har 3).",
+        "description": "{steg}. Välj rätt själv, det är viktigt: AXOS laddar aldrig så hårt att huvudsäkringen riskerar att lösa ut. 20 A är vanligast i villor, men kolla huvudsäkringen i elskåpet eller på elnotan. Antal faser står på elnotan (de flesta villor har 3).\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "main_fuse_a": "Huvudsäkring",
           "grid_phases": "Antal faser",
-          "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt)",
-          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt)"
+          "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt: lämna tomt om du inte har det)",
+          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt: lämna tomt så väljer AXOS själv)"
         },
         "data_description": {
-          "phase_current_entities": "Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
-          "phase_power_entities": "Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda."
+          "phase_current_entities": "Valfritt: lämna tomt om du inte har det. Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
+          "phase_power_entities": "Valfritt: lämna tomt så väljer AXOS själv. Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda.",
+          "main_fuse_a": "Måste fyllas i. Huvudsäkringens storlek i ampere. Står på elnotan eller i elskåpet. 20 A är vanligast i villor.",
+          "grid_phases": "Måste väljas. De flesta villor har 3 faser. Står på elnotan."
         }
       },
       "klart": {
@@ -67,63 +95,79 @@
       },
       "generic": {
         "title": "Annan växelriktare",
-        "description": "{steg}. AXOS kan styra de flesta växelriktare som visar sitt arbetsläge som en väljare (select) i Home Assistant. Välj den väljare som styr arbetsläget, ofta något som heter work mode, operation mode eller storage mode. Hittar du den inte: titta på växelriktarens enhet under Inställningar → Enheter och tjänster. AXOS har inte provats mot din växelriktare, så börja i skuggläge. Din växelriktares egen integration hittar du på {url_integrations}.",
+        "description": "{steg}. AXOS kan styra de flesta växelriktare som visar sitt arbetsläge som en väljare (select) i Home Assistant. Välj den väljare som styr arbetsläget, ofta något som heter work mode, operation mode eller storage mode. Hittar du den inte: titta på växelriktarens enhet under Inställningar → Enheter och tjänster. AXOS har inte provats mot din växelriktare, så börja i skuggläge. Din växelriktares egen integration hittar du på {url_integrations}.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "generic_mode_entity": "Väljare för arbetsläge"
+        },
+        "data_description": {
+          "generic_mode_entity": "Måste fyllas i. Väljaren (select) som styr växelriktarens arbetsläge, ofta work mode eller operation mode."
         }
       },
       "generic_modes": {
         "title": "Vad betyder alternativen?",
-        "description": "{steg}. Välj vilket alternativ som betyder vad. Normalläge är det där batteriet och solen styr huset själva. Ladda från nätet är obligatoriskt, håll och sälj är valfria.",
+        "description": "{steg}. Välj vilket alternativ som betyder vad. Normalläge är det där batteriet och solen styr huset själva. Ladda från nätet är obligatoriskt, håll och sälj är valfria.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "generic_normal_option": "Normalläge",
           "generic_charge_option": "Ladda från nätet",
-          "generic_hold_option": "Håll batterinivån (valfritt)",
-          "generic_feed_in_option": "Sälj till nätet (valfritt)"
+          "generic_hold_option": "Håll batterinivån (valfritt: lämna tomt om du inte har det)",
+          "generic_feed_in_option": "Sälj till nätet (valfritt: lämna tomt om du inte har det)"
+        },
+        "data_description": {
+          "generic_normal_option": "Måste fyllas i. Läget där batteriet och solen sköter huset själva (ofta Self Use eller General).",
+          "generic_charge_option": "Måste fyllas i. Läget som laddar batteriet från nätet (ofta Force Charge).",
+          "generic_hold_option": "Valfritt: lämna tomt om du inte har det. Ett läge som håller batterinivån. Saknas det använder AXOS lägsta nivå i stället.",
+          "generic_feed_in_option": "Valfritt: lämna tomt om du inte har det. Ett läge som säljer solöverskottet. Saknas det håller AXOS batteriet i stället."
         }
       },
       "import_heos": {
         "title": "Hittade HEOS",
-        "description": "HEOS är installerat här. AXOS är samma program under nytt namn. Vill du flytta inställningarna och allt HEOS har lärt sig (batteriets kapacitet, verkningsgrad, maxeffekt, solhistorik och jämförelsen)? HEOS lämnas orört, så du kan alltid gå tillbaka. AXOS startar i skuggläge, och styr först när du stängt av styrningen i HEOS och slagit på den i AXOS.",
+        "description": "HEOS är installerat här. AXOS är samma program under nytt namn. Vill du flytta inställningarna och allt HEOS har lärt sig (batteriets kapacitet, verkningsgrad, maxeffekt, solhistorik och jämförelsen)? HEOS lämnas orört, så du kan alltid gå tillbaka. AXOS startar i skuggläge, och styr först när du stängt av styrningen i HEOS och slagit på den i AXOS.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "flytta": "Flytta inställningar och inlärt från HEOS"
+        },
+        "data_description": {
+          "flytta": "Välj på eller av. På: AXOS tar över HEOS inställningar och allt HEOS lärt sig. HEOS lämnas orört."
         }
       },
       "peak": {
         "title": "Effektavgift",
-        "description": "{steg}. Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS hålla nere topparna. Har du ingen effektavgift låter du rutan vara av och trycker Skicka, så hoppar guiden över resten om effektavgiften.",
+        "description": "{steg}. Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS hålla nere topparna. Har du ingen effektavgift låter du rutan vara av och trycker Skicka, så hoppar guiden över resten om effektavgiften.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_enabled": "Kapa effekttoppar (effektavgift)"
         },
         "data_description": {
-          "peak_enabled": "Slå på om ditt nätbolag tar betalt per kW för månadens högsta toppar. Då håller AXOS nere topparna: batteriet täcker huset när det annars blir en ny dyr topp, och laddning från nätet och billaddning läggs så att de inte skapar nya toppar."
+          "peak_enabled": "Välj på eller av. Slå på om ditt nätbolag tar betalt per kW för månadens högsta toppar. Då håller AXOS nere topparna: batteriet täcker huset när det annars blir en ny dyr topp, och laddning från nätet och billaddning läggs så att de inte skapar nya toppar."
         }
       },
       "battery_power": {
         "title": "Batteriets effekt",
-        "description": "{steg}. {hint} Skriv 0 så väljer AXOS själv. Skriver du ett värde (gärna lite lågt om du vill vara säker) används det som startvärde. Med kalibrering på lär sig AXOS det verkliga värdet under några dagar.",
+        "description": "{steg}. {hint} Skriv 0 så väljer AXOS själv. Skriver du ett värde (gärna lite lågt om du vill vara säker) används det som startvärde. Med kalibrering på lär sig AXOS det verkliga värdet under några dagar.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "max_battery_power_kw": "Max laddnings- och urladdningseffekt (0 = auto)",
           "power_calibrate": "Låt AXOS kalibrera maxeffekten själv"
+        },
+        "data_description": {
+          "max_battery_power_kw": "Måste fyllas i. Batteriets största laddeffekt i kW. 0 betyder att AXOS använder det växelriktaren säger, eller börjar försiktigt.",
+          "power_calibrate": "Välj på eller av. På: AXOS provar försiktigt uppåt och lär sig batteriets verkliga maxeffekt. Rekommenderas."
         }
       },
       "peak_price": {
         "title": "Effektavgift: pris",
-        "description": "{steg}. Priserna står på elnätsfakturan eller nätbolagets webbplats, i kronor per kW och månad inklusive moms.",
+        "description": "{steg}. Priserna står på elnätsfakturan eller nätbolagets webbplats, i kronor per kW och månad inklusive moms. Hjälp: ladda upp din elnätsfaktura till en AI med den färdiga frågan på [så fyller du i rätt]({prompt_url}).\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_price_kw": "Effektavgift, pris per kW och månad (högsäsong)",
           "peak_price_low_kw": "Effektavgift, pris per kW och månad (övriga månader)",
           "peak_months": "Månader med högsäsongspris"
         },
         "data_description": {
-          "peak_price_kw": "Priset per kW och månad, inklusive moms, som det står på elnätsfakturan eller nätbolagets webbplats.",
-          "peak_price_low_kw": "Pris per kW under övriga månader. 0 betyder att effektavgiften bara gäller under högsäsong.",
-          "peak_months": "Månaderna då priset ovan gäller (ofta november-mars). Övriga månader gäller priset nedan."
+          "peak_price_kw": "Måste fyllas i. Priset per kW och månad, inklusive moms, som det står på elnätsfakturan eller nätbolagets webbplats.",
+          "peak_price_low_kw": "Måste fyllas i. Pris per kW under övriga månader. 0 betyder att effektavgiften bara gäller under högsäsong.",
+          "peak_months": "Måste väljas. Månaderna då priset ovan gäller (ofta november-mars). Övriga månader gäller priset nedan."
         }
       },
       "peak_rules": {
         "title": "Effektavgift: så räknas topparna",
-        "description": "{steg}. Avgiften räknas oftast som snittet av de högsta topparna i månaden. Förvalen liknar de vanligaste reglerna (3 toppar, en per dygn, vardagar 07–19). Ändra efter ditt nätbolag.",
+        "description": "{steg}. Avgiften räknas oftast som snittet av de högsta topparna i månaden. Förvalen liknar de vanligaste reglerna (3 toppar, en per dygn, vardagar 07–19). Ändra efter ditt nätbolag.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_count": "Antal toppar i snittet",
           "peak_one_per_day": "Högst en topp per dygn",
@@ -132,43 +176,51 @@
           "peak_end_h": "Toppar räknas till klockan"
         },
         "data_description": {
-          "peak_count": "Hur många av månadens högsta toppar som ingår i snittet (ofta 3, ibland 5). Ett snitt gör att en enstaka hög topp inte förstör hela månaden, och AXOS fortsätter kapa de andra.",
-          "peak_one_per_day": "På: toppen räknas per dygn, så topparna måste komma från olika dagar (vanligast).",
-          "peak_weekdays_only": "På: bara måndag-fredag räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare.",
-          "peak_start_h": "Från vilken timme toppar räknas, till exempel 7. Välj 0 och 24 för hela dygnet.",
-          "peak_end_h": "Till (men inte med) vilken timme, till exempel 19 eller 21. 24 betyder midnatt."
+          "peak_count": "Måste fyllas i. Hur många av månadens högsta toppar som ingår i snittet (ofta 3, ibland 5). Ett snitt gör att en enstaka hög topp inte förstör hela månaden, och AXOS fortsätter kapa de andra.",
+          "peak_one_per_day": "Välj på eller av. På: toppen räknas per dygn, så topparna måste komma från olika dagar (vanligast).",
+          "peak_weekdays_only": "Välj på eller av. På: bara måndag-fredag räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare.",
+          "peak_start_h": "Måste fyllas i. Från vilken timme toppar räknas, till exempel 7. Välj 0 och 24 för hela dygnet.",
+          "peak_end_h": "Måste fyllas i. Till (men inte med) vilken timme, till exempel 19 eller 21. 24 betyder midnatt."
         }
       },
       "peak_more": {
         "title": "Effektavgift: det sista",
-        "description": "{steg}. Är du osäker kan du lämna förvalen. Nätets effekt behövs för att AXOS ska se månadens verkliga toppar: välj elmätarens sensor för köpt effekt om du har en.",
+        "description": "{steg}. Är du osäker kan du lämna förvalen. Nätets effekt behövs för att AXOS ska se månadens verkliga toppar: välj elmätarens sensor för köpt effekt om du har en.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_target_kw": "Egen maxnivå från nätet (valfritt)",
           "peak_night_factor": "Andel som räknas kl 22-06",
           "peak_period_min": "Mätperiod",
-          "peak_grid_entity": "Nätets effekt, köp (valfritt)"
+          "peak_grid_entity": "Nätets effekt, köp (valfritt: lämna tomt så väljer AXOS själv)"
         },
         "data_description": {
-          "peak_target_kw": "Toppar upp till den här nivån låter AXOS vara, och batteriet sparas till det som går över. Till exempel 5 kW. 0 betyder att AXOS själv håller topparna så låga som det lönar sig.",
-          "peak_night_factor": "Hos vissa nätbolag räknas natten bara till en del, till exempel 0,5 för halva effekten kl 22-06. 1 betyder hela.",
-          "peak_period_min": "Om nätbolaget räknar toppen som medeleffekt per timme (vanligast) eller per kvart.",
-          "peak_grid_entity": "En sensor som visar hur mycket du köper från nätet just nu (kW eller W). Utan den används summan av effekten per fas, om den är vald under huvudsäkring och faser."
+          "peak_target_kw": "Måste fyllas i (0 = ingen egen nivå). Toppar upp till den här nivån låter AXOS vara, och batteriet sparas till det som går över. Till exempel 5 kW. 0 betyder att AXOS själv håller topparna så låga som det lönar sig.",
+          "peak_night_factor": "Måste fyllas i. Hos vissa nätbolag räknas natten bara till en del, till exempel 0,5 för halva effekten kl 22-06. 1 betyder hela.",
+          "peak_period_min": "Måste väljas. Om nätbolaget räknar toppen som medeleffekt per timme (vanligast) eller per kvart.",
+          "peak_grid_entity": "Valfritt: lämna tomt så använder AXOS effekten per fas om du valt den. En sensor som visar hur mycket du köper från nätet just nu (kW eller W). Utan den används summan av effekten per fas, om den är vald under huvudsäkring och faser."
         }
       },
       "fees_sell": {
         "title": "Avgifter: såld el",
-        "description": "{steg}. Det du får utöver spotpriset när du säljer el, i kronor per kWh. Säljer du ingen el kan du lämna 0.",
+        "description": "{steg}. Det du får utöver spotpriset när du säljer el, i kronor per kWh. Säljer du ingen el kan du lämna 0. Hjälp med fakturan: [så fyller du i rätt]({prompt_url}).\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "sell_deduction_sek_kwh": "Avdrag på såld el",
           "sell_grid_benefit_sek_kwh": "Nätnytta för såld el"
+        },
+        "data_description": {
+          "sell_deduction_sek_kwh": "Måste fyllas i. Det elhandlaren drar av från spotpriset när du säljer el, i kronor per kWh. 0 om du inte säljer el.",
+          "sell_grid_benefit_sek_kwh": "Måste fyllas i. Nätnytta: ersättning från nätbolaget per såld kWh. 0 om du inte får någon eller inte säljer el."
         }
       },
       "generic_limits": {
         "title": "Effekt och lägsta nivå",
-        "description": "{steg}. Båda är valfria. Laddeffekt ska vara en entitet i W eller kW, lägsta nivå en entitet i %. Saknas de använder AXOS närmaste säkra alternativ.",
+        "description": "{steg}. Båda är valfria. Laddeffekt ska vara en entitet i W eller kW, lägsta nivå en entitet i %. Saknas de använder AXOS närmaste säkra alternativ.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "generic_power_entity": "Laddeffekt, W eller kW (valfritt)",
-          "generic_min_soc_entity": "Lägsta batterinivå i % (valfritt)"
+          "generic_power_entity": "Laddeffekt, W eller kW (valfritt: lämna tomt om du inte har det)",
+          "generic_min_soc_entity": "Lägsta batterinivå i % (valfritt: lämna tomt om du inte har det)"
+        },
+        "data_description": {
+          "generic_power_entity": "Valfritt: lämna tomt om du inte har det. Talet som styr laddeffekten (W eller kW). Saknas det laddar växelriktaren med sin egen effekt.",
+          "generic_min_soc_entity": "Valfritt: lämna tomt om du inte har det. Talet för batteriets lägsta nivå i %. Behövs för att kunna hålla batteriet."
         }
       }
     },
@@ -197,78 +249,95 @@
     "step": {
       "fees": {
         "title": "Avgifter: köpt el",
-        "description": "Kronor per kWh (inte öre). Moms 1,25 = 25 %.",
+        "description": "Alla fält måste fyllas i. Kronor per kWh (inte öre), moms 1,25 = 25 %.\n\nOsäker på vad du ska skriva? Ladda upp din elhandels- och elnätsfaktura till en AI, till exempel Claude, och klistra in den färdiga frågan: [så fyller du i rätt]({prompt_url}). Den räknar ut exakt vad du ska skriva i varje fält.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "vat_multiplier": "Momsfaktor",
           "buy_trade_fee_sek_kwh": "Elhandelsavgift (exkl. moms)",
           "grid_transfer_ex_vat_sek_kwh": "Elnätets överföringsavgift (exkl. moms)",
           "energy_tax_inc_vat_sek_kwh": "Energiskatt (inkl. moms)"
+        },
+        "data_description": {
+          "vat_multiplier": "Måste fyllas i. Moms som faktor: 1,25 betyder 25 % moms. Ändra bara om du vet att det ska vara annat.",
+          "buy_trade_fee_sek_kwh": "Måste fyllas i. Elhandlarens påslag per kWh utan moms, i kronor (inte öre). 0 om du inte vet; AI-hjälpen räknar ut det ur fakturan.",
+          "grid_transfer_ex_vat_sek_kwh": "Måste fyllas i. Elnätets rörliga överföringsavgift per kWh utan moms, i kronor. Inte fast avgift och inte effektavgift.",
+          "energy_tax_inc_vat_sek_kwh": "Måste fyllas i. Energiskatten per kWh inklusive moms, i kronor. Står på elnätsfakturan."
         }
       },
       "sell": {
         "title": "Såld el och slitage",
-        "description": "Det du får utöver spotpriset för såld el, och vad en kWh genom batteriet kostar i slitage.",
+        "description": "Alla fält måste fyllas i. Säljer du ingen el kan du skriva 0 på de två första. Hjälp med fakturan: [så fyller du i rätt]({prompt_url}).\n\n**Slitage, räkneexempel:** batteriet kostade 60 000 kr, rymmer 16 kWh och tillverkaren lovar 6 000 cykler. En cykel är 16 kWh in och 16 kWh ut, alltså 32 kWh genom batteriet. Under hela livslängden blir det 16 × 6 000 × 2 = 192 000 kWh. Slitaget blir 60 000 / 192 000 = 0,31 kr per kWh åt varje håll. Det betyder att AXOS laddar och laddar ur bara när prisskillnaden är större än 0,62 kr per kWh (in och ut) plus förlusterna. Skriv ett lägre värde om du vill att batteriet används mer, och ett högre om du vill spara det. Förvalt är 0,25.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "sell_deduction_sek_kwh": "Avdrag på såld el",
           "sell_grid_benefit_sek_kwh": "Nätnytta för såld el",
           "degradation_sek_per_kwh": "Batteriets slitagekostnad (kr per kWh, åt varje håll)"
+        },
+        "data_description": {
+          "degradation_sek_per_kwh": "Måste fyllas i. Batteriets pris delat med (kapacitet × antal cykler × 2). Se räkneexemplet ovan.",
+          "sell_deduction_sek_kwh": "Måste fyllas i. Det elhandlaren drar av från spotpriset när du säljer el, i kronor per kWh. 0 om du inte säljer el.",
+          "sell_grid_benefit_sek_kwh": "Måste fyllas i. Nätnytta: ersättning från nätbolaget per såld kWh. 0 om du inte får någon eller inte säljer el."
         }
       },
       "battery": {
         "title": "Batteriet",
-        "description": "Användbar kapacitet, och valfria sensorer som hjälper AXOS att lära sig batteriet.",
+        "description": "Fält med (valfritt) kan lämnas tomma. Det betyder att AXOS använder det den hittat själv:\n\n{found}\n\nVälj en sensor bara om AXOS valt fel eller inte hittat någon. Kapaciteten måste fyllas i (0 = AXOS mäter själv).\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "battery_capacity_kwh": "Batteriets användbara kapacitet (kWh, 0 = Auto)",
-          "battery_power_entity": "Batteriets effektsensor (om AXOS inte hittat den)",
-          "battery_charged_total_entity": "Batteriets totalt laddade energi (kWh)",
-          "battery_discharged_total_entity": "Batteriets totalt urladdade energi (kWh)",
-          "battery_temperature_entity": "Batteriets temperatur (valfri)"
+          "battery_power_entity": "Batteriets effektsensor (valfritt: lämna tomt så väljer AXOS själv)",
+          "battery_charged_total_entity": "Batteriets totalt laddade energi i kWh (valfritt: lämna tomt så väljer AXOS själv)",
+          "battery_discharged_total_entity": "Batteriets totalt urladdade energi i kWh (valfritt: lämna tomt så väljer AXOS själv)",
+          "battery_temperature_entity": "Batteriets temperatur (valfritt: lämna tomt så väljer AXOS själv)"
         },
         "data_description": {
-          "battery_capacity_kwh": "Från batteriets datablad. Det är måttstocken för batteriets hälsa. AXOS mäter också kapaciteten själv och planerar med den uppmätta när den är tillförlitlig."
+          "battery_capacity_kwh": "Måste fyllas i. Från batteriets datablad. Det är måttstocken för batteriets hälsa. AXOS mäter också kapaciteten själv och planerar med den uppmätta när den är tillförlitlig.",
+          "battery_power_entity": "Valfritt: lämna tomt så väljer AXOS själv. Batteriets laddeffekt (positiv eller negativ). Behövs för att lära sig maxeffekten.",
+          "battery_charged_total_entity": "Valfritt: lämna tomt så väljer AXOS själv. Räknaren för totalt laddad energi (kWh). Behövs för att mäta kapacitet och verkningsgrad.",
+          "battery_discharged_total_entity": "Valfritt: lämna tomt så väljer AXOS själv. Räknaren för totalt urladdad energi (kWh). Behövs för att mäta kapacitet och verkningsgrad.",
+          "battery_temperature_entity": "Valfritt: lämna tomt så väljer AXOS själv. Batteriets temperatur. Hjälper AXOS skilja vinterkyla från slitage."
         }
       },
       "fuse": {
         "title": "Huvudsäkring och faser",
-        "description": "AXOS laddar aldrig så hårt att huvudsäkringen riskerar att lösa ut.",
+        "description": "AXOS laddar aldrig så hårt att huvudsäkringen riskerar att lösa ut.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "main_fuse_a": "Huvudsäkring (A)",
           "grid_phases": "Antal faser",
-          "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt)",
-          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt)"
+          "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt: lämna tomt om du inte har det)",
+          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt: lämna tomt så väljer AXOS själv)"
         },
         "data_description": {
-          "phase_current_entities": "Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
-          "phase_power_entities": "Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda."
+          "phase_current_entities": "Valfritt: lämna tomt om du inte har det. Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
+          "phase_power_entities": "Valfritt: lämna tomt så väljer AXOS själv. Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda.",
+          "main_fuse_a": "Måste fyllas i. Huvudsäkringens storlek i ampere. Står på elnotan eller i elskåpet. 20 A är vanligast i villor.",
+          "grid_phases": "Måste väljas. De flesta villor har 3 faser. Står på elnotan."
         }
       },
       "peak": {
         "title": "Effektavgift",
-        "description": "Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS hålla nere topparna. Har du ingen effektavgift låter du rutan vara av och trycker Skicka, så hoppar guiden över resten om effektavgiften.",
+        "description": "Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS hålla nere topparna. Har du ingen effektavgift låter du rutan vara av och trycker Skicka, så hoppar guiden över resten om effektavgiften.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_enabled": "Kapa effekttoppar (effektavgift)"
         },
         "data_description": {
-          "peak_enabled": "Slå på om ditt nätbolag tar betalt per kW för månadens högsta toppar. Då håller AXOS nere topparna: batteriet täcker huset när det annars blir en ny dyr topp, och laddning från nätet och billaddning läggs så att de inte skapar nya toppar."
+          "peak_enabled": "Välj på eller av. Slå på om ditt nätbolag tar betalt per kW för månadens högsta toppar. Då håller AXOS nere topparna: batteriet täcker huset när det annars blir en ny dyr topp, och laddning från nätet och billaddning läggs så att de inte skapar nya toppar."
         }
       },
       "peak_price": {
         "title": "Effektavgift: pris",
-        "description": "Priserna står på elnätsfakturan eller nätbolagets webbplats, i kronor per kW och månad inklusive moms.",
+        "description": "Priserna står på elnätsfakturan eller nätbolagets webbplats, i kronor per kW och månad inklusive moms. Hjälp: ladda upp din elnätsfaktura till en AI med den färdiga frågan på [så fyller du i rätt]({prompt_url}).\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_price_kw": "Effektavgift, pris per kW och månad (högsäsong)",
           "peak_price_low_kw": "Effektavgift, pris per kW och månad (övriga månader)",
           "peak_months": "Månader med högsäsongspris"
         },
         "data_description": {
-          "peak_price_kw": "Priset per kW och månad, inklusive moms, som det står på elnätsfakturan eller nätbolagets webbplats.",
-          "peak_price_low_kw": "Pris per kW under övriga månader. 0 betyder att effektavgiften bara gäller under högsäsong.",
-          "peak_months": "Månaderna då priset ovan gäller (ofta november-mars). Övriga månader gäller priset nedan."
+          "peak_price_kw": "Måste fyllas i. Priset per kW och månad, inklusive moms, som det står på elnätsfakturan eller nätbolagets webbplats.",
+          "peak_price_low_kw": "Måste fyllas i. Pris per kW under övriga månader. 0 betyder att effektavgiften bara gäller under högsäsong.",
+          "peak_months": "Måste väljas. Månaderna då priset ovan gäller (ofta november-mars). Övriga månader gäller priset nedan."
         }
       },
       "peak_rules": {
         "title": "Effektavgift: så räknas topparna",
-        "description": "Avgiften räknas oftast som snittet av de högsta topparna i månaden. Förvalen liknar de vanligaste reglerna (3 toppar, en per dygn, vardagar 07–19). Ändra efter ditt nätbolag.",
+        "description": "Avgiften räknas oftast som snittet av de högsta topparna i månaden. Förvalen liknar de vanligaste reglerna (3 toppar, en per dygn, vardagar 07–19). Ändra efter ditt nätbolag.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_count": "Antal toppar i snittet",
           "peak_one_per_day": "Högst en topp per dygn",
@@ -277,146 +346,217 @@
           "peak_end_h": "Toppar räknas till klockan"
         },
         "data_description": {
-          "peak_count": "Hur många av månadens högsta toppar som ingår i snittet (ofta 3, ibland 5). Ett snitt gör att en enstaka hög topp inte förstör hela månaden, och AXOS fortsätter kapa de andra.",
-          "peak_one_per_day": "På: toppen räknas per dygn, så topparna måste komma från olika dagar (vanligast).",
-          "peak_weekdays_only": "På: bara måndag-fredag räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare.",
-          "peak_start_h": "Från vilken timme toppar räknas, till exempel 7. Välj 0 och 24 för hela dygnet.",
-          "peak_end_h": "Till (men inte med) vilken timme, till exempel 19 eller 21. 24 betyder midnatt."
+          "peak_count": "Måste fyllas i. Hur många av månadens högsta toppar som ingår i snittet (ofta 3, ibland 5). Ett snitt gör att en enstaka hög topp inte förstör hela månaden, och AXOS fortsätter kapa de andra.",
+          "peak_one_per_day": "Välj på eller av. På: toppen räknas per dygn, så topparna måste komma från olika dagar (vanligast).",
+          "peak_weekdays_only": "Välj på eller av. På: bara måndag-fredag räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare.",
+          "peak_start_h": "Måste fyllas i. Från vilken timme toppar räknas, till exempel 7. Välj 0 och 24 för hela dygnet.",
+          "peak_end_h": "Måste fyllas i. Till (men inte med) vilken timme, till exempel 19 eller 21. 24 betyder midnatt."
         }
       },
       "peak_more": {
         "title": "Effektavgift: det sista",
-        "description": "Är du osäker kan du lämna förvalen. Nätets effekt behövs för att AXOS ska se månadens verkliga toppar: välj elmätarens sensor för köpt effekt om du har en.",
+        "description": "Är du osäker kan du lämna förvalen. Nätets effekt behövs för att AXOS ska se månadens verkliga toppar: välj elmätarens sensor för köpt effekt om du har en.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "peak_target_kw": "Egen maxnivå från nätet (valfritt)",
           "peak_night_factor": "Andel som räknas kl 22-06",
           "peak_period_min": "Mätperiod",
-          "peak_grid_entity": "Nätets effekt, köp (valfritt)"
+          "peak_grid_entity": "Nätets effekt, köp (valfritt: lämna tomt så väljer AXOS själv)"
         },
         "data_description": {
-          "peak_target_kw": "Toppar upp till den här nivån låter AXOS vara, och batteriet sparas till det som går över. Till exempel 5 kW. 0 betyder att AXOS själv håller topparna så låga som det lönar sig.",
-          "peak_night_factor": "Hos vissa nätbolag räknas natten bara till en del, till exempel 0,5 för halva effekten kl 22-06. 1 betyder hela.",
-          "peak_period_min": "Om nätbolaget räknar toppen som medeleffekt per timme (vanligast) eller per kvart.",
-          "peak_grid_entity": "En sensor som visar hur mycket du köper från nätet just nu (kW eller W). Utan den används summan av effekten per fas, om den är vald under huvudsäkring och faser."
+          "peak_target_kw": "Måste fyllas i (0 = ingen egen nivå). Toppar upp till den här nivån låter AXOS vara, och batteriet sparas till det som går över. Till exempel 5 kW. 0 betyder att AXOS själv håller topparna så låga som det lönar sig.",
+          "peak_night_factor": "Måste fyllas i. Hos vissa nätbolag räknas natten bara till en del, till exempel 0,5 för halva effekten kl 22-06. 1 betyder hela.",
+          "peak_period_min": "Måste väljas. Om nätbolaget räknar toppen som medeleffekt per timme (vanligast) eller per kvart.",
+          "peak_grid_entity": "Valfritt: lämna tomt så använder AXOS effekten per fas om du valt den. En sensor som visar hur mycket du köper från nätet just nu (kW eller W). Utan den används summan av effekten per fas, om den är vald under huvudsäkring och faser."
         }
       },
       "solar": {
         "title": "Solprognos",
-        "description": "Var prognosen kommer ifrån, och anläggningens effekt. Forecast.Solar: {url_forecast_solar}. Open-Meteo: {url_open_meteo}.",
+        "description": "Var prognosen kommer ifrån, och anläggningens effekt. Forecast.Solar: {url_forecast_solar}. Open-Meteo: {url_open_meteo}.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "solar_source": "Solprognos från",
           "solar_kwp": "Paneler: total toppeffekt i kWp (0 = hämta ur Forecast.Solar)",
           "solar_inverter_kw": "Växelriktarens maxeffekt i kW (0 = ingen begränsning)"
+        },
+        "data_description": {
+          "solar_source": "Måste väljas. Forecast.Solar är vanligast. Open-Meteo använder panelvärdena på nästa sida. Snitt använder båda.",
+          "solar_kwp": "Måste fyllas i. Panelernas sammanlagda toppeffekt i kWp. 0 betyder att AXOS hämtar den ur Forecast.Solar.",
+          "solar_inverter_kw": "Måste fyllas i. Växelriktarens största effekt för sol i kW. 0 betyder ingen begränsning."
         }
       },
       "solar_panels": {
         "title": "Panelerna",
-        "description": "Lutning, riktning (180 = rakt söderut) och förluster. Används av Open-Meteo.",
+        "description": "Lutning, riktning (180 = rakt söderut) och förluster. Används av Open-Meteo.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "solar_tilt": "Paneler: lutning i grader (0 = platt, 90 = lodrätt)",
           "solar_azimuth": "Paneler: riktning (0 = norr, 90 = öst, 180 = syd, 270 = väst)",
           "solar_losses_pct": "Förluster i %, för Open-Meteo (kablar, växelriktare, smuts)"
+        },
+        "data_description": {
+          "solar_tilt": "Måste fyllas i. Panelernas lutning i grader. 0 = platt, 90 = lodrätt. Ofta 25–45 på ett tak.",
+          "solar_azimuth": "Måste fyllas i. Panelernas riktning. 180 = rakt söderut, 90 = öster, 270 = väster.",
+          "solar_losses_pct": "Måste fyllas i. Förluster i kablar, växelriktare och smuts, för Open-Meteo. 14 % är ett vanligt värde."
         }
       },
       "ev": {
         "title": "Bil och laddbox",
-        "description": "{ev_info}",
+        "description": "{ev_info}\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "ev_protect": "Skydda batteriet när bilen laddas",
           "ev_threshold_kw": "Bil räknas som laddande över",
-          "ev_switch_entity": "Laddboxens på/av-brytare (valfri, för att AXOS ska styra billaddningen)",
+          "ev_switch_entity": "Laddboxens på/av-brytare (valfritt: lämna tomt om du inte har det)",
           "ev_info_hidden": "Visa inte förklaringarna om billaddning igen"
+        },
+        "data_description": {
+          "ev_protect": "Välj på eller av. På: husbatteriet laddas inte ur i bilen när bilen laddar. Rekommenderas.",
+          "ev_threshold_kw": "Måste fyllas i. Över den här effekten räknas laddboxen som att bilen laddar. 1,0 kW passar de flesta.",
+          "ev_switch_entity": "Valfritt: lämna tomt om du inte har det. Laddboxens på/av-brytare. Utan den visar AXOS bara när bilen borde laddas, men styr inget.",
+          "ev_info_hidden": "Välj på eller av. På: förklaringarna om billaddning visas inte längre på den här sidan."
         }
       },
       "ev_car": {
         "title": "Bilen",
-        "description": "Bilens namn, batterinivå (%) från bilens integration, batteristorlek och laddeffekt.",
+        "description": "Bilens namn, batterinivå (%) från bilens integration, batteristorlek och laddeffekt.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "ev_name": "Bil 1: namn (t.ex. din bil)",
-          "ev_soc_entity": "Bilens batterinivå i % (valfri, om bilens integration ger den)",
+          "ev_name": "Bil 1: namn (t.ex. din bil) (valfritt: lämna tomt om du inte har det)",
+          "ev_soc_entity": "Bilens batterinivå i % (valfritt: lämna tomt om du inte har det)",
           "ev_battery_kwh": "Bilens batteristorlek (kWh, 0 = vet inte)",
           "ev_max_kw": "Bilens/laddboxens maxeffekt (0 = auto)"
+        },
+        "data_description": {
+          "ev_name": "Valfritt: lämna tomt om du inte har det. Ett namn på bilen, till exempel modellen. Visas i AXOS.",
+          "ev_soc_entity": "Valfritt: lämna tomt om du inte har det. Bilens batterinivå i %, från bilens integration. Utan den anger du behovet i kWh själv.",
+          "ev_battery_kwh": "Måste fyllas i. Bilens batteristorlek i kWh. 0 betyder vet inte.",
+          "ev_max_kw": "Måste fyllas i. Största laddeffekt för bilen eller laddboxen i kW. 0 betyder att AXOS lär sig den."
         }
       },
       "ev_rules": {
         "title": "Laddregler",
-        "description": "Hur AXOS planerar billaddningen.",
+        "description": "Hur AXOS planerar billaddningen.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "ev_one_block": "Ladda bilen i ett sammanhängande block (slå av/på laddboxen så få gånger som möjligt)",
           "ev_max_price": "Ladda inte när hela elpriset är högre än (kr/kWh, 0 = ingen gräns)",
           "ev_margin_min": "Extra marginal före klar-tiden (minuter)",
           "ev_stop_at_target": "Stoppa laddningen när bilen nått målet"
+        },
+        "data_description": {
+          "ev_one_block": "Välj på eller av. På: AXOS laddar i ett sammanhängande block i stället för på de billigaste kvartarna. För bilar som inte gillar många start och stopp.",
+          "ev_max_price": "Måste fyllas i. Ladda inte när hela elpriset är över detta (kr/kWh). 0 betyder ingen gräns. Bilen blir ändå klar i tid.",
+          "ev_margin_min": "Måste fyllas i. Så många minuter före klar-tiden AXOS siktar på att vara klar.",
+          "ev_stop_at_target": "Välj på eller av. På: laddningen pausas när bilen nått målet. Kräver bilens batterinivå och laddboxens effekt."
         }
       },
       "ev_window": {
         "title": "Tider för billaddning",
-        "description": "Mjuka önskemål: behövs andra timmar för att bilen ska hinna bli klar används de ändå.",
+        "description": "Mjuka önskemål: behövs andra timmar för att bilen ska hinna bli klar används de ändå.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "ev_window_on": "Ladda bara inom ett tidsfönster",
           "ev_window_start": "Fönstret börjar",
           "ev_window_end": "Fönstret slutar",
           "ev_weekend_on": "Annan klar-tid på lördag och söndag",
           "ev_ready_weekend": "Klar-tid på helger"
+        },
+        "data_description": {
+          "ev_window_on": "Välj på eller av. På: bilen laddas helst bara mellan tiderna nedan.",
+          "ev_window_start": "Måste fyllas i. När laddfönstret börjar. Används bara om fönstret är på.",
+          "ev_window_end": "Måste fyllas i. När laddfönstret slutar. Används bara om fönstret är på.",
+          "ev_weekend_on": "Välj på eller av. På: en annan klar-tid gäller lördag och söndag.",
+          "ev_ready_weekend": "Måste fyllas i. Klar-tid på helger. Används bara om det är på."
         }
       },
       "ev_extra": {
         "title": "Sol och billig el",
-        "description": "Ladda bilen på solöverskott, och extra när elen är nästan gratis.",
+        "description": "Ladda bilen på solöverskott, och extra när elen är nästan gratis.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "ev_solar_only": "Ladda helst bara på solöverskott",
           "ev_solar_min_kw": "Minsta solöverskott för att ladda (kW)",
           "ev_bonus_on": "Ladda extra över målet när elen är billig",
           "ev_bonus_price": "Extra laddning när hela elpriset är under (kr/kWh, 0 = bara gratis eller negativ el)",
           "ev_bonus_target_pct": "Extra laddning går upp till (%)"
+        },
+        "data_description": {
+          "ev_solar_only": "Välj på eller av. På: bilen laddas helst bara när solen ger överskott. Behövs annan tid för att bli klar laddar den ändå.",
+          "ev_solar_min_kw": "Måste fyllas i. Minsta solöverskott (kW) för att ladda på sol.",
+          "ev_bonus_on": "Välj på eller av. På: laddar vidare över målet när elen är billig. Kräver Stoppa vid målet.",
+          "ev_bonus_price": "Måste fyllas i. Extra laddning när hela elpriset är under detta (kr/kWh). 0 betyder bara gratis eller negativ el.",
+          "ev_bonus_target_pct": "Måste fyllas i. Upp till vilken nivå den extra laddningen får gå."
         }
       },
       "ev_cars": {
         "title": "Bil 2",
-        "description": "Fyll i om flera bilar delar laddboxen. Lämna tomt annars. Nästa sida är bil 3.",
+        "description": "Fyll i om flera bilar delar laddboxen. Lämna tomt annars. Nästa sida är bil 3.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "ev2_name": "Bil 2: namn (lämna tomt om du inte har en bil till)",
+          "ev2_name": "Bil 2: namn (valfritt: lämna tomt om du inte har det)",
           "ev2_battery_kwh": "Bil 2: batteristorlek (kWh)",
           "ev2_max_kw": "Bil 2: laddeffekt (kW, 0 = auto)",
-          "ev2_soc_entity": "Bil 2: batterinivå i % (valfri)"
+          "ev2_soc_entity": "Bil 2: batterinivå i % (valfritt: lämna tomt om du inte har det)"
+        },
+        "data_description": {
+          "ev2_name": "Valfritt: lämna tomt om du inte har det. Namnet på bil 2. Lämna tomt om ni inte har fler bilar på laddboxen.",
+          "ev2_battery_kwh": "Måste fyllas i. Batteristorlek för bil 2 i kWh. 0 om ingen bil 2.",
+          "ev2_max_kw": "Måste fyllas i. Laddeffekt för bil 2 i kW. 0 betyder auto.",
+          "ev2_soc_entity": "Valfritt: lämna tomt om du inte har det. Batterinivån i % för bil 2."
         }
       },
       "ev_car3": {
         "title": "Bil 3",
-        "description": "Fyll i om flera bilar delar laddboxen. Lämna tomt annars. Nästa sida är bil 4.",
+        "description": "Fyll i om flera bilar delar laddboxen. Lämna tomt annars. Nästa sida är bil 4.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "ev3_name": "Bil 3: namn (lämna tomt om du inte har en bil till)",
+          "ev3_name": "Bil 3: namn (valfritt: lämna tomt om du inte har det)",
           "ev3_battery_kwh": "Bil 3: batteristorlek (kWh)",
           "ev3_max_kw": "Bil 3: laddeffekt (kW, 0 = auto)",
-          "ev3_soc_entity": "Bil 3: batterinivå i % (valfri)"
+          "ev3_soc_entity": "Bil 3: batterinivå i % (valfritt: lämna tomt om du inte har det)"
+        },
+        "data_description": {
+          "ev3_name": "Valfritt: lämna tomt om du inte har det. Namnet på bil 3. Lämna tomt om ni inte har fler bilar på laddboxen.",
+          "ev3_battery_kwh": "Måste fyllas i. Batteristorlek för bil 3 i kWh. 0 om ingen bil 3.",
+          "ev3_max_kw": "Måste fyllas i. Laddeffekt för bil 3 i kW. 0 betyder auto.",
+          "ev3_soc_entity": "Valfritt: lämna tomt om du inte har det. Batterinivån i % för bil 3."
         }
       },
       "ev_car4": {
         "title": "Bil 4",
-        "description": "Fyll i om flera bilar delar laddboxen. Lämna tomt annars.",
+        "description": "Fyll i om flera bilar delar laddboxen. Lämna tomt annars.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "ev4_name": "Bil 4: namn (lämna tomt om du inte har en bil till)",
+          "ev4_name": "Bil 4: namn (valfritt: lämna tomt om du inte har det)",
           "ev4_battery_kwh": "Bil 4: batteristorlek (kWh)",
           "ev4_max_kw": "Bil 4: laddeffekt (kW, 0 = auto)",
-          "ev4_soc_entity": "Bil 4: batterinivå i % (valfri)"
+          "ev4_soc_entity": "Bil 4: batterinivå i % (valfritt: lämna tomt om du inte har det)"
+        },
+        "data_description": {
+          "ev4_name": "Valfritt: lämna tomt om du inte har det. Namnet på bil 4. Lämna tomt om ni inte har fler bilar på laddboxen.",
+          "ev4_battery_kwh": "Måste fyllas i. Batteristorlek för bil 4 i kWh. 0 om ingen bil 4.",
+          "ev4_max_kw": "Måste fyllas i. Laddeffekt för bil 4 i kW. 0 betyder auto.",
+          "ev4_soc_entity": "Valfritt: lämna tomt om du inte har det. Batterinivån i % för bil 4."
         }
       },
       "compare": {
         "title": "Jämförelse med annat system",
-        "description": "Ett annat system, till exempel EMHASS, som AXOS jämför sig med på ditt hus.",
+        "description": "Ett annat system, till exempel EMHASS, som AXOS jämför sig med på ditt hus.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "compare_other_entity": "Jämförelse: annat system, sensor med batteriets effekt (t.ex. EMHASS batteriprognos)",
-          "compare_other_name": "Jämförelse: namn på det andra systemet",
+          "compare_other_entity": "Jämförelse: annat system, sensor med batteriets effekt (t.ex. EMHASS batteriprognos) (valfritt: lämna tomt så letar AXOS efter EMHASS själv)",
+          "compare_other_name": "Jämförelse: namn på det andra systemet (valfritt: lämna tomt om du inte har det)",
           "compare_other_positive_discharge": "Jämförelse: positivt värde betyder att batteriet laddas ur (EMHASS gör så)"
+        },
+        "data_description": {
+          "compare_other_entity": "Valfritt: lämna tomt så letar AXOS efter EMHASS själv. Sensorn med det andra systemets batterieffekt.",
+          "compare_other_name": "Valfritt: lämna tomt om du inte har det. Namnet som visas i jämförelsen, till exempel EMHASS.",
+          "compare_other_positive_discharge": "Välj på eller av. På om ett positivt värde betyder att batteriet laddas ur (som hos EMHASS)."
         }
       },
       "notify": {
         "title": "Notiser",
-        "description": "Pushnotis till telefonen och tysta timmar.",
+        "description": "Pushnotis till telefonen och tysta timmar.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "notify_service": "Pushnotis till telefonen (välj din notify-tjänst, t.ex. mobile_app_...)",
+          "notify_service": "Pushnotis till telefonen (välj din notify-tjänst, t.ex. mobile_app_...) (valfritt: lämna tomt om du inte har det)",
           "quiet_hours": "Frys batteriet under vissa timmar",
           "quiet_start_h": "Start (timme)",
           "quiet_end_h": "Slut (timme)"
+        },
+        "data_description": {
+          "notify_service": "Valfritt: lämna tomt om du inte har det. Din notify-tjänst för pushnotiser, ofta notify.mobile_app_ och telefonens namn. Utan den kommer varningar bara i Home Assistant.",
+          "quiet_hours": "Välj på eller av. På: batteriet laddas inte ur under timmarna nedan.",
+          "quiet_start_h": "Måste fyllas i. Timmen då låset börjar (0–23). Används bara om det är på.",
+          "quiet_end_h": "Måste fyllas i. Timmen då låset slutar (0–23). Används bara om det är på."
         }
       },
       "init": {

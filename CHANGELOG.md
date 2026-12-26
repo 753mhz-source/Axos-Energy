@@ -8,6 +8,13 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.5.1 (2026-12-26)
+
+- **Det syns alltid om ett fält får lämnas tomt.** Varje fält som får vara tomt heter "(valfritt: lämna tomt så väljer AXOS själv)" eller "(valfritt: lämna tomt om du inte har det)". Under varje fält står en förklaring som börjar med "Måste fyllas i.", "Välj på eller av." eller "Valfritt: lämna tomt …". Testerna kontrollerar att det stämmer för varje fält i guiden och i Konfigurera.
+- **Sidan Batteriet i Konfigurera visar vad AXOS använder just nu** för varje valfri sensor (hittad av AXOS, vald av dig eller ingen hittad).
+- **AI-hjälp för fakturan på fler ställen:** avgifter, såld el och effektavgift länkar till en färdig fråga att klistra in tillsammans med fakturan. Den nya del 2 räknar ut effektavgiftens regler ur elnätsfakturan och nätbolagets prislista.
+- **Räkneexempel för slitaget:** batteriets pris delat med kapacitet × cykler × 2, och vad det betyder för när AXOS laddar.
+
 ## 3.5.0 (2026-12-26)
 
 - **Lugnare installationsguide:** högst fem frågor per sida, och "Steg 4 av 9" högst upp så att man ser hur långt det är kvar. Batteriet, effektavgiften och avgifterna är uppdelade på korta sidor. Har du ingen effektavgift hoppar guiden över de sidorna. Effektavgiftens regler kontrolleras tillsammans på sista sidan.

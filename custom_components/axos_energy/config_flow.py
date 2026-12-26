@@ -56,7 +56,7 @@ URLS = {
 
 def _ph(**extra: str) -> dict[str, str]:
     """Länkar i guidens texter (Home Assistant vill inte ha adresser direkt i översättningarna)."""
-    return {**URLS, **extra}
+    return {**URLS, "prompt_url": FEES_HELP_URL, **extra}
 
 MONTHS = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober",
           "November", "December"]
@@ -546,7 +546,25 @@ class AxosOptionsFlow(OptionsFlow):
         fields = {vol.Required(CONF_CAPACITY, default=cur.get(CONF_CAPACITY, 0)): _number(0, 300, 0.1, "kWh")}
         fields.update({vol.Optional(key, description={"suggested_value": cur.get(key)}): SENSOR
                        for key in (CONF_BATTERY_POWER_ENTITY, CONF_CHARGED_ENTITY, CONF_DISCHARGED_ENTITY, CONF_TEMP_ENTITY)})
-        return await self._section("battery", user_input, fields)
+        return await self._section("battery", user_input, fields, placeholders={"found": self._found_sensors(cur)})
+
+    def _found_sensors(self, cur: dict[str, Any]) -> str:
+        """Det AXOS använder just nu för varje valfritt batterifält, så att man ser vad ett tomt fält betyder."""
+        from .model_runtime import find_battery_power, find_energy_counters, find_temperature
+        charged, discharged = find_energy_counters(self.hass)
+        rows = (("Effekt", cur.get(CONF_BATTERY_POWER_ENTITY), find_battery_power(self.hass)),
+                ("Totalt laddat", cur.get(CONF_CHARGED_ENTITY), charged),
+                ("Totalt urladdat", cur.get(CONF_DISCHARGED_ENTITY), discharged),
+                ("Temperatur", cur.get(CONF_TEMP_ENTITY), "hittad" if find_temperature(self.hass) is not None else None))
+        out = []
+        for label, manual, auto in rows:
+            if manual:
+                out.append(f"• {label}: {manual} (vald av dig)")
+            elif auto:
+                out.append(f"• {label}: {auto} (hittad av AXOS)")
+            else:
+                out.append(f"• {label}: ingen hittad. Välj en sensor om du har en.")
+        return "\n".join(out)
 
     async def async_step_fuse(self, user_input=None):
         cur = self._cur()

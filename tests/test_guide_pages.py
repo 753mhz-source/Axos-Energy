@@ -90,3 +90,83 @@ async def test_settings_menu_changes_nothing_until_saved_and_peak_pages_work(has
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["peak_enabled"] is True and entry.options["peak_price_kw"] == 81.25
     assert entry.options["peak_months"] == ["1", "2"]
+
+
+async def test_every_field_that_may_be_left_empty_says_so_and_no_other(hass: HomeAssistant):
+    """Det ska alltid synas om ett fält får lämnas tomt: "(valfritt: lämna tomt ...)" på just de fälten."""
+    import json
+    from pathlib import Path
+
+    import voluptuous as vol
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.axos_energy.config_flow import OPTION_MENU
+    from tests.test_integration import DATA
+    strings = json.loads((Path(__file__).parents[1] / "custom_components/axos_energy/strings.json").read_text())
+    hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": [], "raw_tomorrow": []})
+    entry = MockConfigEntry(domain=DOMAIN, data=DATA)
+    entry.add_to_hass(hass)
+    flow = hass.config_entries.options
+    checked = 0
+    for section in [s for s in OPTION_MENU if s != "save"]:
+        r = await flow.async_init(entry.entry_id)
+        r = await flow.async_configure(r["flow_id"], {"next_step_id": section})
+        while r["type"] is FlowResultType.FORM:
+            labels = strings["options"]["step"][r["step_id"]]["data"]
+            for marker in r["data_schema"].schema:
+                label = labels[str(marker)]
+                optional = isinstance(marker, vol.Optional) and not isinstance(marker, vol.Required)
+                assert ("(valfritt: lämna tomt" in label) == optional, (r["step_id"], str(marker), label)
+                help_text = strings["options"]["step"][r["step_id"]].get("data_description", {}).get(str(marker), "")
+                if optional:
+                    assert help_text.startswith("Valfritt: lämna tomt"), (r["step_id"], str(marker), help_text)
+                else:
+                    assert help_text.startswith(("Måste", "Välj på eller av")), (r["step_id"], str(marker), help_text)
+                checked += 1
+            if r["step_id"] in ("peak", "peak_price", "peak_rules", "ev_cars", "ev_car3", "solar"):
+                given = {"peak": {"peak_enabled": True}}.get(r["step_id"])
+                r = await flow.async_configure(r["flow_id"], _clicks_confirm(r, given))
+            else:
+                break
+    assert checked > 50
+
+
+async def test_battery_page_shows_what_axos_uses_now(hass: HomeAssistant):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from tests.test_integration import DATA
+    hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": [], "raw_tomorrow": []})
+    hass.states.async_set("sensor.foxess_battery_power", "1.2", {"unit_of_measurement": "kW", "device_class": "power",
+                                                                "friendly_name": "Battery Power"})
+    entry = MockConfigEntry(domain=DOMAIN, data={**DATA, "battery_temperature_entity": "sensor.min_temp"})
+    entry.add_to_hass(hass)
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "battery"})
+    found = r["description_placeholders"]["found"]
+    assert "sensor.min_temp (vald av dig)" in found
+    assert "Totalt laddat: ingen hittad" in found
+
+
+async def test_setup_guide_fields_say_if_they_may_be_left_empty(hass: HomeAssistant):
+    import json
+    from pathlib import Path
+
+    import voluptuous as vol
+    strings = json.loads((Path(__file__).parents[1] / "custom_components/axos_energy/strings.json").read_text())
+    hass.states.async_set("select.mode", "Eget bruk", {"options": ["Eget bruk", "Ladda", "Spara"]})
+    for given in ({"entities": ENTITIES, "battery": {"battery_capacity_kwh": 16.0}, "peak": {"peak_enabled": True},
+                   "peak_price": {"peak_price_kw": 50}},
+                  {"user": {"inverter": "generic"}, "generic": {"generic_mode_entity": "select.mode"},
+                   "generic_modes": {"generic_normal_option": "Eget bruk", "generic_charge_option": "Ladda"},
+                   "entities": ENTITIES, "battery": {"battery_capacity_kwh": 16.0}}):
+        hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": [], "raw_tomorrow": []})
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        while result["type"] is FlowResultType.FORM:
+            st = strings["config"]["step"][result["step_id"]]
+            for marker in result["data_schema"].schema:
+                key = str(marker)
+                optional = isinstance(marker, vol.Optional) and not isinstance(marker, vol.Required)
+                assert ("(valfritt: lämna tomt" in st["data"][key]) == optional, (result["step_id"], key)
+                text = st.get("data_description", {}).get(key, "")
+                assert text.startswith("Valfritt: lämna tomt" if optional else ("Måste", "Välj på eller av")), (key, text)
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], _clicks_confirm(result, given.get(result["step_id"])))
