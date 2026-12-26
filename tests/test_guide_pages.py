@@ -108,8 +108,11 @@ async def test_every_field_that_may_be_left_empty_says_so_and_no_other(hass: Hom
     entry.add_to_hass(hass)
     flow = hass.config_entries.options
     checked = 0
-    for section in [s for s in OPTION_MENU if s != "save"]:
-        r = await flow.async_init(entry.entry_id)
+    brand = MockConfigEntry(domain=DOMAIN, data={**DATA, "inverter": "sungrow"})   # märken har sidan Växelriktaren
+    brand.add_to_hass(hass)
+    for section, eid in [(s, entry.entry_id) for s in OPTION_MENU if s not in ("save", "inverter")] + \
+            [("inverter", brand.entry_id)]:
+        r = await flow.async_init(eid)
         r = await flow.async_configure(r["flow_id"], {"next_step_id": section})
         while r["type"] is FlowResultType.FORM:
             labels = strings["options"]["step"][r["step_id"]]["data"]

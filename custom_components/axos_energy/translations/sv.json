@@ -568,6 +568,7 @@
           "fees": "Avgifter för köpt el",
           "sell": "Såld el och slitage",
           "battery": "Batteriet",
+          "inverter": "Växelriktaren",
           "fuse": "Huvudsäkring och faser",
           "peak": "Effektavgift",
           "solar": "Solprognos",
@@ -599,6 +600,16 @@
           "ev_max_amps": "Måste fyllas i. Den ström laddboxen är installerad för, ofta 16 A. AXOS går aldrig över den.",
           "ev_min_amps": "Måste fyllas i. Under detta slutar de flesta bilar ladda, ofta 6 A. AXOS går aldrig under den så länge bilen ska ladda: räcker det inte pausas laddningen som vanligt.",
           "ev_phases": "Måste väljas. De flesta laddboxar i Sverige laddar på 3 faser. Är du osäker: titta i laddboxens app."
+        }
+      },
+      "inverter": {
+        "title": "Växelriktaren",
+        "description": "Vilken växelriktare AXOS ska styra. Har du bara en hittar AXOS den själv. Har du flera av samma märke måste du välja här: AXOS gissar aldrig vilken.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
+        "data": {
+          "brand_device": "Växelriktaren AXOS styr (valfritt: lämna tomt så väljer AXOS själv)"
+        },
+        "data_description": {
+          "brand_device": "Valfritt: lämna tomt så väljer AXOS själv när det bara finns en. Finns flera av samma märke vägrar AXOS styra tills du valt en här."
         }
       }
     },

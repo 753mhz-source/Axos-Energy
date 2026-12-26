@@ -52,11 +52,13 @@ class EntityDriver(FoxessModbusDriver):
     OPTIONAL: dict[str, tuple[str, tuple[str, ...]]] = {}
 
     def __init__(self, hass: HomeAssistant, entry_id: str, *, min_soc_pct: float, max_soc_pct: float,
-                 max_power_kw: float, guard: WriteGuard | None = None) -> None:
+                 max_power_kw: float, guard: WriteGuard | None = None, device_id: str | None = None) -> None:
         super().__init__(hass, entry_id, min_soc_pct=min_soc_pct, max_soc_pct=max_soc_pct,
                          max_power_kw=max_power_kw, guard=guard)
         self._ids: dict[str, str] = {}
+        self._wanted_device = device_id or None     # vald av kunden i Konfigurera → Växelriktaren
         self._device: str | None = None
+        self._ambiguous: list[str] = []             # flera kompletta växelriktare och ingen vald: AXOS gissar inte
         self._changed_any = False
         # Senaste kommandot var laddning från nätet. Okänt vid start räknas som ja: växelriktaren kan stå kvar i en
         # laddning sedan före omstarten, och första släppet ska då gå fram.
@@ -116,6 +118,8 @@ class EntityDriver(FoxessModbusDriver):
         entries = [e for e in entries if self.hass.states.get(e.entity_id) is not None]   # måste också synas
         if entries and self._device is None:
             self._device = self._complete_device(reg)
+            if self._ambiguous or (self._wanted_device and self._device is None):
+                return None                      # flera möjliga växelriktare, eller den valda finns inte: gissa inte
         if entries:
             for ending in endings:
                 hits = [e for e in entries if _ends(e.entity_id, ending)]
@@ -130,9 +134,12 @@ class EntityDriver(FoxessModbusDriver):
             return None
         if self._platform_registered(reg):
             return None                          # integrationen finns i registret men har inte den här entiteten
-        # Inget i registret (t.ex. entiteter från YAML): bara om det finns exakt en som passar.
+        # Inget i registret (t.ex. entiteter från YAML): bara om det finns exakt en som passar, och aldrig en entitet
+        # som en annan integration har registrerat (den tillhör en annan växelriktare eller något helt annat).
+        registered = {e.entity_id for e in list(getattr(reg, "entities", {}).values())}
         for ending in endings:
-            hits = [st.entity_id for st in self.hass.states.async_all(domain) if _ends(st.entity_id, ending)]
+            hits = [st.entity_id for st in self.hass.states.async_all(domain)
+                    if _ends(st.entity_id, ending) and st.entity_id not in registered]
             if len(hits) == 1:
                 self._ids[role] = hits[0]
                 return hits[0]
@@ -146,12 +153,19 @@ class EntityDriver(FoxessModbusDriver):
                        if getattr(e, "platform", None) in self.platforms and not getattr(e, "disabled_by", None)
                        and self.hass.states.get(e.entity_id) is not None]
         devices = sorted({getattr(e, "device_id", None) for e in all_entries} - {None})
+        complete = []
         for device in devices:
             mine = [e for e in all_entries if getattr(e, "device_id", None) == device]
             if all(any(e.entity_id.split(".", 1)[0] == dom and any(_ends(e.entity_id, x) for x in ends) for e in mine)
                    for dom, ends in self.REQUIRED.values()):
-                return device
-        return None
+                complete.append(device)
+        self._ambiguous = []
+        if self._wanted_device:
+            return self._wanted_device if self._wanted_device in devices else None
+        if len(complete) > 1:
+            self._ambiguous = complete
+            return None
+        return complete[0] if complete else None
 
     def _platform_registered(self, reg: Any) -> bool:
         return any(getattr(e, "platform", None) in self.platforms for e in list(getattr(reg, "entities", {}).values()))
@@ -168,6 +182,14 @@ class EntityDriver(FoxessModbusDriver):
     def missing(self) -> list[str]:
         """Det som saknas för att styra (för spärren innan styrningen slås på). Tom lista = allt finns."""
         out = []
+        for role in self.REQUIRED:
+            self._find(role)
+            break
+        if self._ambiguous:
+            return [f"{len(self._ambiguous)} växelriktare från {self.brand} hittades. Välj vilken AXOS ska styra under "
+                    "Konfigurera → Växelriktaren"]
+        if self._wanted_device and self._device is None and self._platform_registered(er.async_get(self.hass)):
+            return ["den valda växelriktaren finns inte längre. Välj den igen under Konfigurera → Växelriktaren"]
         for role, (domain, endings) in self.REQUIRED.items():
             entity_id = self._find(role)
             st = self.hass.states.get(entity_id) if entity_id else None
@@ -636,9 +658,17 @@ class VictronEssDriver(EntityDriver):
     REQUIRED_OPTIONS = {"mode": ("SELF_CONSUMPTION", "KEEP_CHARGED")}
 
     async def _keep_original(self) -> None:
+        """Spara kundens egen urladdningsgräns en gång, innan AXOS ändrar något: även 0 W (kunden kan själv ha
+        stängt av urladdningen) och -1 (obegränsat). Har AXOS redan skrivit 0 utan att originalet syntes sparas
+        inget, så att AXOS aldrig tar sitt eget 0 för kundens."""
+        if await self._recall("victron_done"):
+            return
         current = self._number_state("discharge")
-        if current is not None and current != 0:          # -1 = obegränsat hos Victron, sparas också
+        if current is not None and current == current:
             await self._remember("victron_discharge", current)
+            await self._remember("victron_done", True)
+        elif self._changed_any:
+            await self._remember("victron_done", True)
 
     async def _original(self) -> float:
         value = await self._recall("victron_discharge")
@@ -774,13 +804,22 @@ class SonnenDriver(EntityDriver):
         try:
             self._device_id()
             return []
-        except DriverError:
-            return ["sonnenbatterie (ingen enhet)"]
+        except DriverError as err:
+            return [str(err)]
 
     def _device_id(self) -> str:
-        for device in dr.async_get(self.hass).devices.values():
-            if any(domain == "sonnenbatterie" for domain, _ in device.identifiers):
-                return device.id
+        found = sorted(device.id for device in dr.async_get(self.hass).devices.values()
+                       if any(domain == "sonnenbatterie" for domain, _ in device.identifiers))
+        if self._wanted_device:
+            if self._wanted_device in found:
+                return self._wanted_device
+            raise DriverError("sonnen: den valda sonnenBatterie finns inte längre. Välj den igen under Konfigurera → "
+                              "Växelriktaren")
+        if len(found) > 1:
+            raise DriverError(f"sonnen: {len(found)} sonnenBatterie hittades. Välj vilken AXOS ska styra under "
+                              "Konfigurera → Växelriktaren")
+        if found:
+            return found[0]
         raise DriverError("sonnen: hittar ingen sonnenBatterie i Home Assistant")
 
     async def _set(self, mode: str, watts: int, force: bool) -> None:

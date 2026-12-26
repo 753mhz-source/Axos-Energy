@@ -27,7 +27,8 @@ def _fill(result, values: dict) -> dict:
 async def set_options(hass, entry_id: str, values: dict, sections: list[str] | None = None):
     flow = hass.config_entries.options
     result = await flow.async_init(entry_id)
-    for section in sections or [s for s in OPTION_MENU if s != "save"]:
+    menu = result["menu_options"]
+    for section in sections or [s for s in OPTION_MENU if s != "save" and s in menu]:
         result = await flow.async_configure(result["flow_id"], {"next_step_id": section})
         while result["type"] is FlowResultType.FORM:
             filled = _fill(result, values)

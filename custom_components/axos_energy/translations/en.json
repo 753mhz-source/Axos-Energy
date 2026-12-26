@@ -568,6 +568,7 @@
           "fees": "Fees for bought electricity",
           "sell": "Sold electricity and wear",
           "battery": "The battery",
+          "inverter": "The inverter",
           "fuse": "Main fuse and phases",
           "peak": "Peak fee",
           "solar": "Solar forecast",
@@ -599,6 +600,16 @@
           "ev_max_amps": "Required. The current the charger is installed for, often 16 A. AXOS never goes above it.",
           "ev_min_amps": "Required. Below this most cars stop charging, often 6 A. AXOS never goes below it while the car should charge: if that isn't enough, charging pauses as usual.",
           "ev_phases": "Required. Most chargers in Sweden charge on 3 phases. If unsure: look in the charger's app."
+        }
+      },
+      "inverter": {
+        "title": "The inverter",
+        "description": "Which inverter AXOS controls. If you only have one, AXOS finds it itself. If you have several of the same brand you must choose here: AXOS never guesses which.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "brand_device": "The inverter AXOS controls (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "brand_device": "Optional: leave empty and AXOS chooses when there is only one. If there are several of the same brand, AXOS refuses to control until you choose one here."
         }
       }
     },

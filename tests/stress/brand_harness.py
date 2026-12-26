@@ -83,7 +83,7 @@ def add_role(ha,d,role,vals,prefix="site",device_id="dev",platform=None):
     domain,endings=(d.REQUIRED.get(role) or d.OPTIONAL[role]); eid=f"{domain}.{prefix}_{endings[0]}"
     v,*rest=vals
     attrs={"min":rest[0],"max":rest[1]} if domain=="number" else {"options":rest} if domain=="select" else {}
-    ha.state(eid,v,platform=platform or d.integration,device_id=device_id,**attrs)
+    ha.state(eid,v,platform=platform or (d.PLATFORMS or (d.integration,))[0],device_id=device_id,**attrs)
     return eid
 def fixture(key):
     ha=HA();d=make_brand_driver(key,ha,"test",min_soc_pct=10,max_soc_pct=90,max_power_kw=8)

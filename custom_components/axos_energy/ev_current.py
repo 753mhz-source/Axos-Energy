@@ -32,7 +32,7 @@ RENEW_S = 10 * 60
 
 def target_amps(*, max_a: float, min_a: float, phases: int, ev_kw: float, fuse_room_kw: float | None,
                 fuse_phases: int, peak_room_kw: float | None, solar_surplus_kw: float | None) -> int:
-    """Hur många ampere bilen får ladda med just nu. fuse_room_kw och peak_room_kw är hur mycket mer huset får
+    """Hur många ampere bilen får ladda med just nu (0 = pausa: inte ens minsta ström ryms). fuse_room_kw och peak_room_kw är hur mycket mer huset får
     ta (kan vara negativt), solar_surplus_kw är solens överskott utöver huset utan bilen (None = ingen solgräns)."""
     per_a_kw = phases * VOLT / 1000
     now_a = max(0.0, ev_kw) / per_a_kw if per_a_kw else 0.0
@@ -45,9 +45,13 @@ def target_amps(*, max_a: float, min_a: float, phases: int, ev_kw: float, fuse_r
         allowed = min(allowed, (max(0.0, ev_kw) + peak_room_kw) / per_a_kw)
     if solar_surplus_kw is not None:
         allowed = min(allowed, max(0.0, solar_surplus_kw) / per_a_kw)
+    min_a = min(min_a, max_a)                    # felaktig inställning (minsta över största): största gäller
     if not math.isfinite(allowed):
         allowed = min_a
-    return int(max(min_a, min(max_a, math.floor(allowed + 1e-6))))
+    amps = math.floor(min(max_a, allowed) + 1e-6)
+    if amps < min_a:
+        return 0                                 # inte ens minsta ström ryms: pausa, avrunda aldrig uppåt
+    return int(amps)
 
 
 class EvCurrentControl:
@@ -59,6 +63,9 @@ class EvCurrentControl:
         self.sent: int | None = None
         self.sent_at: datetime | None = None
         self.reason = ""
+        self.release_pending = False       # full ström kunde inte sättas tillbaka: försök igen
+        self.unconfirmed = 0               # skrivningar laddboxen inte visat (försöks igen)
+        self.paused_switch = False         # AXOS slog av laddboxen själv för att säkringen inte räckte
 
     def mode(self) -> str | None:
         if self.current_entity:
@@ -85,10 +92,31 @@ class EvCurrentControl:
         self.sent, self.sent_at = amps, dt_util.utcnow()
         _LOGGER.info("Laddström %s A (%s)", amps, self.reason)
 
+    def actual(self) -> float | None:
+        """Laddboxens ström som den själv visar den (bara när strömmen styrs via ett tal)."""
+        if self.mode() != "entity":
+            return None
+        st = self.hass.states.get(self.current_entity)
+        try:
+            return float(st.state) if st is not None else None
+        except (TypeError, ValueError):
+            return None
+
     async def update(self, amps: int, reason: str) -> None:
         self.reason = reason
         now = dt_util.utcnow()
         age = (now - self.sent_at).total_seconds() if self.sent_at else 1e9
+        self.release_pending = False
+        actual = self.actual()
+        if self.sent is not None and amps >= self.sent and actual is not None and abs(actual - self.sent) >= 1 \
+                and age >= 30:
+            # Laddboxen visar inte det AXOS skrev: skriv igen (en sänkning skrivs alltid direkt nedan ändå).
+            self.unconfirmed += 1
+            _LOGGER.warning("Laddboxen visar %s A fast AXOS skrev %s A: skriver igen", actual, self.sent)
+            await self._write(min(amps, self.sent))
+            return
+        if actual is not None and self.sent is not None and abs(actual - self.sent) < 1:
+            self.unconfirmed = 0
         if self.sent is None or amps < self.sent:
             await self._write(amps)                       # sänkning: direkt
         elif amps >= self.sent + 1 and age >= 60:
@@ -97,14 +125,39 @@ class EvCurrentControl:
             await self._write(self.sent)                  # förnya gränsen innan den löper ut
 
     async def release(self) -> None:
-        """Ge laddboxen full ström igen (eller låt Easees gräns löpa ut)."""
-        if self.sent is not None and self.sent < self.max_a:
+        """Ge laddboxen full ström igen. Går det inte kommer AXOS ihåg det och försöker igen vid nästa anrop."""
+        if self.sent is not None and (self.sent < self.max_a or self.release_pending):
             self.reason = "styrningen av laddströmmen är av"
             try:
                 await self._write(int(self.max_a))
             except Exception as err:   # noqa: BLE001
-                _LOGGER.warning("Kunde inte ge laddboxen full ström igen: %s", err)
+                self.release_pending = True
+                _LOGGER.warning("Kunde inte ge laddboxen full ström igen, försöker igen: %s", err)
+                return
+            actual = self.actual()
+            if actual is not None and abs(actual - self.max_a) >= 1:
+                self.release_pending = True        # laddboxen tog inte emot det: försök igen
+                return
+        self.release_pending = False
         self.sent, self.sent_at = None, None
 
+    async def pause_switch(self) -> None:
+        """Slå av laddboxen när inte ens minsta ström ryms (bara när AXOS inte styr brytaren på annat sätt)."""
+        if self.switch_entity:
+            st = self.hass.states.get(self.switch_entity)
+            if st is not None and st.state == "on":
+                await self.hass.services.async_call(self.switch_entity.split(".")[0], "turn_off",
+                                                    {"entity_id": self.switch_entity}, blocking=True)
+                self.paused_switch = True
+
+    async def resume_switch(self) -> None:
+        if self.paused_switch and self.switch_entity:
+            await self.hass.services.async_call(self.switch_entity.split(".")[0], "turn_on",
+                                                {"entity_id": self.switch_entity}, blocking=True)
+            st = self.hass.states.get(self.switch_entity)
+            if st is None or st.state == "on":
+                self.paused_switch = False
+
     def status(self) -> dict[str, Any]:
-        return {"laddström_a": self.sent, "varför": self.reason, "sätt": self.mode()}
+        return {"laddström_a": self.sent, "varför": self.reason, "sätt": self.mode(),
+                "obekräftade": self.unconfirmed, "pausad_av_säkringen": self.paused_switch}

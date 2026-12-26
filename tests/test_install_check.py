@@ -62,3 +62,24 @@ async def test_notifications_follow_the_home_assistant_language(hass):
     assert AxosCoordinator.english.fget(fake) is True
     hass.config.language = "sv"
     assert AxosCoordinator.english.fget(fake) is False
+
+
+async def test_coordinator_feeds_the_forecast_and_rejects_a_price_that_is_not_a_number():
+    from types import SimpleNamespace
+    from custom_components.axos_energy.coordinator import AxosCoordinator
+    states = {"sensor.price": "inte_ett_pris", "sensor.soc": "50", "sensor.load": "2", "sensor.pv": "0"}
+    hass = SimpleNamespace(states=SimpleNamespace(get=lambda e: SimpleNamespace(state=states[e], attributes={})
+                                                  if e in states else None))
+    co = AxosCoordinator.__new__(AxosCoordinator)
+    co.hass, co.install_check = hass, InstallCheck()
+    co.entry = SimpleNamespace(data={"price_entity": "sensor.price", "soc_entity": "sensor.soc",
+                                     "load_power_entity": "sensor.load", "solar_power_entity": "sensor.pv"}, options={})
+    co.data = {}
+    co._solar_watts = {T0.isoformat(): 3000.0}
+
+    class Store:
+        async def async_save(self, data):
+            pass
+    co._install_store = Store()
+    await co._install_tick(T0)
+    assert co.install_check.forecast_max_kw == 3.0 and co.install_check.no_price == 1

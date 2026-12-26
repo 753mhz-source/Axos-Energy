@@ -21,8 +21,11 @@ def test_fuse_room_lowers_and_raises_current():
     assert amps(fuse_room_kw=5.0) == 16
 
 
-def test_never_below_minimum_and_never_above_maximum():
-    assert amps(fuse_room_kw=-20) == 6
+def test_pause_instead_of_rounding_up_to_the_minimum_and_never_above_maximum():
+    assert amps(fuse_room_kw=-20) == 0                 # 0 = pausa
+    assert amps(ev_kw=0, fuse_room_kw=1.0) == 0        # 6 A på 3 faser är 4,14 kW: ryms inte
+    assert amps(ev_kw=0, fuse_room_kw=4.2) == 6
+    assert amps(max_a=6, min_a=16) == 6                # felaktig inställning: aldrig över största
     assert amps(ev_kw=0, fuse_room_kw=100) == 16
 
 
@@ -42,7 +45,9 @@ class FakeServices:
 
 class FakeHass:
     def __init__(self):
+        from types import SimpleNamespace
         self.services = FakeServices()
+        self.states = SimpleNamespace(get=lambda _id: None)
 
 
 @pytest.mark.asyncio
@@ -77,6 +82,7 @@ async def test_coordinator_lowers_the_current_when_the_fuse_is_tight(monkeypatch
                                                   "ev_min_amps": 6, "ev_phases": 3})
     co.controller = SimpleNamespace(peak_cap_kw=None, report=SimpleNamespace(action="self_use"))
     co.fuse_guard = SimpleNamespace(room_kw=-1.38, phases=3)     # 2 A per fas för mycket
+    co.ev_charger = None
     co.peak_guard = SimpleNamespace(room_kw=None)
     co._charge_now_active = lambda now: False
     await co._ev_current_tick(True, 11.04)
@@ -86,3 +92,82 @@ async def test_coordinator_lowers_the_current_when_the_fuse_is_tight(monkeypatch
     co.entry.options["ev_current_on"] = False
     await co._ev_current_tick(True, 11.04)
     assert co.ev_current is None
+
+
+async def test_failed_release_is_retried_and_ignored_write_is_rewritten(monkeypatch):
+    from types import SimpleNamespace
+    from datetime import datetime, timedelta, timezone
+    from custom_components.axos_energy import ev_current
+    clock = [datetime(2027, 1, 1, tzinfo=timezone.utc)]
+    monkeypatch.setattr(ev_current.dt_util, "utcnow", lambda: clock[0])
+    shown = {"v": "16"}
+    hass = FakeHass()
+    hass.states = SimpleNamespace(get=lambda _id: SimpleNamespace(state=shown["v"]))
+    c = EvCurrentControl(hass, switch_entity=None, current_entity="number.box", max_a=16)
+    await c.update(6, "säkringen")                      # laddboxen visar fortfarande 16
+    clock[0] += timedelta(seconds=61)
+    await c.update(6, "säkringen")
+    assert len(hass.services.calls) == 2 and c.unconfirmed == 1
+    shown["v"] = "6"
+
+    async def offline(*a, **k):
+        raise OSError("borta")
+    hass.services.async_call = offline
+    await c.release()
+    assert c.release_pending and c.sent == 6
+    hass.services = FakeServices()
+    hass.services.async_call_orig = hass.services.async_call
+
+    async def online(domain, service, data, blocking=False):
+        shown["v"] = str(data["value"])
+        hass.services.calls.append((domain, service, dict(data)))
+    hass.services.async_call = online
+    await c.release()
+    assert not c.release_pending and c.sent is None and shown["v"] == "16"
+
+
+async def test_coordinator_pauses_when_even_the_minimum_does_not_fit_and_resumes_after_calm(monkeypatch):
+    from types import SimpleNamespace
+    from datetime import datetime, timedelta, timezone
+    from custom_components.axos_energy.coordinator import AxosCoordinator
+    from custom_components.axos_energy import coordinator as cmod
+    clock = [datetime(2027, 1, 1, 18, tzinfo=timezone.utc)]
+    monkeypatch.setattr(cmod.dt_util, "now", lambda: clock[0])
+    paused = []
+
+    class Charger:
+        async def apply(self, now, on, reason="", force=False):
+            paused.append((on, force))
+    hass = FakeHass()
+    co = AxosCoordinator.__new__(AxosCoordinator)
+    co.hass, co.ev_current, co.ev_charger = hass, None, Charger()
+    co._ev_fuse_pause = co._ev_fuse_calm = None
+    co.entry = SimpleNamespace(data={}, options={"ev_current_on": True, "ev_current_entity": "number.box", "ev_max_amps": 16,
+                                                  "ev_min_amps": 6, "ev_phases": 3})
+    co.controller = SimpleNamespace(peak_cap_kw=None, report=SimpleNamespace(action="self_use"))
+    co.fuse_guard = SimpleNamespace(room_kw=1.0, phases=3)
+    co.peak_guard = SimpleNamespace(room_kw=None)
+    co._charge_now_active = lambda now: False
+    await co._ev_current_tick(True, 0.0)
+    assert paused == [(False, True)] and co._ev_fuse_pause is not None
+    assert co._ev_fuse_pause_check(clock[0], 0.0)                       # fortfarande för lite
+    co.fuse_guard.room_kw = 5.0
+    assert co._ev_fuse_pause_check(clock[0], 0.0)                       # måste vara lugnt i 3 minuter
+    clock[0] += timedelta(minutes=3)
+    assert not co._ev_fuse_pause_check(clock[0], 0.0) and co._ev_fuse_pause is None
+
+
+async def test_without_fuse_readings_the_car_gets_only_the_minimum():
+    from types import SimpleNamespace
+    from custom_components.axos_energy.coordinator import AxosCoordinator
+    hass = FakeHass()
+    co = AxosCoordinator.__new__(AxosCoordinator)
+    co.hass, co.ev_current, co.ev_charger = hass, None, None
+    co._ev_fuse_pause = co._ev_fuse_calm = None
+    co.entry = SimpleNamespace(data={}, options={"ev_current_on": True, "ev_current_entity": "number.box"})
+    co.controller = None
+    co.fuse_guard = SimpleNamespace(room_kw=None, phases=3)
+    co.peak_guard = SimpleNamespace(room_kw=None)
+    co._charge_now_active = lambda now: False
+    await co._ev_current_tick(True, 4.0)
+    assert hass.services.calls[-1][2]["value"] == 6 and "saknas" in co.ev_current.reason

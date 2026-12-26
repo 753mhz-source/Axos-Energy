@@ -322,7 +322,7 @@ async def test_options_form_accepts_its_own_default_values(hass: HomeAssistant) 
     assert result["type"] is FlowResultType.CREATE_ENTRY, result.get("errors")
     from custom_components.axos_energy.config_flow import OPTION_MENU
     flow = hass.config_entries.options
-    for section in [s for s in OPTION_MENU if s != "save"]:
+    for section in [s for s in OPTION_MENU if s not in ("save", "inverter")]:
         r = await flow.async_init(entry.entry_id)
         r = await flow.async_configure(r["flow_id"], {"next_step_id": section})
         assert len(r["data_schema"].schema) <= 5, (section, len(r["data_schema"].schema))

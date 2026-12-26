@@ -473,7 +473,7 @@ def _car_fields(cur: dict[str, Any], n: int) -> dict:
     }
 
 
-OPTION_MENU = ["fees", "sell", "battery", "fuse", "peak", "solar", "ev", "ev_car", "ev_rules", "ev_window",
+OPTION_MENU = ["fees", "sell", "battery", "inverter", "fuse", "peak", "solar", "ev", "ev_car", "ev_rules", "ev_window",
                "ev_extra", "ev_current", "ev_cars", "compare", "notify", "save"]
 
 
@@ -488,7 +488,9 @@ class AxosOptionsFlow(OptionsFlow):
         return {**self.config_entry.data, **self.config_entry.options, **self._changes}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        return self.async_show_menu(step_id="init", menu_options=OPTION_MENU,
+        brand = self._cur().get(CONF_INVERTER) in BRANDS
+        menu = [m for m in OPTION_MENU if m != "inverter" or brand]     # bara märken som hittas via enheter
+        return self.async_show_menu(step_id="init", menu_options=menu,
                                     description_placeholders={**_ph(), "changed": self._changed_text()})
 
     def _changed_text(self) -> str:
@@ -709,6 +711,15 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Required("ev_bonus_price", default=cur.get("ev_bonus_price", 0)): _number(-5, 20, 0.05, "kr/kWh"),
             vol.Required("ev_bonus_target_pct", default=cur.get("ev_bonus_target_pct", 100)): _number(50, 100, 1, "%"),
         }, checks=self._ev_checks())
+
+    async def async_step_inverter(self, user_input=None):
+        cur = self._cur()
+        cls = BRANDS.get(cur.get(CONF_INVERTER))
+        integration = (cls.PLATFORMS or (cls.integration,))[0] if cls else None
+        cfg = sel.DeviceSelectorConfig(integration=integration) if integration else sel.DeviceSelectorConfig()
+        return await self._section("inverter", user_input, {
+            vol.Optional("brand_device", description={"suggested_value": cur.get("brand_device")}): sel.DeviceSelector(cfg),
+        })
 
     async def async_step_ev_current(self, user_input=None):
         cur = self._cur()

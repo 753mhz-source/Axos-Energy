@@ -8,6 +8,19 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.1 (2026-12-26)
+
+Rättningar efter ett fristående test av 3.6.0 (de 24 nya testerna: 11 godkända före, 24 efter).
+
+- **Laddströmmen pausar i stället för att avrunda uppåt.** Ryms inte ens bilens minsta ström under huvudsäkringen eller effektgränsen pausas laddningen (direkt, utan väntetid), och den slås på igen först när minsta ström ryms med 0,5 kW marginal i tre minuter. Förut kunde AXOS be om 6 A fast bara 1 kW fanns kvar.
+- **Utan mätvärden för säkringen** laddar bilen med minsta ström (eller det solen täcker), inte full ström.
+- **Säkringsskyddet räknas varje minut även när batteristyrningen är av**, så att laddströmmen alltid har färska värden.
+- **AXOS kontrollerar att laddboxen tog emot strömmen** och skriver igen om den visar något annat. Lyckas inte återställningen till full ström försöker AXOS igen tills den går fram.
+- **Minsta ström över största** (felaktig inställning) ger aldrig mer än största.
+- **Kontrollen efter installationen** får nu solprognosen (så att "ingen sol fast prognosen väntade sol" upptäcks) och räknar ett elpris som inte är en siffra som saknat.
+- **AXOS gissar aldrig vilken växelriktare den ska styra.** Finns två kompletta växelriktare av samma märke (eller två sonnenBatterie) vägrar AXOS styra tills du valt en under den nya sidan Konfigurera → Växelriktaren. En entitet som en annan integration har registrerat används aldrig, även om namnet passar.
+- **Victron:** din egen urladdningsgräns sparas en gång innan AXOS ändrar något, även när den är 0 W, och sätts tillbaka som den var.
+
 ## 3.6.0 (2026-12-26)
 
 - **Engelska.** Guiden, Konfigurera, felmeddelandena och de viktigaste notiserna finns nu på engelska. Home Assistant visar AXOS på svenska om din profil är på svenska och annars på engelska (Home Assistant faller tillbaka på engelska för språk som AXOS inte har översatt). Notiser som AXOS skriver om din anläggning (till exempel varför AXOS gör något, nyheter och batteriets mätningar) är fortfarande på svenska.

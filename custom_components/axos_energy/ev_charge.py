@@ -69,7 +69,7 @@ class EvChargerControl:
         service = "turn_on" if on else "turn_off"
         await self.hass.services.async_call(self._domain(), service, {"entity_id": self.entity_id}, blocking=True)
 
-    async def apply(self, now: datetime, want_on: bool, reason: str = "") -> None:
+    async def apply(self, now: datetime, want_on: bool, reason: str = "", force: bool = False) -> None:
         st = self.hass.states.get(self.entity_id)
         if st is None or st.state in ("unknown", "unavailable"):
             self.last_reason = "laddboxens brytare är inte tillgänglig"
@@ -89,7 +89,8 @@ class EvChargerControl:
         if is_on == want_on:
             return
         # Att slå PÅ laddningen får aldrig vänta på skrivintervallet (bilen ska ladda); bara att pausa får det.
-        if not want_on and self._last_write and (now - self._last_write).total_seconds() < MIN_INTERVAL_S:
+        # En paus för huvudsäkringen (force) väntar inte.
+        if not want_on and not force and self._last_write and (now - self._last_write).total_seconds() < MIN_INTERVAL_S:
             return
         if want_on and not self.we_turned_off:
             return              # laddboxen var avstängd av kunden, inte av AXOS: rör den inte

@@ -42,7 +42,7 @@ AXOS hittar entiteterna själv på slutet av entitets-id:t, så enhetens namn sp
 
 **Inte byggt än:** Growatt, Sofar, Solis och AlphaESS (de har olika styrregister per modell i `solax_modbus`, och behöver en testare per modell), samt Fronius, SMA och Kostal, vars integrationer i Home Assistant inte kan styra batteriets laddning från nätet. Har du något av dem fungerar "Annan växelriktare" om din integration har en väljare för arbetsläge.
 
-**Så hittar AXOS rätt enhet (3.4.1):** bara entiteter från den valda integrationen i Home Assistants register räknas, och alla måste höra till samma enhet. Har du två växelriktare, eller en annan integration med liknande namn, blandas de aldrig. Innan styrningen får slås på kontrolleras att alla lägen som behövs finns.
+**Så hittar AXOS rätt enhet (3.4.1):** bara entiteter från den valda integrationen i Home Assistants register räknas, och alla måste höra till samma enhet. Har du två växelriktare, eller en annan integration med liknande namn, blandas de aldrig. Sedan 3.6.1 gissar AXOS inte heller: finns två kompletta växelriktare av samma märke vägrar AXOS styra tills du valt en under Konfigurera → Växelriktaren, och en entitet som en annan integration har registrerat används aldrig. Innan styrningen får slås på kontrolleras att alla lägen som behövs finns.
 
 **Det AXOS ändrar ställs tillbaka:** brukarens egna värden sparas en gång, innan AXOS ändrar något, och finns kvar över omstarter (Huawei och Victron: urladdningseffekten, även "obegränsat"; Enphase och Tesla: reservnivån och om nätladdning var på). Deye: varje program AXOS har ändrat ställs tillbaka, inte bara det som gäller just nu.
 
