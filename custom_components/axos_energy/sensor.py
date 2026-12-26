@@ -18,7 +18,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
                             async_add_entities: AddEntitiesCallback) -> None:
     c = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([AxosPlanSensor(c, entry), AxosEvStatusSensor(c, entry), AxosComparisonSensor(c, entry),
-                        AxosLearnedSensor(c, entry)])
+                        AxosLearnedSensor(c, entry), AxosPeakSensor(c, entry)])
 
 
 class AxosPlanSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
@@ -209,3 +209,50 @@ class AxosLearnedSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return self._report()
+
+
+class AxosPeakSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
+    """Effektavgiften: snittet av månadens räknade toppar, och allt AXOS vet om dem."""
+    _attr_has_entity_name = True
+    _attr_name = "Effekttoppar"
+    _attr_icon = "mdi:chart-bell-curve-cumulative"
+    _attr_native_unit_of_measurement = "kW"
+
+    def __init__(self, coordinator: AxosCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_peaks"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
+
+    @property
+    def native_value(self) -> float | None:
+        c = self.coordinator
+        return round(c.peak.average_kw(), 2) if c.peak.rules.enabled else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from datetime import datetime as _dt
+        c, now = self.coordinator, _dt.now().astimezone()
+        r, t = c.peak.rules, c.peak
+        if not r.enabled:
+            return {"på": False}
+        plan = ((c.data or {}).get("optimizer") or {}).get("peak") or {}
+        today = (plan.get("days") or {}).get(now.date().isoformat()) or {}
+        current = t.period_avg_so_far()
+        return {
+            "på": True,
+            "toppar": [{"kw": p["kw"], "när": p["at"]} for p in t.top()],
+            "antal_toppar": r.count,
+            "tröskel_kw": round(t.threshold_kw(), 2),
+            "egen_maxnivå_kw": r.target_kw or None,
+            "pris_kr_per_kw": r.price(now.month),
+            "avgift_hittills_kr": t.fee_so_far(now.month),
+            "räknas_nu": r.weight(now) > 0,
+            "pågående_period_kw": round(current, 2) if current is not None else None,
+            "gräns_nu_kw": c.peak_guard.limit_kw,
+            "planerad_topp_idag_kw": today.get("planned_peak_kw"),
+            "mätning": c.peak_source,
+            "regler": (f"snitt av {r.count} toppar, " + ("en per dygn, " if r.one_per_day else "")
+                       + ("vardagar " if r.weekdays_only else "alla dagar ") + f"kl {r.start_h:02d}-{r.end_h:02d}"
+                       + (f", natten räknas till {r.night_factor:.0%}" if r.night_factor < 1 else "")
+                       + (", per kvart" if r.period_min == 15 else ", per timme")),
+        }

@@ -70,6 +70,8 @@ async def test_config_flow_creates_entry_in_shadow_mode(hass: HomeAssistant) -> 
         "battery_capacity_kwh": 15.0, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 6.0})
     assert result["step_id"] == "grid"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"main_fuse_a": 20, "grid_phases": "3"})
+    assert result["step_id"] == "peak"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"peak_enabled": False, "peak_price_kw": 0, "peak_months": ["11", "12", "1", "2", "3"], "peak_price_low_kw": 0, "peak_count": 3, "peak_one_per_day": True, "peak_weekdays_only": True, "peak_start_h": 7, "peak_end_h": 19, "peak_night_factor": 1, "peak_period_min": "60"})
     assert result["step_id"] == "fees"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
         "vat_multiplier": 1.25, "buy_trade_fee_sek_kwh": 0.0, "grid_transfer_ex_vat_sek_kwh": 0.2,
@@ -135,6 +137,8 @@ async def test_fees_step_rejects_ore_and_accepts_kronor(hass: HomeAssistant) -> 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
         "battery_capacity_kwh": 15.6, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 8})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"main_fuse_a": 20, "grid_phases": "3"})
+    assert result["step_id"] == "peak"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"peak_enabled": False, "peak_price_kw": 0, "peak_months": ["11", "12", "1", "2", "3"], "peak_price_low_kw": 0, "peak_count": 3, "peak_one_per_day": True, "peak_weekdays_only": True, "peak_start_h": 7, "peak_end_h": 19, "peak_night_factor": 1, "peak_period_min": "60"})
     fees = {"vat_multiplier": 1.25, "buy_trade_fee_sek_kwh": 0.0636, "grid_transfer_ex_vat_sek_kwh": 21.04,
             "energy_tax_inc_vat_sek_kwh": 0.45, "sell_deduction_sek_kwh": 0.1213, "sell_grid_benefit_sek_kwh": 0.0341}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], fees)
@@ -212,7 +216,7 @@ async def test_config_flow_rejects_wrong_entries_with_clear_errors(hass: HomeAss
         "battery_capacity_kwh": 5.0, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 0})
     assert good["step_id"] == "grid"
     bad = await hass.config_entries.flow.async_configure(good["flow_id"], {"main_fuse_a": 6, "grid_phases": "3"})
-    assert bad["step_id"] == "fees"        # 6 A är lägsta tillåtna: går igenom
+    assert bad["step_id"] == "peak"        # 6 A är lägsta tillåtna: går igenom
 
 
 async def test_diagnostics_is_readable_and_never_contains_secrets_or_values(hass: HomeAssistant) -> None:
@@ -289,7 +293,7 @@ async def test_every_step_of_the_guide_accepts_its_own_default_values(hass: Home
         result = await hass.config_entries.flow.async_configure(result["flow_id"], values)
         assert not result.get("errors"), (step, result.get("errors"))
     assert result["type"] is FlowResultType.CREATE_ENTRY, seen
-    assert seen[:6] == ["user", "entities", "battery", "grid", "fees", "klart"], seen
+    assert seen[:7] == ["user", "entities", "battery", "grid", "peak", "fees", "klart"], seen
     assert result["data"]["grid_phases"] == 3.0 and result["data"]["main_fuse_a"] == 20.0
 
 

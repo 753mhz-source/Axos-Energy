@@ -19,6 +19,7 @@ Byggt av Joakim Höökvide. Öppen källkod (GPL-3.0) och gratis. Allt körs lok
 6. [Sol](#sol)
 7. [Batteriet](#batteriet)
 8. [Billaddning](#billaddning-i-detalj)
+   - [Effektavgift: kapa effekttoppar](#effektavgift-kapa-effekttoppar)
 9. [Säkerhet: vad som händer när något går fel](#säkerhet-vad-som-händer-när-något-går-fel)
 10. [Testat med och vad som stöds i dag](#testat-med)
 11. [Tester, diagnostik och bidrag](#tester-diagnostik-och-bidrag)
@@ -45,6 +46,7 @@ AXOS är byggt i tre led. Sol och batteri är kärnan, och bilen kommer ovanpå.
 - **Slitage och förluster räknas in.** Varje kWh som går genom batteriet kostar slitage (förvalt 0,25 kr per kWh åt varje håll) och förlorar lite energi i laddning och urladdning. AXOS laddar och laddar ur när vinsten är större än slitage och förluster tillsammans. Verkningsgraden mäter AXOS själv ur batteriets energiräknare (se tabellen under [Första veckan](#första-veckan-kör-i-skuggläge)). Tills den är uppmätt räknar planen med 95 % in och 95 % ut.
 - **Förbrukningsprognos.** AXOS läser husets historik ur Home Assistant och bygger en prognos efter klockslag, veckodag och kalender. Har huset ännu ingen historik räknar AXOS med nuvarande förbrukning.
 - **Lugn styrning.** Korta växlingar på under 30 minuter jämnas ut, så att växelriktaren får arbeta i lugna block. En ensam dyr kvart där urladdning verkligen lönar sig behålls. AXOS skriver till växelriktaren bara när något ska ändras.
+- **Effekttoppar kapas** (valfritt). Har ditt nätbolag en effektavgift håller AXOS koll på månadens toppar, låter batteriet täcka huset när det annars blir en ny dyr topp och lägger nätladdning och billaddning så att de inte skapar nya toppar. Se [Effektavgift](#effektavgift-kapa-effekttoppar).
 - **Säkringen skyddas.** Planen håller nätladdningen inom huvudsäkringen, och belastningsskyddet följer husets verkliga last (per fas om elmätarens strömsensorer finns) och sänker laddningen direkt om till exempel bastun slås på.
 - **AXOS lär sig batteriet.** Verklig kapacitet mäts ur energiräknare och batterinivå och följer batteriets åldrande. AXOS skiljer vinterkyla från slitage. Faller kapaciteten onormalt snabbt får du en varning. Verklig maxeffekt hittas genom att AXOS försiktigt provar uppåt och sänker direkt om batteriet levererar mindre. Det sker när AXOS styr (se [Vad AXOS lär sig](#vad-axos-lär-sig-i-skuggläge-och-när-den-styr)).
 - **Nattlås och tysta timmar.** Du kan låsa batteriet under vissa timmar, till exempel natten, så att det bara laddas ur utanför dem.
@@ -214,6 +216,32 @@ Se [Vad AXOS gör](#2-batteriet) för vad planen räknar med. Praktiskt:
 - **Frys batteriet under vissa timmar** och **Skydda batteriet när bilen laddas** finns under *Konfigurera*.
 - **Sensorer:** AXOS letar själv upp batteriets effekt, totalt laddade och urladdade energi och temperatur. Du kan välja dem själv under *Konfigurera*. Med energiräknarna mäter AXOS kapaciteten, och fram till dess gäller det inskrivna värdet.
 
+## Effektavgift: kapa effekttoppar
+
+Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar, kan AXOS hålla nere topparna. Slå på det i guidens kapitel **Effektavgift** (eller under *Konfigurera*) och fyll i ditt nätbolags regler:
+
+| Inställning | Exempel | Vad det betyder |
+| --- | --- | --- |
+| Pris per kW och månad | 81,25 kr | Det som står på elnätsfakturan, inklusive moms. |
+| Högsäsongsmånader och pris övriga månader | nov–mar, 0 kr | Priset gäller under högsäsong. Övriga månader gäller det andra priset (0 = ingen avgift då). |
+| Antal toppar i snittet | 3 | Avgiften räknas på snittet av så många av månadens högsta toppar. |
+| Högst en topp per dygn | på | Topparna måste komma från olika dagar. |
+| Bara vardagar, timmar | vardagar 07–19 | Bara de här timmarna räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare. |
+| Andel som räknas kl 22–06 | 0,5 | Hos vissa nätbolag räknas natten bara till en del. 1 = hela. |
+| Mätperiod | timme | Medeleffekt per timme (vanligast) eller per kvart. |
+| Egen maxnivå | 5 kW | Valfritt. Toppar upp till den nivån låter AXOS vara, och batteriet sparas till det som går över. |
+| Nätets effekt | sensor | Valfritt. Utan den används summan av effekten per fas (under huvudsäkring och faser). |
+
+**Så tänker AXOS.** Bara en topp som hamnar bland månadens N högsta kostar något. Allt under den lägsta av dem (tröskeln) är gratis. Har en dag redan blivit dyr räknas den bara som en av N, så det lönar sig fortfarande att hålla de andra dagarna nere. AXOS gör tre saker:
+
+1. **Håller koll** på nätets medeleffekt varje timme och sparar månadens toppar, även över omstarter. I början av månaden finns ingen tröskel, så de första topparna räknas fullt ut.
+2. **Planerar** så att varje kW över dygnets gräns kostar priset delat med antalet toppar. Planen väger det mot elpriset: batteriet sparas till eftermiddagens topp, och nätladdning och billaddning flyttas till timmar som inte räknas eller hålls under gränsen.
+3. **Vaktar i realtid.** Varje minut räknar AXOS ut hur mycket nätet får ta resten av timmen utan att toppen blir högre än planerat. Laddning från nätet sänks, och tar huset ensamt mer än så får batteriet hjälpa till. Huvudsäkringen går alltid före.
+
+Sensorn **AXOS Effekttoppar** visar snittet av månadens toppar, topparna med tid, tröskeln, avgiften hittills, gränsen just nu och planerad topp i dag.
+
+**Begränsningar.** Laddboxen styrs med av och på, så en pågående billaddning utanför planen stoppas inte av realtidsvakten. Om flera dagar i samma plan går över tröskeln räknar planen försiktigt. Effektavgiften är provad i simulering och med tester, men inte mot en riktig elnätsfaktura än.
+
 ## Säkerhet: vad som händer när något går fel
 
 AXOS är byggt så att ett fel leder till växelriktarens vanliga läge.
@@ -240,7 +268,7 @@ En ärlig lista över vad som är provat. Har du en annan anläggning, hör gär
 | FoxESS | Modbus (`foxess_modbus`) | 15,6 kWh | Styr batteriet sedan december 2026. Bekräftat på riktig hårdvara: nätladdning (växelriktaren går till Force Charge med den begärda effekten), spara batteriet (Self Use med lägsta nivå på nuvarande nivå), att planen laddar på de billigaste kvartarna och låter bli när prisskillnaden inte täcker förluster och slitage, att styrningen slår på sig själv efter en omstart, att maxeffektens inlärning klättrar uppåt (7,5 → 7,9 kW första natten), skyddsnätet som laddar upp batteriet när det hamnat under lägsta nivån (från 6 % till 10 %) och flytten från HEOS till AXOS. Nästa att bekräfta: drift över längre tid och säkringsskyddet vid hög last på en fas. |
 | FoxESS H3 | FoxESS Cloud | ca 16,6 kWh | Nattladdning och hold med en tidigare version. Den aktuella versionen är inte provad där än. |
 
-**Provat i simulering och med låtsasenheter (hela sviten, drygt 900 tester):** en simulator som kör hela dygn med den riktiga planeraren och styrningen över olika priskurvor (svenska, platta, negativa, spikiga, stigande), olika väder (perfekt, mulet, prognos som slår fel åt båda hållen, helt mörkt), årstider, hus och batterier av olika storlek, avbrott i planeringen, sena morgondagspriser, växelriktare som slutar svara och kommer tillbaka, samt Home Assistant som ligger nere i timmar. En simulering minut för minut har riktig fysik för växelriktare och batteri: omvandlingsförlust, uppstartstid, batterier som bromsar mot fullt (mjukt eller i trappsteg), kyla, brus, batterinivå som släpar eller hoppar, kommandon som når fram flera minuter sent via moln, skrivningar som nekas, batterier som vaknar långsamt, sensorer som fastnar och en växelriktare som tar emot kommandon men aldrig laddar, för tolv påhittade batterier från 5 till 20 kWh. En "kaosapa" ger varje sensor slumpvärden och kontrollerar att Home Assistant alltid får ett ordnat svar och att allt som skrivs håller sig inom tillåtna gränser. Testerna kräver bland annat att AXOS i simuleringen som mest blir någon krona dyrare än ett hus med vanlig Self Use när solprognosen stämmer, att en felaktig solprognos kostar högst 6 kr den sämsta dagen (i snitt högst en krona), och att ett simulerat vinterdygn med pristoppar sparar mer än 10 kr. Det är en modell, och riktiga anläggningar kan avvika.
+**Provat i simulering och med låtsasenheter (hela sviten, drygt 950 tester):** en simulator som kör hela dygn med den riktiga planeraren och styrningen över olika priskurvor (svenska, platta, negativa, spikiga, stigande), olika väder (perfekt, mulet, prognos som slår fel åt båda hållen, helt mörkt), årstider, hus och batterier av olika storlek, avbrott i planeringen, sena morgondagspriser, växelriktare som slutar svara och kommer tillbaka, samt Home Assistant som ligger nere i timmar. En simulering minut för minut har riktig fysik för växelriktare och batteri: omvandlingsförlust, uppstartstid, batterier som bromsar mot fullt (mjukt eller i trappsteg), kyla, brus, batterinivå som släpar eller hoppar, kommandon som når fram flera minuter sent via moln, skrivningar som nekas, batterier som vaknar långsamt, sensorer som fastnar och en växelriktare som tar emot kommandon men aldrig laddar, för tolv påhittade batterier från 5 till 20 kWh. En "kaosapa" ger varje sensor slumpvärden och kontrollerar att Home Assistant alltid får ett ordnat svar och att allt som skrivs håller sig inom tillåtna gränser. Testerna kräver bland annat att AXOS i simuleringen som mest blir någon krona dyrare än ett hus med vanlig Self Use när solprognosen stämmer, att en felaktig solprognos kostar högst 6 kr den sämsta dagen (i snitt högst en krona), och att ett simulerat vinterdygn med pristoppar sparar mer än 10 kr. Det är en modell, och riktiga anläggningar kan avvika.
 
 **Lärdom från första riktiga körningen:** växelriktaren tar mer från nätet än batteriet får. AXOS bad om 7,5 kW och batteriet fick 7,14 kW, alltså ungefär 5 % omvandlingsförlust. Simuleringen räknade med samma effekt på båda sidor, så inlärningen av maxeffekt tolkade förlusten som att batteriet hade nått sitt tak, och gränsen började sjunka. Det märktes inom några minuter och rättades i 2.3.5: nu räknar inlärningen med förlusten, lär sig den verkliga förlusten, och testerna innehåller just det fallet. Det är skälet till rådet: börja i skuggläge, och följ den första nätladdningen när du slår på styrningen.
 

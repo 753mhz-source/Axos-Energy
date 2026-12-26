@@ -37,6 +37,16 @@ from homeassistant.helpers.storage import Store
 from .core.power_learn import resolve_start_kw
 from .core.charge_watch import NOT_CHARGING, OK, ChargeWatch
 from .core.fuse_guard import FuseGuard
+from .core.peak import PeakGuard, PeakRules, PeakTracker, plan_input
+from .const import CONF_PEAK_GRID_ENTITY
+
+
+def _zoneinfo(name: str | None):
+    from zoneinfo import ZoneInfo
+    try:
+        return ZoneInfo(name) if name else None
+    except Exception:   # noqa: BLE001
+        return None
 from .const import CONF_PHASE_CURRENTS, CONF_PHASE_POWERS, CONF_SOLAR_ENTITY
 from .const import (CONF_EV_BATTERY_KWH, CONF_EV_SOC_ENTITY, EV_CHARGE_EFFICIENCY, CONF_EV_MAX_KW, CONF_EV_SWITCH_ENTITY, EV_DEFAULT_MAX_KW, CONF_BATTERY_TYPE, CONF_BATTERY_POWER_ENTITY, CONF_CHARGED_ENTITY, CONF_DISCHARGED_ENTITY, CONF_POWER_CALIBRATE,
                     CONF_TEMP_ENTITY)
@@ -95,6 +105,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.fuse_guard = FuseGuard()       # belastningsskydd för huvudsäkringen
         self._tick_lock = asyncio.Lock()    # en styrrunda i taget, även när belastningsskyddet väcker en extra
         self._fuse_fast_at: datetime | None = None
+        # Effektavgift: månadens toppar (sparas), och realtidsvakten som håller den pågående timmen under gränsen.
+        self.peak = PeakTracker(PeakRules.from_conf(conf))
+        self.peak_guard = PeakGuard()
+        self.peak_source = "saknas"
+        self._peak_store = Store(hass, 1, f"axos_energy_peaks_{entry.entry_id}")
+        self._peak_saved: datetime | None = None
+        self._peak_no_meter_told = False
         self._soc_live = False                              # bilens nivå har ändrats under en laddning AXOS sett
         self._target_hold = False                           # AXOS har pausat laddningen för att bilen nått målet
         self._block_started = False                         # ett sammanhängande block har börjat: pausa aldrig mer
@@ -112,6 +129,72 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:   # noqa: BLE001 - trasig sparfil: börja om, jämförelsen är inte kritisk
             _LOGGER.warning("Jämförelsens sparade data gick inte att läsa, börjar om: %s", err)
             self.comparison = ComparisonEngine()
+
+    async def async_load_peaks(self) -> None:
+        try:
+            self.peak.load(await self._peak_store.async_load())
+        except Exception as err:   # noqa: BLE001 - trasig sparfil: börja om
+            _LOGGER.warning("Effekttopparnas sparade data gick inte att läsa, börjar om: %s", err)
+
+    async def async_save_peaks(self, force: bool = False) -> None:
+        now = datetime.now().astimezone()
+        if not force and self._peak_saved and (now - self._peak_saved).total_seconds() < 300:
+            return
+        self._peak_saved = now
+        await self._peak_store.async_save(self.peak.to_dict())
+
+    def _grid_import_kw(self) -> float | None:
+        """Nätets effekt just nu (köp, kW). Vald sensor går först, annars summan av effekten per fas."""
+        conf = self.conf
+        chosen = conf.get(CONF_PEAK_GRID_ENTITY)
+        if chosen:
+            self.peak_source = "vald sensor"
+            value = _kw(self.hass, chosen)
+            return None if value is None else max(0.0, value)
+        phases = [e for e in (conf.get(CONF_PHASE_POWERS) or []) if e]
+        if phases:
+            values = [_kw(self.hass, e) for e in phases]
+            if all(v is not None for v in values):
+                self.peak_source = "effekt per fas"
+                return max(0.0, sum(values))
+            return None
+        self.peak_source = "saknas"
+        return None
+
+    async def _peak_tick(self, now: datetime) -> None:
+        """Effektavgiften: mät nätets effekt, håll koll på månadens toppar och ge styrningen ett tak."""
+        rules = PeakRules.from_conf(self.conf)
+        self.peak.rules = rules
+        ctrl = self.controller
+        if not rules.enabled:
+            if ctrl:
+                ctrl.peak_cap_kw, ctrl.house_over_peak, ctrl.peak_limit_kw = None, False, None
+            return
+        grid = self._grid_import_kw()
+        if grid is None and not self._peak_no_meter_told:
+            self._peak_no_meter_told = True
+            persistent_notification.async_create(
+                self.hass,
+                "Effektavgiften är på, men AXOS hittar ingen mätning av nätets effekt. Utan den kan AXOS inte hålla koll "
+                "på månadens toppar, bara planera efter prognosen. Välj sensorn för nätets effekt (köp) under AXOS → "
+                "Konfigurera, eller effekten per fas från elmätaren.",
+                title="AXOS: effektavgift", notification_id="axos_energy_peak_no_meter")
+        self.peak.record(now, grid)
+        await self.async_save_peaks()
+        if not ctrl:
+            return
+        battery_ac = 0.0
+        if ctrl.report.action == "grid_charge":
+            dc = power_kw(self.hass, self.model.battery_power_entity())
+            eff = self.model.power.efficiency if self.model.power else 0.95
+            battery_ac = (dc / eff) if dc is not None else (ctrl.fuse_cap_kw or ctrl.driver.max_power_kw)
+        house = None if grid is None else max(0.0, grid - battery_ac)
+        peak_plan = ((self.data or {}).get("optimizer") or {}).get("peak") or {}
+        planned = (peak_plan.get("periods") or {}).get(rules.period_start(now).isoformat())
+        self.peak_guard.update(now, rules, self.peak, house_import_kw=house, planned_kw=planned)
+        ctrl.peak_cap_kw = self.peak_guard.cap_kw
+        ctrl.house_over_peak = self.peak_guard.over
+        ctrl.peak_limit_kw = self.peak_guard.limit_kw
 
     async def async_save_comparison(self, force: bool = False) -> None:
         now = datetime.now().astimezone()
@@ -757,6 +840,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._release_retry.tick(now, None, soc_pct=None, load_kw=0.0, ev_kw=None)
             if not self._release_retry.release_pending:
                 self._release_retry = None
+        try:
+            await self._peak_tick(now)
+        except Exception as err:   # noqa: BLE001 - effektavgiften får aldrig störa styrningen
+            _LOGGER.warning("Effektavgiften misslyckades: %s", err)
         if not self.controller:
             return
         soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))
@@ -870,6 +957,11 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 prices = await self._core_prices.get(conf[CONF_PRICE_ENTITY], float(conf.get("vat_multiplier", 1.25)), now)
             live = build_live_input(self.hass, conf, prices)
             live["ev"] = self.ev_request(now)
+            peak_rules = PeakRules.from_conf(conf)
+            if peak_rules.enabled:
+                self.peak.rules = peak_rules
+                zone = _zoneinfo(self.hass.config.time_zone)
+                live["peak_input"] = lambda starts: plan_input(peak_rules, self.peak, starts, now, zone)
             for text in self.model.feed_battery(now, live["measurements"]["soc_pct"]):
                 persistent_notification.async_create(
                     self.hass, text, title="AXOS: batteriet", notification_id=f"axos_energy_capacity_{now.date()}")

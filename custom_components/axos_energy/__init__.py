@@ -59,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = AxosCoordinator(hass, entry)
     await coordinator.model.async_load()
     await coordinator.async_load_comparison()
+    await coordinator.async_load_peaks()
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
@@ -122,6 +123,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if coordinator:
         await coordinator.model.async_save(_datetime.now().astimezone(), force=True)
         await coordinator.async_save_comparison(force=True)
+        await coordinator.async_save_peaks(force=True)
         for release in (coordinator.async_set_control, coordinator.async_set_ev_control):
             try:
                 await release(False)             # släpp alltid till normalläge vid avladdning/omladdning

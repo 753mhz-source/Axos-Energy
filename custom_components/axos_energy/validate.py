@@ -44,6 +44,25 @@ def check_grid(values: dict[str, Any]) -> str | None:
     return None
 
 
+def check_peak(values: dict[str, Any]) -> str | None:
+    """Effektavgiften: bara när den är på behöver värdena vara rimliga."""
+    if not values.get("peak_enabled"):
+        return None
+    high, low = _finite(values.get("peak_price_kw")), _finite(values.get("peak_price_low_kw", 0))
+    if high is None or low is None or high < 0 or low < 0 or high > 1000 or low > 1000 or (high <= 0 and low <= 0):
+        return "peak_price"
+    count = _finite(values.get("peak_count"))
+    start, end = _finite(values.get("peak_start_h")), _finite(values.get("peak_end_h"))
+    if count is None or not 1 <= count <= 10 or start is None or end is None or not 0 <= start <= 23 or not 1 <= end <= 24:
+        return "peak_rules"
+    factor = _finite(values.get("peak_night_factor", 1))
+    if factor is None or not 0 <= factor <= 1:
+        return "peak_rules"
+    if not values.get("peak_months") and low <= 0:
+        return "peak_months"
+    return None
+
+
 def check_battery(values: dict[str, Any]) -> str | None:
     """Returnerar en felnyckel (för översättningen) eller None om värdena ser rimliga ut."""
     capacity = _finite(values.get("battery_capacity_kwh"))

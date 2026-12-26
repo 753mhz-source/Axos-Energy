@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.2.0 – 2026-12-26
+
+- **Effektavgift: AXOS kapar effekttoppar.** Nytt kapitel i installationsguiden (och under Konfigurera) med nätbolagets regler: pris per kW och månad, högsäsongsmånader och pris övriga månader, antal toppar i snittet, en topp per dygn, bara vardagar, vilka timmar som räknas, andel som räknas kl 22–06, mätperiod (timme eller kvart), egen maxnivå och sensor för nätets effekt.
+- AXOS mäter nätets medeleffekt per timme och sparar månadens toppar (även över omstarter). Bara toppar som hamnar bland månadens högsta kostar något, och planen räknar varje kW över dygnets gräns till priset delat med antalet toppar. Batteriet sparas till dyra toppar, och nätladdning och billaddning läggs så att de inte skapar nya.
+- Realtidsvakt: sänker laddningen från nätet och låter batteriet hjälpa huset när timmen annars blir en ny dyr topp. Huvudsäkringen går före.
+- Ny sensor **AXOS Effekttoppar**: snittet, topparna, tröskeln, avgiften hittills och gränsen just nu.
+- 27 nya tester, bland annat sensorer som försvinner, omstarter mitt i timmen, trasig sparfil, klockan som hoppar, sommartid och en växelriktare som slutar svara.
+
 ## 3.1.6 – 2026-12-25
 
 - Loggorna har rätt storlek enligt Home Assistants krav (kortaste sidan minst 128 px), och den mörka ikonen som var identisk med den vanliga är borttagen. Krävs för Marketplace-katalogen.

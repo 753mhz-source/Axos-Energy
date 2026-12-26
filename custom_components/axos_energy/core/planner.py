@@ -387,7 +387,11 @@ def build_simulation(
     # Fart-zoner (uppmätta): laddeffekten sjunker längs de här punkterna när batteriet blir fullare.
     taper = [(at, cfg[f"taper_{at}_kw"]) for at in (84, 95) if f"taper_{at}_kw" in cfg]
     charge_taper = [(78.0, cfg["max_battery_power_kw"]), *[(float(a), float(k)) for a, k in taper]] if taper else []
+    # Effektavgift (valfri): koordinatorn lämnar en funktion som ger vikt, period, dygn och bas för varje kvart.
+    peak_input = live.get("peak_input")
+    peak = peak_input([_time(slot["start"]) for slot in slots]) if callable(peak_input) else None
     optimized = battery_optimizer.optimize({
+        "peak": peak,
         "charge_taper": charge_taper,
         "ev": ev_request,
         "soc_start_pct": soc,

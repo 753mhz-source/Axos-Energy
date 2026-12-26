@@ -9,7 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector as sel
 
 from . import migrate
-from .const import CONF_PHASE_CURRENTS, CONF_PHASE_POWERS
+from .const import CONF_PHASE_CURRENTS, CONF_PHASE_POWERS, CONF_PEAK_GRID_ENTITY
 
 FOXESS_PHASE_POWERS = [f"sensor.foxess_modbus_grid_consumption_{p}" for p in ("r", "s", "t")]
 
@@ -33,7 +33,7 @@ from .prices import guess_core_price
 from .battery import detect_battery
 from .drivers.foxess_cloud import CloudClient, CloudError
 from .fees import check_fees
-from .validate import check_wear, check_ev_soc, check_ev_settings, check_ev_cars, check_generic, check_battery, check_entities, check_grid
+from .validate import check_peak, check_wear, check_ev_soc, check_ev_settings, check_ev_cars, check_generic, check_battery, check_entities, check_grid
 from .guess import guess_load, guess_price, guess_soc, guess_solar
 
 FEES_HELP_URL = "https://github.com/753mhz-source/Axos-Energy/blob/main/docs/FAKTURA-PROMPT.md"
@@ -56,6 +56,50 @@ URLS = {
 def _ph(**extra: str) -> dict[str, str]:
     """Länkar i guidens texter (Home Assistant vill inte ha adresser direkt i översättningarna)."""
     return {**URLS, **extra}
+
+MONTHS = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober",
+          "November", "December"]
+
+
+def peak_fields(cur: dict[str, Any], hass) -> dict:
+    """Effektavgiften: nätbolagets regler. Standard liknar de vanligaste (snitt av 3 toppar, en per dygn,
+    vardagar 07-19, november-mars). Allt går att ändra efter ditt nätbolag."""
+    return {
+        vol.Required("peak_enabled", default=cur.get("peak_enabled", False)): bool,
+        vol.Required("peak_price_kw", default=cur.get("peak_price_kw", 0)): _number(0, 1000, 0.01, "kr/kW"),
+        vol.Required("peak_months", default=[str(m) for m in cur.get("peak_months", ["11", "12", "1", "2", "3"])]):
+            sel.SelectSelector(sel.SelectSelectorConfig(
+                options=[sel.SelectOptionDict(value=str(i), label=MONTHS[i - 1]) for i in range(1, 13)],
+                multiple=True, mode=sel.SelectSelectorMode.DROPDOWN)),
+        vol.Required("peak_price_low_kw", default=cur.get("peak_price_low_kw", 0)): _number(0, 1000, 0.01, "kr/kW"),
+        vol.Required("peak_count", default=cur.get("peak_count", 3)): _number(1, 10, 1),
+        vol.Required("peak_one_per_day", default=cur.get("peak_one_per_day", True)): bool,
+        vol.Required("peak_weekdays_only", default=cur.get("peak_weekdays_only", True)): bool,
+        vol.Required("peak_start_h", default=cur.get("peak_start_h", 7)): _number(0, 23, 1, "h"),
+        vol.Required("peak_end_h", default=cur.get("peak_end_h", 19)): _number(1, 24, 1, "h"),
+        vol.Required("peak_target_kw", default=cur.get("peak_target_kw", 0)): _number(0, 100, 0.1, "kW"),
+        vol.Required("peak_night_factor", default=cur.get("peak_night_factor", 1.0)): _number(0, 1, 0.05),
+        vol.Required("peak_period_min", default=str(int(float(cur.get("peak_period_min", 60))))): sel.SelectSelector(
+            sel.SelectSelectorConfig(options=[sel.SelectOptionDict(value="60", label="Timme"),
+                                              sel.SelectOptionDict(value="15", label="Kvart")],
+                                     mode=sel.SelectSelectorMode.LIST)),
+        vol.Optional(CONF_PEAK_GRID_ENTITY, description={"suggested_value": cur.get(CONF_PEAK_GRID_ENTITY)}):
+            sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="power")),
+    }
+
+
+def clean_peak(values: dict[str, Any]) -> dict[str, Any]:
+    out = dict(values)
+    for key in ("peak_count", "peak_start_h", "peak_end_h", "peak_period_min"):
+        if key in out:
+            out[key] = int(float(out[key]))
+    for key in ("peak_price_kw", "peak_price_low_kw", "peak_night_factor", "peak_target_kw"):
+        if key in out:
+            out[key] = float(out[key])
+    if "peak_months" in out:
+        out["peak_months"] = sorted({str(int(m)) for m in out["peak_months"]}, key=int)
+    return out
+
 
 SENSOR = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
 
@@ -234,7 +278,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
                 for key in (CONF_PHASE_CURRENTS, CONF_PHASE_POWERS):
                     if user_input.get(key):
                         self._data[key] = list(user_input[key])
-                return await self.async_step_fees()
+                return await self.async_step_peak()
             errors["base"] = error
         d = user_input or {}
         return self.async_show_form(step_id="grid", errors=errors, data_schema=vol.Schema({
@@ -247,6 +291,18 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
                                                          or _guess_phase_powers(self.hass)}):
                 sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True)),
         }))
+
+    async def async_step_peak(self, user_input: dict[str, Any] | None = None):
+        """Effektavgift: har ditt nätbolag en avgift per kW för månadens högsta toppar? Då kapar AXOS topparna."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            error = check_peak(user_input)
+            if error is None:
+                self._data.update(clean_peak(user_input))
+                return await self.async_step_fees()
+            errors["base"] = error
+        return self.async_show_form(step_id="peak", errors=errors, description_placeholders=_ph(),
+                                    data_schema=vol.Schema(peak_fields(user_input or {}, self.hass)))
 
     async def async_step_fees(self, user_input: dict[str, Any] | None = None):
         errors: dict[str, str] = {}
@@ -303,13 +359,14 @@ class AxosOptionsFlow(OptionsFlow):
         if user_input is not None:
             error = (check_fees(user_input) or check_wear(user_input) or check_ev_soc(user_input, self.hass)
                      or check_ev_settings(user_input) or check_ev_cars(user_input)
-                     or (check_grid(user_input) if "main_fuse_a" in user_input else None))
+                     or (check_grid(user_input) if "main_fuse_a" in user_input else None)
+                     or check_peak(user_input))
             if error is None:
                 if "grid_phases" in user_input:
                     user_input = {**user_input, "grid_phases": float(user_input["grid_phases"])}
                 if "main_fuse_a" in user_input:
                     user_input = {**user_input, "main_fuse_a": float(user_input["main_fuse_a"])}
-                return self.async_create_entry(data=user_input)
+                return self.async_create_entry(data=clean_peak(user_input))
             errors["base"] = error
         cur = {**self.config_entry.data, **(user_input or self.config_entry.options)}
         return self.async_show_form(step_id="init", errors=errors,
@@ -333,6 +390,7 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Optional(CONF_PHASE_POWERS, description={"suggested_value": cur.get(CONF_PHASE_POWERS)
                                                          or _guess_phase_powers(self.hass)}):
                 sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True)),
+            **peak_fields(cur, self.hass),
             vol.Optional("compare_other_entity", description={"suggested_value": cur.get("compare_other_entity")}): SENSOR,
             vol.Optional("compare_other_name", description={"suggested_value": cur.get("compare_other_name", "EMHASS")}): str,
             vol.Required("compare_other_positive_discharge", default=cur.get("compare_other_positive_discharge", True)): bool,

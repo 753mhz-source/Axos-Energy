@@ -94,6 +94,40 @@
         "data": {
           "flytta": "Flytta inställningar och inlärt från HEOS"
         }
+      },
+      "peak": {
+        "title": "Effektavgift",
+        "description": "Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS hålla nere topparna. Avgiften räknas oftast som snittet av de högsta topparna i månaden, och bara toppar som hamnar bland dem kostar något. Allt under den lägsta av dem är gratis, och den gränsen håller AXOS koll på. Reglerna skiljer sig mellan nätbolagen, så fyll i dem efter ditt nätbolag (de står på nätbolagets webbplats). Har du ingen effektavgift låter du rutan vara av och trycker Skicka.",
+        "data": {
+          "peak_enabled": "Kapa effekttoppar (effektavgift)",
+          "peak_price_kw": "Effektavgift, pris per kW och månad (högsäsong)",
+          "peak_months": "Månader med högsäsongspris",
+          "peak_price_low_kw": "Effektavgift, pris per kW och månad (övriga månader)",
+          "peak_count": "Antal toppar i snittet",
+          "peak_one_per_day": "Högst en topp per dygn",
+          "peak_weekdays_only": "Bara vardagar räknas",
+          "peak_start_h": "Toppar räknas från klockan",
+          "peak_end_h": "Toppar räknas till klockan",
+          "peak_night_factor": "Andel som räknas kl 22-06",
+          "peak_period_min": "Mätperiod",
+          "peak_grid_entity": "Nätets effekt, köp (valfritt)",
+          "peak_target_kw": "Egen maxnivå från nätet (valfritt)"
+        },
+        "data_description": {
+          "peak_enabled": "Slå på om ditt nätbolag tar betalt per kW för månadens högsta toppar. Då håller AXOS nere topparna: batteriet täcker huset när det annars blir en ny dyr topp, och laddning från nätet och billaddning läggs så att de inte skapar nya toppar.",
+          "peak_price_kw": "Priset per kW och månad, inklusive moms, som det står på elnätsfakturan eller nätbolagets webbplats.",
+          "peak_months": "Månaderna då priset ovan gäller (ofta november-mars). Övriga månader gäller priset nedan.",
+          "peak_price_low_kw": "Pris per kW under övriga månader. 0 betyder att effektavgiften bara gäller under högsäsong.",
+          "peak_count": "Hur många av månadens högsta toppar som ingår i snittet (ofta 3, ibland 5). Ett snitt gör att en enstaka hög topp inte förstör hela månaden, och AXOS fortsätter kapa de andra.",
+          "peak_one_per_day": "På: toppen räknas per dygn, så topparna måste komma från olika dagar (vanligast).",
+          "peak_weekdays_only": "På: bara måndag-fredag räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare.",
+          "peak_start_h": "Från vilken timme toppar räknas, till exempel 7. Välj 0 och 24 för hela dygnet.",
+          "peak_end_h": "Till (men inte med) vilken timme, till exempel 19 eller 21. 24 betyder midnatt.",
+          "peak_night_factor": "Hos vissa nätbolag räknas natten bara till en del, till exempel 0,5 för halva effekten kl 22-06. 1 betyder hela.",
+          "peak_period_min": "Om nätbolaget räknar toppen som medeleffekt per timme (vanligast) eller per kvart.",
+          "peak_grid_entity": "En sensor som visar hur mycket du köper från nätet just nu (kW eller W). Utan den används summan av effekten per fas, om den är vald under huvudsäkring och faser.",
+          "peak_target_kw": "Toppar upp till den här nivån låter AXOS vara, och batteriet sparas till det som går över. Till exempel 5 kW. 0 betyder att AXOS själv håller topparna så låga som det lönar sig."
+        }
       }
     },
     "abort": {
@@ -111,7 +145,10 @@
       "implausible_phases": "Antal faser ska vara 1 eller 3.",
       "generic_no_options": "Den entiteten har inga alternativ att välja mellan. Välj väljaren (select) för arbetsläget.",
       "generic_same_option": "Normalläge och ladda från nätet måste vara olika alternativ, och håll eller sälj får inte vara samma som ladda från nätet.",
-      "generic_power_unit": "Laddeffekten måste ha enheten W eller kW."
+      "generic_power_unit": "Laddeffekten måste ha enheten W eller kW.",
+      "peak_price": "Fyll i effektavgiftens pris per kW (mer än 0) när effektavgiften är på.",
+      "peak_rules": "Kontrollera reglerna för effektavgiften: antal toppar 1-10, timmar 0-24 och andel på natten 0-1.",
+      "peak_months": "Välj minst en månad, eller ange ett pris för övriga månader."
     }
   },
   "options": {
@@ -181,13 +218,39 @@
           "main_fuse_a": "Huvudsäkring (A)",
           "grid_phases": "Antal faser",
           "phase_current_entities": "Belastningsskydd: ström per fas från elmätaren (valfritt)",
-          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt)"
+          "phase_power_entities": "Belastningsskydd: effekt per fas från nätet (valfritt)",
+          "peak_enabled": "Kapa effekttoppar (effektavgift)",
+          "peak_price_kw": "Effektavgift, pris per kW och månad (högsäsong)",
+          "peak_months": "Månader med högsäsongspris",
+          "peak_price_low_kw": "Effektavgift, pris per kW och månad (övriga månader)",
+          "peak_count": "Antal toppar i snittet",
+          "peak_one_per_day": "Högst en topp per dygn",
+          "peak_weekdays_only": "Bara vardagar räknas",
+          "peak_start_h": "Toppar räknas från klockan",
+          "peak_end_h": "Toppar räknas till klockan",
+          "peak_night_factor": "Andel som räknas kl 22-06",
+          "peak_period_min": "Mätperiod",
+          "peak_grid_entity": "Nätets effekt, köp (valfritt)",
+          "peak_target_kw": "Egen maxnivå från nätet (valfritt)"
         },
         "description": "Här väljer du sådant som AXOS inte kan hitta själv.\n\n• Pushnotis: välj din notify.mobile_app_…-tjänst (kräver Home Assistant-appen på telefonen).\n• Billaddning: laddboxens på/av-brytare för att AXOS ska få styra, och en effektsensor för laddboxen (visar W eller kW) för att kunna se att bilen inte är inkopplad.\n• Bilens batterinivå (%) från bilmärkets integration, för att ladda direkt när bilen är lågt laddad.\n• Strömavbrott och att Home Assistant ligger nere kan AXOS inte göra något åt.\n• Solprognos: Forecast.Solar är standard ({url_forecast_solar}). Open-Meteo ({url_open_meteo}) använder samma panelparametrar: lutning, riktning och toppeffekt. Lämnar du kWp på 0 hämtar AXOS dem ur Forecast.Solar. AXOS lär sig sedan hur din anläggning faktiskt producerar jämfört med prognosen.\n\n{ev_info}",
         "data_description": {
           "battery_capacity_kwh": "Från batteriets datablad. Det är måttstocken för batteriets hälsa. AXOS mäter också kapaciteten själv och planerar med den uppmätta när den är tillförlitlig.",
           "phase_current_entities": "Välj elmätarens strömsensorer för L1, L2 och L3 (ampere). Då ser belastningsskyddet varje fas och kan sänka batteriets laddning innan en fas blir överbelastad, till exempel när bastu, ugn och vattenkokare går samtidigt. Utan dem används husets totala effekt.",
-          "phase_power_entities": "Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda."
+          "phase_power_entities": "Om elmätaren eller växelriktaren visar effekten per fas i stället för strömmen (till exempel FoxESS Grid Consumption R, S och T) kan du välja dem här. AXOS räknar om dem till ström. Ström per fas går före om båda är valda.",
+          "peak_enabled": "Slå på om ditt nätbolag tar betalt per kW för månadens högsta toppar. Då håller AXOS nere topparna: batteriet täcker huset när det annars blir en ny dyr topp, och laddning från nätet och billaddning läggs så att de inte skapar nya toppar.",
+          "peak_price_kw": "Priset per kW och månad, inklusive moms, som det står på elnätsfakturan eller nätbolagets webbplats.",
+          "peak_months": "Månaderna då priset ovan gäller (ofta november-mars). Övriga månader gäller priset nedan.",
+          "peak_price_low_kw": "Pris per kW under övriga månader. 0 betyder att effektavgiften bara gäller under högsäsong.",
+          "peak_count": "Hur många av månadens högsta toppar som ingår i snittet (ofta 3, ibland 5). Ett snitt gör att en enstaka hög topp inte förstör hela månaden, och AXOS fortsätter kapa de andra.",
+          "peak_one_per_day": "På: toppen räknas per dygn, så topparna måste komma från olika dagar (vanligast).",
+          "peak_weekdays_only": "På: bara måndag-fredag räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare.",
+          "peak_start_h": "Från vilken timme toppar räknas, till exempel 7. Välj 0 och 24 för hela dygnet.",
+          "peak_end_h": "Till (men inte med) vilken timme, till exempel 19 eller 21. 24 betyder midnatt.",
+          "peak_night_factor": "Hos vissa nätbolag räknas natten bara till en del, till exempel 0,5 för halva effekten kl 22-06. 1 betyder hela.",
+          "peak_period_min": "Om nätbolaget räknar toppen som medeleffekt per timme (vanligast) eller per kvart.",
+          "peak_grid_entity": "En sensor som visar hur mycket du köper från nätet just nu (kW eller W). Utan den används summan av effekten per fas, om den är vald under huvudsäkring och faser.",
+          "peak_target_kw": "Toppar upp till den här nivån låter AXOS vara, och batteriet sparas till det som går över. Till exempel 5 kW. 0 betyder att AXOS själv håller topparna så låga som det lönar sig."
         }
       }
     },
@@ -201,7 +264,10 @@
       "implausible_vat": "Momsfaktorn ska vara 1,25 för 25 % moms.",
       "implausible_wear": "Slitagekostnaden ska vara kronor per kWh mellan 0 och 2. Varför: ett högre värde betyder nästan säkert fel enhet (öre i stället för kronor), och då skulle AXOS aldrig använda batteriet.",
       "implausible_fuse": "Huvudsäkringen ska vara mellan 6 och 200 A. Kolla elskåpet eller elnotan.",
-      "implausible_phases": "Antal faser ska vara 1 eller 3."
+      "implausible_phases": "Antal faser ska vara 1 eller 3.",
+      "peak_price": "Fyll i effektavgiftens pris per kW (mer än 0) när effektavgiften är på.",
+      "peak_rules": "Kontrollera reglerna för effektavgiften: antal toppar 1-10, timmar 0-24 och andel på natten 0-1.",
+      "peak_months": "Välj minst en månad, eller ange ett pris för övriga månader."
     }
   },
   "selector": {

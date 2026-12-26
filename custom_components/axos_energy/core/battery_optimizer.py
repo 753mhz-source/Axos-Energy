@@ -275,6 +275,29 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
             if s.get("ev_avoid"):
                 cost.append(AVOID_PENALTY_SEK_KWH * dt * ev_kw[i])
         cost.append(50.0 * ev_unmet)     # hellre dyr laddning än en bil som inte blir full, men aldrig före nätets gräns
+    # Effektavgift (valfri): varje kW som en period hamnar över dygnets bas kostar priset delat med antalet toppar.
+    # Basen är det högsta som redan räknas för dygnet, eller den N:e högsta toppen i månaden om den är högre. Under
+    # basen är allt gratis. Se core/peak.py.
+    peak_cfg = data.get("peak") or None
+    peak_terms: dict[str, tuple[float, Any, str]] = {}
+    peak_excess: dict[str, Any] = {}
+    if peak_cfg:
+        weights = [float(x) for x in peak_cfg["weights"]]
+        periods, groups = list(peak_cfg["periods"]), list(peak_cfg["groups"])
+        length = float(peak_cfg.get("period_h", 1.0)) or 1.0
+        so_far = {str(k): float(v) for k, v in (peak_cfg.get("energy_so_far") or {}).items()}
+        members: dict[str, list[int]] = {}
+        for i in range(min(n, len(weights))):
+            if weights[i] > 0:
+                members.setdefault(periods[i], []).append(i)
+        for period, idx in members.items():
+            group = groups[idx[0]]
+            if group not in peak_excess:
+                peak_excess[group] = pulp.LpVariable(f"peak_excess_{len(peak_excess)}", lowBound=0)
+                cost.append(float(peak_cfg["price_per_kw"][group]) * peak_excess[group])
+            avg = (so_far.get(period, 0.0) + pulp.lpSum(grid_import[i] * dt for i in idx)) / length
+            model += peak_excess[group] >= weights[idx[0]] * avg - float(peak_cfg["base_kw"][group])
+            peak_terms[period] = (weights[idx[0]], avg, group)
     model += pulp.lpSum(cost) - terminal*soc[-1]
     solver, solver_name = pick_solver(30.0)
     status_code = model.solve(solver)
@@ -304,7 +327,21 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
                if "spot_price_sek_kwh_ex_vat" in s else {}),
         })
 
+    peak_out = None
+    if peak_cfg and peak_terms:
+        first = str(peak_cfg["periods"][0])
+        planned = {p: round(w * (pulp.value(a) or 0.0), 3) for p, (w, a, g) in peak_terms.items()}
+        peak_out = {
+            "current_period": first,
+            "current_planned_kw": planned.get(first),
+            "periods": planned,
+            "days": {g: {"base_kw": round(float(peak_cfg["base_kw"][g]), 3),
+                         "planned_peak_kw": round(float(peak_cfg["base_kw"][g]) + (pulp.value(x) or 0.0), 3),
+                         "extra_cost_sek": round(float(peak_cfg["price_per_kw"][g]) * (pulp.value(x) or 0.0), 2)}
+                     for g, x in peak_excess.items()},
+        }
     return {
+        "peak": peak_out,
         "status": status,
         "solver": solver_name,
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),

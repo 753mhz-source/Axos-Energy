@@ -38,6 +38,7 @@ class Report:
     resume_at: datetime | None = None      # när AXOS försöker ta tillbaka styrningen efter att ha gett upp
     fuse_limited: bool = False             # belastningsskyddet sänkte eller stoppade laddningen den här minuten
     rescue: bool = False                   # skyddsnätet laddar upp ett batteri som hamnat under lägsta nivån
+    peak_limited: bool = False             # effektavgiften: laddningen sänktes eller batteriet hjälpte huset den här minuten
 
 
 def plan_age_s(generated_at: Any, now: datetime) -> float | None:
@@ -63,6 +64,10 @@ class AxosController:
         # Belastningsskyddet: tak för nätladdningen just nu (kW), och om huset redan tar mer än säkringen klarar.
         self.fuse_cap_kw: float | None = None
         self.house_over_fuse: bool = False
+        # Effektavgiften: tak för nätladdningen så att periodens topp hålls under gränsen, och om huset ensamt går över.
+        self.peak_cap_kw: float | None = None
+        self.house_over_peak: bool = False
+        self.peak_limit_kw: float | None = None
         # Skyddsnät: hamnar batteriet minst 1 procentenhet under lägsta nivån laddas det direkt upp till 2 över den,
         # oavsett pris. Batteriet drar lite ström själv (styrning, värme) som inte går genom växelriktaren, och kan
         # också rätta sin nivå nedåt. Planen räknar med det, men det här fångar det planen inte kunde förutse.
@@ -199,24 +204,35 @@ class AxosController:
 
         level = int(min(max(math.ceil(soc_pct), self.soc_min), self.soc_max))
         r.fuse_limited = False
+        r.peak_limited = False
         if mode == "grid_charge" and soc_pct < self.soc_max - 1 and power >= self.min_grid_charge_kw:
             if self.power_for_command is not None:
                 power = self.power_for_command(power)
-            cap = self.fuse_cap_kw
+            fuse_cap, peak_cap = self.fuse_cap_kw, self.peak_cap_kw
+            by_peak = peak_cap is not None and peak_cap < power and (fuse_cap is None or peak_cap < fuse_cap)
+            cap = peak_cap if by_peak else fuse_cap
             if cap is not None and cap < power:
-                r.fuse_limited = True
+                r.fuse_limited, r.peak_limited = not by_peak, by_peak
+                why = (f"effektavgiften: timmens topp ska hållas under {self.peak_limit_kw:.1f} kW" if by_peak
+                       else "huvudsäkringen: huset tar nästan allt säkringen klarar")
                 if cap < self.min_grid_charge_kw:
-                    # Ingen laddning ryms under huvudsäkringen: låt batteriet hjälpa huset i stället.
+                    # Ingen laddning ryms: låt batteriet hjälpa huset i stället.
                     await self.driver.normal()
-                    r.action, r.reason = "self_use", ("huvudsäkringen: huset tar nästan allt säkringen klarar, så "
-                                                      "laddningen pausas och batteriet hjälper huset")
+                    r.action, r.reason = "self_use", f"{why}, så laddningen pausas och batteriet hjälper huset"
                     return
                 power = cap
                 await self.driver.grid_charge(power)
-                r.action, r.reason = "grid_charge", f"laddar {power:.1f} kW (sänkt för att skydda huvudsäkringen)"
+                r.action, r.reason = "grid_charge", (f"laddar {power:.1f} kW (sänkt: "
+                                                     f"{'effektavgiften' if by_peak else 'skyddar huvudsäkringen'})")
                 return
             await self.driver.grid_charge(power)
             r.action, r.reason = "grid_charge", f"laddar från nätet med {power:.1f} kW enligt planen"
+        elif self.house_over_peak and not self.house_over_fuse and soc_pct > self.soc_min and mode != "feed_in":
+            # Huset ensamt skulle ge en ny dyr topp: batteriet hjälper till, även om planen ville spara det.
+            r.peak_limited = True
+            await self.driver.normal()
+            limit = f" under {self.peak_limit_kw:.1f} kW" if self.peak_limit_kw else ""
+            r.action, r.reason = "self_use", f"effektavgiften: batteriet hjälper huset så att timmens topp hålls{limit}"
         elif self.house_over_fuse and soc_pct > self.soc_min:
             # Huset tar mer än säkringen klarar även utan laddning: batteriet hjälper till, oavsett planen.
             r.fuse_limited = True

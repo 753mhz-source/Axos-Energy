@@ -72,4 +72,5 @@ EV_CHARGE_EFFICIENCY = 0.9                    # växelström till bilbatteri: ca
 CONF_NOTIFY_SERVICE = "notify_service"     # t.ex. notify.mobile_app_min_telefon: då skickas viktiga varningar som pushnotis
 
 CONF_PHASE_CURRENTS = "phase_current_entities"   # valfritt: strömsensorer per fas (A) från elmätaren, för belastningsskyddet
+CONF_PEAK_GRID_ENTITY = "peak_grid_entity"         # valfritt: nätets effekt (köp), för effektavgiften
 CONF_PHASE_POWERS = "phase_power_entities"       # valfritt: effekt per fas (kW eller W) från nätet, om ström per fas saknas
