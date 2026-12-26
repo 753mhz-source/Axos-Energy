@@ -238,7 +238,7 @@ Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens hög
 2. **Planerar** så att varje kW över dygnets gräns kostar priset delat med antalet toppar. Planen väger det mot elpriset: batteriet sparas till eftermiddagens topp, och nätladdning och billaddning flyttas till timmar som inte räknas eller hålls under gränsen.
 3. **Vaktar i realtid.** Varje minut räknar AXOS ut hur mycket nätet får ta resten av timmen utan att toppen blir högre än planerat. Laddning från nätet sänks, och tar huset ensamt mer än så får batteriet hjälpa till. Huvudsäkringen går alltid före.
 
-Sensorn **AXOS Effekttoppar** visar snittet av månadens toppar, topparna med tid, tröskeln, avgiften hittills, gränsen just nu och planerad topp i dag.
+Sensorn **AXOS Effekttoppar** visar snittet av månadens toppar, topparna med tid, tröskeln, avgiften hittills, gränsen just nu och planerad topp i dag. Dashboarden har ett eget kort för det, och allt går att ändra under *Konfigurera* om nätbolaget ändrar sina regler. Uppdaterar du från en äldre version visar AXOS en notis en gång om var effektavgiften ställs in.
 
 **Begränsningar.** Laddboxen styrs med av och på, så en pågående billaddning utanför planen stoppas inte av realtidsvakten. Om flera dagar i samma plan går över tröskeln räknar planen försiktigt. Effektavgiften är provad i simulering och med tester, men inte mot en riktig elnätsfaktura än.
 

@@ -133,7 +133,8 @@ async def test_release_goes_through_right_after_a_write(hass, calls):
     d = FoxessModbusDriver(hass, "t", min_soc_pct=10, max_soc_pct=90, max_power_kw=8.0, guard=WriteGuard(min_interval_s=60))
     await d.grid_charge(6.0)
     calls.clear()
-    await d.normal()                                      # vanlig skrivning: för snart, väntar
-    assert (E["mode"], "Self Use") not in calls
-    await d.release()                                     # släpp: går alltid igenom
+    await d.normal()                                      # att lämna Force Charge går alltid igenom (stresstest 3.2.1)
     assert (E["mode"], "Self Use") in calls
+    calls.clear()
+    await d.release()                                     # släpp: går alltid igenom (här redan rätt läge)
+    assert all(c[0] != E["mode"] or c[1] == "Self Use" for c in calls)

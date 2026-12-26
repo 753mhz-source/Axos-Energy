@@ -8,6 +8,26 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.2.1 – 2026-12-26
+
+Stabilitetsuppdatering efter ett fristående stresstest (70 riktade fall, 25 000 slumpade beslut och ett simulerat driftår). Före: 39 av 70 godkända. Efter: 63 av 70, och de 7 som återstår är kända begränsningar (se nedan). Stresstestet ingår nu i AXOS egna tester.
+
+- **Belastningsskyddet når alltid växelriktaren.** Skrivskyddet (högst en skrivning per minut) kunde hålla kvar en hög laddeffekt i upp till 60 sekunder efter att skyddet sänkt den. Nu går en sänkning av laddeffekten, att lämna Force Charge och att höja lägsta nivån alltid igenom direkt.
+- **Laddning från nätet stoppas om batterinivån försvinner** (efter två minuter, eller direkt om planen också är gammal).
+- **Rätt kvart utförs.** AXOS utför bara beslutet för kvarten som pågår, aldrig en kvart som inte börjat eller redan passerat, och litar inte på en plan som säger sig vara gjord i framtiden.
+- **Avstängning vinner alltid.** Stängs styrningen av medan en styrrunda pågår släpps växelriktaren igen när rundan är klar. Ett misslyckat släpp sägs och försöks igen, i stället för att rapporteras som klart.
+- **Laddboxen:** AXOS släpper inte ägarskapet för en paus förrän laddboxen faktiskt syns vara på igen, även om brytaren var borta en stund eller tyst ignorerade kommandot. Bilen blir inte stående oladdad.
+- **Elbilsskyddet** släpper inte när laddboxens effektsensor försvinner (högst en timme), när planen blir gammal eller när belastningsskyddet pausar laddningen. Batteriet laddas inte ur i bilen.
+- **Belastningsskyddet:** höjer taket högst en gång per minut hur ofta det än anropas, behåller taket i upp till en timme om mätvärdena försvinner, och använder husets totala effekt när bara en del av faserna syns.
+- **Klar-tid för bilen räknas i verklig tid**, så natten då sommartid börjar inte ger en timme för mycket.
+- **Laddvakten** larmar när batteriets nivå sjunker trots att AXOS laddar.
+- Orimliga värden (oändliga eller ogiltiga effekter) skickas aldrig till växelriktaren eller laddboxen.
+- En växelriktare utan håll-läge och lägsta nivå (Annan växelriktare) rapporteras ärligt som egen automatik i stället för "håller".
+- **Nytt i AXOS:** efter en uppdatering med nya inställningar visar AXOS en notis en gång, med var de ställs in. Först ut: effektavgiften, för den som uppdaterat från en äldre version.
+- Dashboarden har ett kort för effektavgiften: topparna när den är på, annars var man slår på den.
+
+Kända begränsningar som stresstestet fortfarande underkänner: en skrivning som växelriktaren tyst ignorerar upptäcks av laddvakten och konfliktvakten efter en stund, inte direkt (att läsa tillbaka direkt ger falsklarm med riktiga integrationer). FoxESS Cloud kan inte styra exakt effekt och har ingen tidsgräns för laddfönster. En trasig plan ger normalläge i stället för ett felmeddelande.
+
 ## 3.2.0 – 2026-12-26
 
 - **Effektavgift: AXOS kapar effekttoppar.** Nytt kapitel i installationsguiden (och under Konfigurera) med nätbolagets regler: pris per kW och månad, högsäsongsmånader och pris övriga månader, antal toppar i snittet, en topp per dygn, bara vardagar, vilka timmar som räknas, andel som räknas kl 22–06, mätperiod (timme eller kvart), egen maxnivå och sensor för nätets effekt.

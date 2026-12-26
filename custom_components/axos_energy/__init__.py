@@ -62,6 +62,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_load_peaks()
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    try:
+        from .news import async_show_news
+        # En installation som gått igenom guiden med effektavgiftens kapitel har redan sett nyheterna.
+        await async_show_news(hass, entry.entry_id, {**entry.data, **entry.options},
+                              fresh_install="peak_enabled" in entry.data)
+    except Exception as err:   # noqa: BLE001 - nyheter får aldrig stoppa AXOS
+        _LOGGER.debug("Nyheterna kunde inte visas: %s", err)
 
     async def _price_changed(event: Event) -> None:
         # Nya priser (morgondagens kommer vid lunch): räkna om direkt.

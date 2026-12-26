@@ -49,6 +49,8 @@ class EvProtector:
     _above_since: datetime | None = None
     _below_since: datetime | None = None
     _last_limit: float | None = None
+    _ev_seen: bool = False                 # laddboxens effektsensor har visat ett värde (finns alltså)
+    _lost_since: datetime | None = None    # sensorn försvann medan skyddet var aktivt
 
     def _charging_signal(self, ev_kw: float | None, load_kw: float) -> bool:
         if ev_kw is not None:
@@ -71,6 +73,17 @@ class EvProtector:
             was_active, self.active, self.target = self.active, False, None
             self._above_since = self._below_since = self._last_limit = None
             return Action("release", reason="skydd av") if was_active else Action("none")
+        if ev_kw is None and self.active and self._ev_seen:
+            # Laddboxens effektsensor försvann medan bilen laddade: tolka det inte som att bilen slutat ladda.
+            # Skyddet ligger kvar (högst en timme utan sensor), och släpps först när sensorn visar att laddningen slutat.
+            if self._lost_since is None:
+                self._lost_since = now
+            if now - self._lost_since < timedelta(hours=1):
+                return Action("none")
+        else:
+            self._lost_since = None
+        if ev_kw is not None:
+            self._ev_seen = True
         charging = self._charging_signal(ev_kw, load_kw)
         if charging:
             self._below_since = None

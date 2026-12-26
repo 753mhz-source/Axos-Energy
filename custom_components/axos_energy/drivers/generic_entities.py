@@ -33,6 +33,11 @@ class GenericConfig:
 class GenericEntitiesDriver(FoxessModbusDriver):
     capabilities = frozenset()
 
+    @property
+    def can_hold(self) -> bool:
+        """Kan växelriktaren hålla batteriet? Kräver ett håll-läge eller en entitet för lägsta nivå."""
+        return bool(self.cfg.hold_option or self.cfg.min_soc_entity)
+
     def __init__(self, hass: HomeAssistant, entry_id: str, cfg: GenericConfig, *,
                  min_soc_pct: float, max_soc_pct: float, max_power_kw: float,
                  guard: WriteGuard | None = None) -> None:
@@ -55,8 +60,13 @@ class GenericEntitiesDriver(FoxessModbusDriver):
     async def grid_charge(self, power_kw: float) -> None:
         power = min(max(power_kw, 0.0), self.max_power_kw)
         if self.cfg.power_entity:
-            await self._set_number("charge_power", self.cfg.power_entity, power * self._unit_factor(self.cfg.power_entity),
-                                   tolerance=0.1 * self._unit_factor(self.cfg.power_entity))
+            factor = self._unit_factor(self.cfg.power_entity)
+            try:
+                lower = power * factor < self._number(self.cfg.power_entity) - 0.1 * factor
+            except DriverError:
+                lower = False
+            await self._set_number("charge_power", self.cfg.power_entity, power * factor,
+                                   tolerance=0.1 * factor, force=lower)
         await self._set_mode_entity(self.cfg.charge_option)
 
     async def hold(self, soc_pct: int) -> None:
@@ -72,7 +82,7 @@ class GenericEntitiesDriver(FoxessModbusDriver):
             await self.hold(soc_pct)
             return
         level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
-        await self._set_min_soc(level, tolerance=3.0)
+        await self._set_min_soc(level, tolerance=1.0)
         await self._set_mode_entity(self.cfg.feed_in_option)
 
     async def normal(self) -> None:
@@ -93,5 +103,7 @@ class GenericEntitiesDriver(FoxessModbusDriver):
         options = st.attributes.get("options") or []
         if options and option not in options:
             raise DriverError(f"Arbetsläget '{option}' finns inte (har: {options})")
+        leaving_charge = st.state == self.cfg.charge_option and option != self.cfg.charge_option
         await self._write("work_mode", "select", "select_option",
-                          {"entity_id": self.cfg.mode_entity, "option": option}, st.state, option, force=force)
+                          {"entity_id": self.cfg.mode_entity, "option": option}, st.state, option,
+                          force=force or leaving_charge)

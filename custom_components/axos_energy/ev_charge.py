@@ -8,6 +8,8 @@ Principer:
 """
 from __future__ import annotations
 
+import math
+
 import logging
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -79,6 +81,11 @@ class EvChargerControl:
         self.vanished_while_paused = False
         is_on = st.state == "on"
         self.last_reason = reason
+        if is_on and want_on and self.we_turned_off:
+            # Laddningen är på igen (AXOS slog på den och det syns nu): AXOS äger inte längre pausen.
+            self.we_turned_off, self.paused_since = False, None
+            await self._save()
+            return
         if is_on == want_on:
             return
         # Att slå PÅ laddningen får aldrig vänta på skrivintervallet (bilen ska ladda); bara att pausa får det.
@@ -88,8 +95,15 @@ class EvChargerControl:
             return              # laddboxen var avstängd av kunden, inte av AXOS: rör den inte
         await self._call(want_on)
         self._last_write = now
-        self.we_turned_off = not want_on
-        self.paused_since = now if not want_on else None
+        if want_on:
+            # Släpp bara ägarskapet när laddboxen faktiskt är på. Annars försöker AXOS igen nästa minut, i stället för
+            # att glömma att det var AXOS som pausade och lämna bilen oladdad.
+            after = self.hass.states.get(self.entity_id)
+            if after is not None and after.state == "on":
+                self.we_turned_off, self.paused_since = False, None
+        else:
+            self.we_turned_off = True
+            self.paused_since = now
         await self._save()
         _LOGGER.info("Laddboxen %s: %s", "på" if want_on else "av", reason)
 
@@ -98,8 +112,13 @@ class EvChargerControl:
         if not self.we_turned_off:
             return
         st = self.hass.states.get(self.entity_id)
-        if st is not None and st.state == "off":
+        if st is None or st.state in ("unknown", "unavailable"):
+            return              # brytaren syns inte: behåll ägarskapet (sparat) och slå på när den kommer tillbaka
+        if st.state == "off":
             await self._call(True)
+            st = self.hass.states.get(self.entity_id)
+            if st is None or st.state != "on":
+                return          # laddboxen tog inte emot det: behåll ägarskapet och försök igen
         self.we_turned_off = False
         self.paused_since = None
         await self._save()
@@ -136,7 +155,8 @@ def required_hours(need_kwh: float, max_kw: float) -> float:
 def slack_hours(now: datetime, ready_by: datetime, need_kwh: float, max_kw: float,
                 margin_min: float = DEADLINE_MARGIN_MIN) -> float:
     """Tid över innan laddningen MÅSTE vara igång. Negativt = hinner inte ens om den startar nu."""
-    available = (ready_by - now).total_seconds() / 3600 - margin_min / 60
+    # Verklig tid (sekunder sedan 1970), inte väggklocka: natten då sommartid börjar är en timme kortare.
+    available = (ready_by.timestamp() - now.timestamp()) / 3600 - margin_min / 60
     return available - required_hours(need_kwh, max_kw)
 
 
@@ -154,7 +174,7 @@ def decide(now: datetime, *, need_kwh: float, max_kw: float, ready_by: datetime 
         return "on", "kunden har bett om laddning direkt"
     if (car_soc_pct is not None and car_soc_pct == car_soc_pct and floor_pct > 0 and car_soc_pct < floor_pct):
         return "on", f"bilen är under miniminivån {floor_pct:g} %: laddar direkt"
-    bad = (need_kwh != need_kwh or max_kw != max_kw)
+    bad = not (math.isfinite(need_kwh) and math.isfinite(max_kw))
     if bad or need_kwh <= 0.05 or ready_by is None or max_kw <= 0:
         return "release", "inget behov att styra mot"
     if not plan_ok:

@@ -75,6 +75,22 @@ views:
           - type: custom:axos-plan-card
             max_rows: 14
           - type: custom:axos-comparison-card
+          - type: markdown
+            title: Effektavgift
+            content: >-
+              {% set s = 'sensor.axos_effekttoppar' %}
+              {% if state_attr(s, 'på') %}
+              **Snitt av topparna: {{ states(s) }} kW** · avgift hittills {{ state_attr(s, 'avgift_hittills_kr') }} kr
+              · tröskel {{ state_attr(s, 'tröskel_kw') }} kW · gräns nu {{ state_attr(s, 'gräns_nu_kw') or '–' }} kW
+              {% for p in state_attr(s, 'toppar') or [] %}
+              - {{ p['kw'] }} kW, {{ as_timestamp(p['när']) | timestamp_custom('%d/%m kl %H') }}
+              {% endfor %}
+              {{ state_attr(s, 'regler') }}
+              {% else %}
+              Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS kapa
+              topparna. Slå på det under **Inställningar → Enheter och tjänster → AXOS Energy → Konfigurera** och fyll i
+              nätbolagets regler. Har du ingen effektavgift kan du strunta i det här.
+              {% endif %}
           - type: custom:axos-nav-card
             items: *nav
   - title: Styrning

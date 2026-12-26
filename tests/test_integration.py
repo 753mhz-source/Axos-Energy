@@ -8,7 +8,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.axos_energy.const import DOMAIN
 
 DATA = {
-    "inverter": "foxess_modbus",
+    "inverter": "foxess_modbus", "peak_enabled": False,   # installerad med guiden i 3.2: inga nyhetsnotiser
     "price_entity": "sensor.nordpool", "soc_entity": "sensor.battery_soc",
     "load_power_entity": "sensor.house_load", "solar_power_entity": "sensor.pv_power",
     "battery_capacity_kwh": 15.0, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 6.0,

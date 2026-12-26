@@ -26,12 +26,14 @@ class FuseGuard:
     margin: float = 0.95          # använd högst 95 % av säkringen
     step_up_kw: float = 1.0       # så mycket får taket höjas per minut
     calm_min: int = 2             # så många minuter med marginal innan taket höjs
-    stale_min: int = 10           # utan mätvärden så här länge släpps skyddet (planen gäller som vanligt)
+    stale_min: int = 10           # utan mätvärden så här länge räknas huset inte längre som överbelastat
+    lost_min: int = 60            # utan mätvärden så här länge släpps taket (planen gäller som vanligt)
     cap_kw: float | None = None   # senaste tak för batteriets nätladdning (kW), None = inget tak
     house_over: bool = False      # huset tar mer än säkringen klarar även utan laddning
     worst_phase_a: float | None = None   # mest belastade fasen utan batteriets laddning (A), om fassensorer finns
     _calm_since: datetime | None = None
     _seen: datetime | None = None
+    _stepped: datetime | None = None      # senaste höjningen: högst en per minut, hur ofta skyddet än anropas
 
     @property
     def limit_kw(self) -> float:
@@ -42,6 +44,8 @@ class FuseGuard:
         """Hur mycket laddeffekt som ryms just nu (kan vara negativt), eller None utan mätvärden."""
         charge = max(0.0, battery_ac_kw)
         amps = [a for a in (phase_amps or []) if a is not None]
+        if amps and len(amps) < self.phases and house_kw is not None:
+            amps = []          # bara en del av faserna syns: husets totala effekt är säkrare än en ofullständig bild
         if amps:
             per_phase_a = charge * 1000 / (self.phases * self.voltage)
             base = max(abs(a) for a in amps) - per_phase_a          # huset på den värsta fasen, utan batteriet
@@ -57,9 +61,14 @@ class FuseGuard:
         """Mata in en minut. Returnerar taket för nätladdningen i kW (None = inget tak behövs)."""
         room = self.headroom_kw(house_kw=house_kw, phase_amps=phase_amps, battery_ac_kw=battery_ac_kw)
         if room is None:
+            # Mätvärdena saknas: behåll det senaste taket (försiktigt) i upp till en timme, men påstå inte att huset
+            # är överbelastat. Försvinner sensorerna för gott släpps taket, så att laddningen inte låses för alltid
+            # (planen håller sig ändå inom huvudsäkringen).
             if self._seen is None or now - self._seen > timedelta(minutes=self.stale_min):
-                self.cap_kw, self.house_over, self._calm_since = None, False, None
-            return self.cap_kw                                     # behåll det senaste taket en stund
+                self.house_over, self._calm_since = False, None
+            if self._seen is None or now - self._seen > timedelta(minutes=self.lost_min):
+                self.cap_kw = None
+            return self.cap_kw
         self._seen = now
         self.house_over = room < 0
         wanted = max(0.0, room)
@@ -74,6 +83,9 @@ class FuseGuard:
             return self.cap_kw
         if now - self._calm_since < timedelta(minutes=self.calm_min):
             return self.cap_kw
+        if self._stepped is not None and now - self._stepped < timedelta(minutes=1):
+            return self.cap_kw                                     # högst en höjning per minut
+        self._stepped = now
         new = self.cap_kw + self.step_up_kw
         self.cap_kw = None if new >= wanted and wanted >= self.limit_kw else round(min(new, wanted), 2)
         return self.cap_kw

@@ -63,6 +63,10 @@ class ChargeWatch:
         new = None
         if self._rise >= self.soc_rise_pct:
             new = OK
+        elif self._rise <= -self.still_pct:
+            # Nivån sjunker trots att AXOS laddar: batteriet laddas ur (effekten kan ha fel tecken, nivån ljuger inte).
+            new = NOT_CHARGING
+            self.level_pct = soc_pct
         elif self._rise < self.still_pct and self._max_kw < expected:
             new = NOT_CHARGING
             self.level_pct = soc_pct

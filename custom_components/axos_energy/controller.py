@@ -10,6 +10,7 @@ Säkerhetsprinciper:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ from .drivers.base import Driver
 _LOGGER = logging.getLogger(__name__)
 
 MAX_PLAN_AGE_S = 20 * 60
+MAX_PLAN_FUTURE_S = 120        # en plan som säger sig vara gjord i framtiden litar AXOS inte på (klockfel)
+SLOT = timedelta(minutes=15)
 MAX_FAILURES = 3
 RESUME_FIRST_MIN = 10
 RESUME_MAX_MIN = 60
@@ -51,6 +54,40 @@ def plan_age_s(generated_at: Any, now: datetime) -> float | None:
         return None
 
 
+def current_decision(plan: dict[str, Any] | None, now: datetime) -> dict[str, Any] | None:
+    """Beslutet för kvarten som pågår just nu. En kvart som inte börjat än eller redan passerat utförs aldrig."""
+    opt = (plan or {}).get("optimizer") if isinstance(plan, dict) else None
+    if not isinstance(opt, dict):
+        return None
+    slots = opt.get("plan")
+    candidates = slots if isinstance(slots, list) and slots else [opt.get("current_decision")]
+    for slot in candidates:
+        if not isinstance(slot, dict):
+            continue
+        start = slot.get("start")
+        if start is None:
+            return slot if slot is opt.get("current_decision") else None   # gammalt format utan tid
+        try:
+            moment = datetime.fromisoformat(str(start))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=now.tzinfo)
+        except (TypeError, ValueError):
+            continue
+        if moment <= now < moment + SLOT:
+            return slot
+    return None
+
+
+def plan_from_future(generated_at: Any, now: datetime) -> bool:
+    try:
+        moment = datetime.fromisoformat(str(generated_at))
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=now.tzinfo)
+        return (moment - now).total_seconds() > MAX_PLAN_FUTURE_S
+    except (TypeError, ValueError):
+        return True
+
+
 class AxosController:
     def __init__(self, driver: Driver, ev: EvProtector, *, soc_min_pct: float, soc_max_pct: float,
                  min_grid_charge_kw: float = 1.0, max_plan_age_s: float = MAX_PLAN_AGE_S) -> None:
@@ -75,6 +112,10 @@ class AxosController:
         self.rescue_margin = 2.0
         self._rescuing = False
         self.max_plan_age_s = max_plan_age_s
+        self._lock = asyncio.Lock()             # en styrrunda i taget
+        self._release_gen = 0                   # ökar vid varje släpp: en pågående runda ser att den ska släppa igen
+        self._charging = False                  # senaste kommandot var laddning från nätet
+        self._soc_missing = 0                   # så många rundor i rad utan batterinivå
         self.report = Report()
         self._failures = 0
         self._release_pending = False          # vi har gett upp men växelriktaren kanske fortfarande står i ett styrt läge
@@ -89,6 +130,21 @@ class AxosController:
                    load_kw: float, ev_kw: float | None, buy_price: float | None = None,
                    battery_value: float | None = None) -> Report:
         """Anropas ungefär varje minut. Gör aldrig något farligt, vad indata än innehåller."""
+        async with self._lock:
+            gen = self._release_gen
+            report = await self._locked_tick(now, plan, soc_pct, load_kw, ev_kw, buy_price, battery_value)
+            if gen != self._release_gen:
+                # Styrningen stängdes av medan rundan pågick: rundan kan ha skrivit laddning efter släppet.
+                # Släpp igen, så att släppet alltid vinner.
+                if await self._try_release():
+                    self.report = Report(action="släppt", reason="styrningen är av")
+                else:
+                    self._release_pending = True
+                    self.report = Report(action="fel", reason="kunde inte släppa växelriktaren: försöker igen")
+                return self.report
+            return report
+
+    async def _locked_tick(self, now, plan, soc_pct, load_kw, ev_kw, buy_price, battery_value) -> Report:
         if self.report.gave_up:
             await self._retry_release(now)
             if self._release_pending or self.report.resume_at is None or now < self.report.resume_at:
@@ -131,6 +187,7 @@ class AxosController:
             pass
         try:
             await self.driver.release()          # går igenom även om AXOS nyss skrev något
+            self._charging = False
             return True
         except Exception:   # noqa: BLE001
             _LOGGER.error("Kunde inte släppa styrningen heller: växelriktaren behåller sitt senaste läge")
@@ -150,17 +207,35 @@ class AxosController:
             self.report.action, self.report.reason = "släppt", "växelriktaren är släppt till normalläge igen"
 
     async def release(self) -> None:
-        """Släpp allt: normalläge och ursprunglig urladdningsgräns. Körs vid avstängning och omstart."""
+        """Släpp allt: normalläge och ursprunglig urladdningsgräns. Körs vid avstängning och omstart.
+
+        Går igenom direkt. En styrrunda som pågår samtidigt släpper igen när den är klar, så att den inte kan lämna
+        laddning efter släppet. Misslyckas släppet sägs det, och det försöks igen tills det går."""
+        self._release_gen += 1                  # en pågående styrrunda märker detta och släpper igen när den är klar
         self.ev.active, self.ev.target = False, None
-        await self._try_release()
-        self._release_pending = False
-        self.report = Report(action="släppt", reason="styrningen är av")
+        self._charging = False
+        if await self._try_release():
+            self._release_pending = False
+            self.report = Report(action="släppt", reason="styrningen är av")
+        else:
+            self._release_pending = True
+            self.report = Report(action="fel", reason="kunde inte släppa växelriktaren: försöker igen")
 
     async def _tick(self, now, plan, soc_pct, load_kw, ev_kw, buy_price, battery_value) -> None:
         r = self.report
         if soc_pct is None or not math.isfinite(soc_pct) or not 0 <= soc_pct <= 100:
+            self._soc_missing += 1
+            stale = plan_from_future((plan or {}).get("generated_at"), now) or current_decision(plan, now) is None \
+                or (plan_age_s((plan or {}).get("generated_at"), now) or 1e9) > self.max_plan_age_s
+            if self._charging and (self._soc_missing >= 2 or stale):
+                # Utan batterinivå vet AXOS inte när det ska sluta: laddning från nätet får inte fortsätta i blindo.
+                await self.driver.normal()
+                self._charging = False
+                r.action, r.reason = "normal", "batterinivån saknas: laddningen från nätet stoppas tills den syns igen"
+                return
             r.action, r.reason = "inget", "batterinivån saknas just nu, lämnar växelriktaren som den är"
             return
+        self._soc_missing = 0
         r.rescue = False
         if soc_pct <= self.soc_min - self.rescue_below or (self._rescuing and soc_pct < self.soc_min + self.rescue_margin):
             target = self.soc_min + self.rescue_margin
@@ -171,23 +246,36 @@ class AxosController:
                 self._rescuing = r.rescue = True
                 await self.driver.limit_discharge(None)
                 await self.driver.grid_charge(power)
+                self._charging = True
                 r.action, r.reason = "grid_charge", (f"skyddsnät: batteriet ligger på {soc_pct:.0f} %, under lägsta nivån "
                                                      f"{self.soc_min:.0f} %, och laddas upp till {target:.0f} %")
                 return
         self._rescuing = False
-        decision = (plan or {}).get("optimizer", {}).get("current_decision") if plan else None
-        age = plan_age_s((plan or {}).get("generated_at"), now) if plan else None
-        if not decision or age is None or age > self.max_plan_age_s:
-            self.ev.active, self.ev.target = False, None
+        generated = (plan or {}).get("generated_at") if isinstance(plan, dict) else None
+        decision = current_decision(plan, now) if plan else None
+        age = plan_age_s(generated, now) if plan else None
+        ev_action = self.ev.update(now, soc_pct, load_kw, ev_kw=ev_kw,
+                                   buy_price=buy_price, battery_value=battery_value)
+        if not decision or age is None or age > self.max_plan_age_s or plan_from_future(generated, now):
+            self._charging = False
+            if self.ev.active and self.ev.cfg.mode != "limit" and not self.house_over_fuse:
+                # Bilen laddar fortfarande: batteriet ska inte laddas ur i bilen bara för att planen är gammal.
+                level = self.ev.target if self.ev.target is not None else math.ceil(soc_pct)
+                await self.driver.hold(int(level))
+                r.action, r.reason = "hold", f"planen saknas eller är gammal, men bilen laddar: batteriet hålls på {int(level)} %"
+                return
             await self.driver.limit_discharge(None)
             await self.driver.normal()
             r.action, r.reason = "normal", "planen saknas eller är för gammal, växelriktaren går på egen automatik"
             return
 
         mode = str(decision.get("axos_mode", "hold"))
-        power = float(decision.get("axos_power_kw") or 0.0)
-        ev_action = self.ev.update(now, soc_pct, load_kw, ev_kw=ev_kw,
-                                   buy_price=buy_price, battery_value=battery_value)
+        try:
+            power = float(decision.get("axos_power_kw") or 0.0)
+        except (TypeError, ValueError):
+            power = 0.0
+        if not math.isfinite(power):
+            power = 0.0
 
         if ev_action.kind == "release":
             await self.driver.limit_discharge(None)
@@ -199,15 +287,24 @@ class AxosController:
         if self.ev.active and self.ev.cfg.mode != "limit" and mode != "grid_charge" and not self.house_over_fuse:
             level = self.ev.target if self.ev.target is not None else math.ceil(soc_pct)
             await self.driver.hold(int(level))
+            self._charging = False
             r.action, r.reason = "hold", f"bilen laddar: batteriet hålls på {int(level)} %"
             return
 
         level = int(min(max(math.ceil(soc_pct), self.soc_min), self.soc_max))
         r.fuse_limited = False
         r.peak_limited = False
+        self._charging = False
         if mode == "grid_charge" and soc_pct < self.soc_max - 1 and power >= self.min_grid_charge_kw:
             if self.power_for_command is not None:
-                power = self.power_for_command(power)
+                try:
+                    power = float(self.power_for_command(power))
+                except (TypeError, ValueError):
+                    power = math.nan
+                if not math.isfinite(power) or power <= 0:
+                    # Omräkningen gav inget användbart: skicka aldrig ett trasigt värde till växelriktaren.
+                    power = float(decision.get("axos_power_kw") or 0.0)
+            power = min(power, float(getattr(self.driver, "max_power_kw", power) or power))
             fuse_cap, peak_cap = self.fuse_cap_kw, self.peak_cap_kw
             by_peak = peak_cap is not None and peak_cap < power and (fuse_cap is None or peak_cap < fuse_cap)
             cap = peak_cap if by_peak else fuse_cap
@@ -216,16 +313,24 @@ class AxosController:
                 why = (f"effektavgiften: timmens topp ska hållas under {self.peak_limit_kw:.1f} kW" if by_peak
                        else "huvudsäkringen: huset tar nästan allt säkringen klarar")
                 if cap < self.min_grid_charge_kw:
+                    if self.ev.active and self.ev.cfg.mode != "limit" and not self.house_over_fuse:
+                        # Bilen laddar: pausa laddningen men låt inte batteriet laddas ur i bilen.
+                        target = self.ev.target if self.ev.target is not None else math.ceil(soc_pct)
+                        await self.driver.hold(int(target))
+                        r.action, r.reason = "hold", f"{why}, så laddningen pausas; bilen laddar, batteriet hålls på {int(target)} %"
+                        return
                     # Ingen laddning ryms: låt batteriet hjälpa huset i stället.
                     await self.driver.normal()
                     r.action, r.reason = "self_use", f"{why}, så laddningen pausas och batteriet hjälper huset"
                     return
                 power = cap
                 await self.driver.grid_charge(power)
+                self._charging = True
                 r.action, r.reason = "grid_charge", (f"laddar {power:.1f} kW (sänkt: "
                                                      f"{'effektavgiften' if by_peak else 'skyddar huvudsäkringen'})")
                 return
             await self.driver.grid_charge(power)
+            self._charging = True
             r.action, r.reason = "grid_charge", f"laddar från nätet med {power:.1f} kW enligt planen"
         elif self.house_over_peak and not self.house_over_fuse and soc_pct > self.soc_min and mode != "feed_in":
             # Huset ensamt skulle ge en ny dyr topp: batteriet hjälper till, även om planen ville spara det.
@@ -246,7 +351,11 @@ class AxosController:
             r.action, r.reason = "self_use", "batteriet täcker huset enligt planen"
         else:
             await self.driver.hold(level)
-            r.action, r.reason = "hold", "batteriet sparas enligt planen"
+            if getattr(self.driver, "can_hold", True):
+                r.action, r.reason = "hold", "batteriet sparas enligt planen"
+            else:
+                r.action, r.reason = "self_use", ("planen ville spara batteriet, men växelriktaren saknar håll-läge och "
+                                                  "lägsta nivå: den går på egen automatik")
         # normal() släpper urladdningsgränsen; i limit-läge ska den ligga kvar medan bilen laddar.
         if self.ev.active and self.ev.cfg.mode == "limit" and self.ev._last_limit:
             await self.driver.limit_discharge(self.ev._last_limit)

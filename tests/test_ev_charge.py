@@ -31,6 +31,9 @@ async def test_charger_is_only_released_if_axos_turned_it_off(hass: HomeAssistan
     assert len(calls_off) == 1 and c.we_turned_off
     hass.states.async_set(CHARGER, "off")
     await c.release()
+    assert len(calls_on) == 1 and c.we_turned_off        # ägarskapet släpps först när laddboxen syns vara på
+    hass.states.async_set(CHARGER, "on")
+    await c.release()
     assert len(calls_on) == 1 and not c.we_turned_off
     # Kunden stänger av själv: AXOS slår aldrig på den
     c2 = EvChargerControl(hass, CHARGER)
@@ -156,6 +159,9 @@ async def test_deterministic_wait_charge_stale_and_zero_need_cases(hass: HomeAss
 
     c.data = fake_plan(7.0)  # nu är det billigt
     await c._ev_tick(t + timedelta(seconds=400), None)
+    assert len(on) == 1
+    hass.states.async_set(CHARGER, "on")                 # laddboxen visar att den är på
+    await c._ev_tick(t + timedelta(seconds=460), None)
     assert len(on) == 1 and not c.ev_charger.we_turned_off
     hass.states.async_set(CHARGER, "on")
 
@@ -353,7 +359,9 @@ async def test_pause_survives_a_restart_and_is_undone(hass: HomeAssistant, hass_
     await c2.async_set_ev_control(True)
     # Nya AXOS har ingen plan än: då får laddboxen göra som vanligt, och det kräver att den KOM IHÅG pausen.
     assert len(on) == 1, "pausen glömdes bort vid omstart: bilen skulle bli stående"
-    assert not c2.ev_charger.we_turned_off
+    hass.states.async_set(CHARGER, "on")
+    await c2.ev_charger.release()
+    assert len(on) == 1 and not c2.ev_charger.we_turned_off
 
 
 # ---- Nya skydd: miniminivå, "ladda direkt", opålitlig brytare, pushnotis -------------------------------------

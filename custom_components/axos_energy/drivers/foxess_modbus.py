@@ -86,9 +86,12 @@ class FoxessModbusDriver(Driver):
         options = st.attributes.get("options") or []
         if options and option not in options:
             raise DriverError(f"Arbetsläget '{option}' finns inte (har: {options})")
+        # Att lämna Force Charge är alltid säkert och får aldrig fastna i skrivskyddet (belastningsskyddet,
+        # effektavgiften eller ett stopp kan behöva det inom samma minut som laddningen startade).
+        leaving_charge = st.state == FORCE_CHARGE and option != FORCE_CHARGE
         return await self._write("work_mode", "select", "select_option",
                                  {"entity_id": self.e.work_mode, "option": option},
-                                 st.state, option, force=force)
+                                 st.state, option, force=force or leaving_charge)
 
     async def _set_number(self, key: str, entity_id: str, value: float,
                           tolerance: float = 0.0, force: bool = False) -> bool:
@@ -103,13 +106,19 @@ class FoxessModbusDriver(Driver):
     # --- Driver-gränssnittet -------------------------------------------
     async def grid_charge(self, power_kw: float) -> None:
         power = min(max(power_kw, 0.0), self.max_power_kw)
-        await self._set_number("force_charge_power", self.e.force_charge_power, power, tolerance=0.1)
+        try:
+            lower = power < self._number(self.e.force_charge_power) - 0.1
+        except DriverError:
+            lower = False
+        # En sänkning är en säkerhetsåtgärd (huvudsäkringen, effektavgiften) och går före skrivskyddets intervall.
+        await self._set_number("force_charge_power", self.e.force_charge_power, power, tolerance=0.1, force=lower)
         await self._set_mode(FORCE_CHARGE)
 
     async def hold(self, soc_pct: int) -> None:
         level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
         await self._set_mode(SELF_USE)
-        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0)
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
+                               force=self._raises_floor(level))
 
     async def feed_in(self, soc_pct: int) -> None:
         """Feed-in First, med lägsta nivå på nuvarande nivå så att batteriet inte töms ut på nätet."""
@@ -119,8 +128,16 @@ class FoxessModbusDriver(Driver):
             await self.hold(soc_pct)           # läget finns inte på den här anläggningen
             return
         level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
-        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=3.0)
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
+                               force=self._raises_floor(level))
         await self._set_mode(FEED_IN)
+
+    def _raises_floor(self, level: float) -> bool:
+        """Att höja lägsta nivån skyddar batteriet (inget oplanerat urladdande) och får gå före intervallet."""
+        try:
+            return level > self._number(self.e.min_soc_on_grid) + 1.0
+        except DriverError:
+            return False
 
     async def normal(self) -> None:
         await self._set_mode(SELF_USE)
