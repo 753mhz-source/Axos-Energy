@@ -106,6 +106,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._conflict_alerted = False      # något annat ändrar växelriktaren
         self.fuse_guard = FuseGuard()       # belastningsskydd för huvudsäkringen
         self._fuse_lost_told = False
+        self._fuse_partial_told = False
         self._tick_lock = asyncio.Lock()    # en styrrunda i taget, även när belastningsskyddet väcker en extra
         self._fuse_fast_at: datetime | None = None
         # Effektavgift: månadens toppar (sparas), och realtidsvakten som håller den pågående timmen under gränsen.
@@ -509,7 +510,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not on:
             if self.ev_charger:
                 charger, self.ev_charger = self.ev_charger, None
-                await charger.release()
+                try:
+                    await charger.release()
+                except Exception:   # noqa: BLE001 - laddboxens integration kastade fel: försök igen senare
+                    pass
                 if charger.we_turned_off:
                     # Laddboxen kunde inte slås på igen (t.ex. otillgänglig): försök igen tills den syns på.
                     self._ev_release_retry = charger
@@ -688,7 +692,6 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                           f"**{summary['state']}**\n\n{when}{summary['reason']}", "axos_energy_ev_problem", urgent=urgent)
 
     async def async_set_control(self, on: bool) -> None:
-        self._release_retry = None                      # ett nytt på/av tar över: inget gammalt släpp ska ligga och försöka
         self._gave_up_alerted = False
         if not on:
             if self.controller:
@@ -702,6 +705,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.controller:
             return
         reason = self._refusal()
+        self._release_retry = None                      # en ny styrning tar över växelriktaren: inget gammalt släpp
         if reason:
             raise ServiceValidationError(reason)
         cfg = self._planner_cfg()
@@ -785,6 +789,16 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cap = guard.update(now, house_kw=house, phase_amps=amps or None, battery_ac_kw=battery_ac)
         ctrl.fuse_cap_kw = cap
         ctrl.house_over_fuse = guard.house_over
+        if guard.partial and not self._fuse_partial_told:
+            self._fuse_partial_told = True
+            persistent_notification.async_create(
+                self.hass,
+                "Säkringsskyddet ser bara en del av fasströmmarna och husets totala effekt saknas. Utan en hel bild "
+                "laddar AXOS inte batteriet från nätet. Kontrollera fassensorerna under AXOS → Konfigurera.",
+                title="AXOS: säkringsskyddet ser inte alla faser", notification_id="axos_energy_fuse_partial")
+        elif not guard.partial and self._fuse_partial_told:
+            self._fuse_partial_told = False
+            persistent_notification.async_dismiss(self.hass, "axos_energy_fuse_partial")
         if guard.lost(now) and not self._fuse_lost_told:
             self._fuse_lost_told = True
             persistent_notification.async_create(

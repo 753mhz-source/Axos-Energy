@@ -8,6 +8,16 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.3.0 (2026-12-26)
+
+- **AXOS kontrollerar att växelriktaren gjorde som den blev tillsagd.** foxess_modbus visar det skrivna värdet i 5 sekunder och läser sedan det verkliga. 45 sekunder efter en skrivning jämför AXOS därför vad växelriktaren faktiskt står på med vad AXOS skrev. Har kommandot inte fastnat visar Styr batteriet "fel" med vad som inte genomfördes. Händer det tre rundor i rad släpper AXOS växelriktaren och försöker igen senare, som vid ett avbrott. Kontrollen läser bara, den skriver ingenting extra.
+- **FoxESS Cloud läses tillbaka efter varje ändrat laddfönster.** Svarar molnet ok utan att ändra något räknas det som ett fel, och ett stopp försöks igen tills det går fram.
+- **Två tryck på AV under ett avbrott** gör inte längre att AXOS glömmer det väntande släppet.
+- **Laddboxen:** kastar laddboxens integration ett fel när styrningen stängs av, försöker AXOS ändå igen tills laddboxen är på.
+- **Säkringsskyddet:** syns bara en del av faserna och totalen saknas, laddar AXOS inte från nätet alls (även direkt vid uppstart) och säger till.
+- **Effektavgiften vid sommar- och vintertid:** natten då klockan ställs om räknas rätt. Tidsräkningen sker nu i UTC.
+- **Skrivningarna till växelriktaren är oförändrade,** cirka 18 per dygn i simuleringen.
+
 ## 3.2.3 (2026-12-26)
 
 Rättningar efter ett andra fristående stresstest (27 nya fall, 22 godkända nu mot 13 förut; resten är medvetna val).

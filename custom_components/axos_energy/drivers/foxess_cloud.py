@@ -123,7 +123,11 @@ class FoxessCloudDriver(Driver):
         await self.client.call("POST", "/op/v0/device/battery/forceChargeTime/set",
                                body={"sn": self.client.sn, **wanted})
         self.guard.record(key, now, json.dumps(wanted, sort_keys=True))
-        self._windows = wanted
+        # Läs tillbaka (ett anrop): molnet kan svara ok utan att ändra något. Då ska AXOS inte tro att det gick.
+        actual = await self._read_windows()
+        self._windows, self._checked = actual, time.time()
+        if json.dumps(actual, sort_keys=True) != json.dumps(_norm(wanted), sort_keys=True):
+            raise CloudError("molnet tog emot laddfönstret men växelriktaren ändrades inte")
         _LOGGER.info("Skrev laddfönster: %s", wanted)
 
     async def _set_min_soc(self, level: float, tolerance: float, force: bool = False) -> None:

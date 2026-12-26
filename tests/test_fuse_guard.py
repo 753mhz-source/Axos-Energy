@@ -60,11 +60,12 @@ def test_no_measurements_keeps_the_cap_until_they_return():
     assert not g.lost(T0 + timedelta(hours=30, minutes=1))                  # givarna tillbaka: allt som vanligt
 
 
-def test_one_phase_visible_without_total_is_missing_data():
+def test_one_phase_visible_without_total_means_no_grid_charging():
     g = FuseGuard(main_fuse_a=20)
-    g.update(T0, house_kw=10.0)
-    cap = g.cap_kw
-    assert g.update(T0 + timedelta(minutes=1), house_kw=None, phase_amps=[2.0]) == cap   # inte 11,7 kW
+    assert g.update(T0, house_kw=None, phase_amps=[2.0]) == 0.0      # även vid uppstart: inte 11,7 kW
+    assert g.partial and not g.house_over
+    g.update(T0 + timedelta(minutes=1), house_kw=None, phase_amps=[2.0, 3.0, 2.5])
+    assert not g.partial
 
 
 def test_single_phase_grid():

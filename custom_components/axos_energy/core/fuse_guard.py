@@ -30,6 +30,7 @@ class FuseGuard:
     lost_min: int = 60            # utan mätvärden så här länge räknas givarna som borta (taket ligger kvar, notis)
     cap_kw: float | None = None   # senaste tak för batteriets nätladdning (kW), None = inget tak
     house_over: bool = False      # huset tar mer än säkringen klarar även utan laddning
+    partial: bool = False                 # bara en del av faserna syns och totalen saknas
     worst_phase_a: float | None = None   # mest belastade fasen utan batteriets laddning (A), om fassensorer finns
     _calm_since: datetime | None = None
     _seen: datetime | None = None
@@ -47,10 +48,14 @@ class FuseGuard:
                     battery_ac_kw: float) -> float | None:
         """Hur mycket laddeffekt som ryms just nu (kan vara negativt), eller None utan mätvärden."""
         charge = max(0.0, battery_ac_kw)
+        self.partial = False
         amps = [a for a in (phase_amps or []) if a is not None]
         if amps and len(amps) < self.phases:
             if house_kw is None:
-                return None    # bara en del av faserna och ingen total: de faser som inte syns kan vara fullt lastade
+                # Bara en del av faserna och ingen total: de faser som inte syns kan vara fullt lastade.
+                # Ingen nätladdning förrän mätningen är hel (huset påstås inte vara överbelastat).
+                self.partial = True
+                return 0.0
             amps = []          # bara en del av faserna syns: husets totala effekt är säkrare än en ofullständig bild
         if amps:
             per_phase_a = charge * 1000 / (self.phases * self.voltage)

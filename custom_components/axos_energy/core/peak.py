@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 NIGHT_START_H = 22
@@ -116,26 +116,29 @@ class PeakTracker:
             self._last, self._last_kw = None, None
             return
         kw = max(0.0, kw)
+        # Nycklar och vikter i lokal tid, men all tidsräkning i UTC: annars blir minuterna fel när klockan ställs om.
+        utc = now.astimezone(timezone.utc) if now.tzinfo else now
         start = self.rules.period_start(now)
+        start_utc = start.astimezone(timezone.utc) if start.tzinfo else start
         key = start.isoformat()
         if not _same_moment(key, self.period):
             # Den del av minuten som hör till förra perioden räknas dit, även vid ett månadsskifte.
-            if self.period and self._last is not None and self._last_kw is not None and self._last < start:
-                gap = min((start - self._last).total_seconds() / 3600, 5 / 60)
+            if self.period and self._last is not None and self._last_kw is not None and self._last < start_utc:
+                gap = min((start_utc - self._last).total_seconds() / 3600, 5 / 60)
                 self.energy_kwh += self._last_kw * gap
                 self.covered_h += gap
-                self._last = start
+                self._last = start_utc
             self._finish()
             self.period, self.energy_kwh, self.covered_h = key, 0.0, 0.0
         month = f"{now.year:04d}-{now.month:02d}"
         if month != self.month:
             self.month, self.peaks = month, []
-        if self._last is not None and self._last_kw is not None and now > self._last:
-            gap = (now - self._last).total_seconds() / 3600
+        if self._last is not None and self._last_kw is not None and utc > self._last:
+            gap = (utc - self._last).total_seconds() / 3600
             if gap <= 5 / 60:                         # längre glapp: Home Assistant var nere, gissa inte
                 self.energy_kwh += (self._last_kw + kw) / 2 * gap
                 self.covered_h += gap
-        self._last, self._last_kw = now, kw
+        self._last, self._last_kw = utc, kw
 
     def _finish(self) -> None:
         """Avsluta pågående period och spara toppen om den räknas."""

@@ -33,6 +33,16 @@ class FoxessModbusEntities:
     max_discharge_current: str = "number.foxess_modbus_max_discharge_current"
 
 
+CONFIRM_S = 45          # så länge efter en skrivning som växelriktarens verkliga värde ska synas
+
+
+def _same_value(a: object, b: object) -> bool:
+    try:
+        return abs(float(a) - float(b)) <= 0.51          # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return str(a) == str(b)
+
+
 class DriverError(Exception):
     """Något i växelriktaren gick inte att läsa eller skriva."""
 
@@ -54,6 +64,8 @@ class FoxessModbusDriver(Driver):
         self._store = Store(hass, 1, f"axos_energy_driver_{entry_id}")
         self._original_current: float | None = None
         self._loaded = False
+        # Det AXOS skrivit men inte sett i växelriktaren än: entitet -> (värde, första skrivningen)
+        self._expect: dict[str, tuple[object, datetime]] = {}
 
     # --- hjälpare -------------------------------------------------------
     def _state(self, entity_id: str) -> Any:
@@ -78,8 +90,31 @@ class FoxessModbusDriver(Driver):
             return False
         await self.hass.services.async_call(domain, service, data, blocking=True)
         self.guard.record(key, now, wanted)
+        entity = data.get("entity_id")
+        if entity:
+            prev = self._expect.get(entity)
+            # Samma värde igen: behåll tiden för första försöket, så att ett kommando som aldrig fastnar syns.
+            self._expect[entity] = (wanted, prev[1] if prev and _same_value(prev[0], wanted) else now)
         _LOGGER.info("Skrev %s = %s", key, wanted)
         return True
+
+    def unconfirmed(self) -> str | None:
+        """Har växelriktaren genomfört det AXOS skrev? foxess_modbus visar det skrivna värdet i 5 sekunder och
+        läser sedan det verkliga, så efter CONFIRM_S syns det om skrivningen fastnade. Returnerar en beskrivning
+        av det som inte genomförts, annars None. Läser bara Home Assistants tillstånd: skriver ingenting."""
+        now = dt_util.utcnow()
+        problems = []
+        for entity, (wanted, since) in list(self._expect.items()):
+            if (now - since).total_seconds() < CONFIRM_S:
+                continue
+            st = self.hass.states.get(entity)
+            if st is None or st.state in ("unknown", "unavailable"):
+                continue                       # syns inte just nu: det hanteras som ett vanligt avbrott
+            if _same_value(st.state, wanted):
+                del self._expect[entity]       # genomfört
+            else:
+                problems.append(f"{entity} står på {st.state}, AXOS skrev {wanted}")
+        return "växelriktaren genomförde inte kommandot: " + "; ".join(problems) if problems else None
 
     async def _set_mode(self, option: str, force: bool = False) -> bool:
         st = self._state(self.e.work_mode)

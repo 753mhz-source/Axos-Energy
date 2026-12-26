@@ -159,8 +159,14 @@ class AxosController:
             self.report.gave_up, self.report.resume_at = False, None
             self._failures = MAX_FAILURES - 1          # ett nytt fel direkt efter ger upp igen, med längre väntetid
             _LOGGER.warning("AXOS försöker ta tillbaka styrningen efter avbrottet")
+        check = getattr(self.driver, "unconfirmed", None)
+        problem = check() if callable(check) else None      # drivrutinens egen klocka, samma som vid skrivningen
         try:
             await self._tick(now, plan, soc_pct, load_kw, ev_kw, buy_price, battery_value)
+            if problem:
+                # Kommandot är skickat igen om det behövdes, men förra gången fastnade det inte: räknas som ett fel.
+                # Tre i rad och AXOS släpper växelriktaren och försöker igen senare.
+                raise RuntimeError(problem)
             self._failures = 0
             if self._ok_since is None:
                 self._ok_since = now
