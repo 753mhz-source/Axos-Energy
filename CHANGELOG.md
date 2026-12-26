@@ -8,6 +8,10 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.2.2 (2026-12-26)
+
+- **Styrningen kommer tillbaka efter en omstart.** Efter en uppdatering eller omstart av Home Assistant är växelriktaren och planen ofta inte klara när AXOS startar. Tidigare gav AXOS då upp direkt och blev stående i skuggläge. Nu försöker AXOS igen varje minut i upp till 15 minuter, med samma säkerhetskrav som förut. Medan AXOS väntar visar Styr batteriet `återupptar` och vad den väntar på. Notisen "AXOS styr inte" kommer bara om det fortfarande inte går efter 15 minuter. Stänger du av Styr batteriet under tiden slutar AXOS försöka.
+
 ## 3.2.1 – 2026-12-26
 
 Stabilitetsuppdatering efter ett fristående stresstest (70 riktade fall, 25 000 slumpade beslut och ett simulerat driftår). Före: 39 av 70 godkända. Efter: 63 av 70, och de 7 som återstår är kända begränsningar (se nedan). Stresstestet ingår nu i AXOS egna tester.

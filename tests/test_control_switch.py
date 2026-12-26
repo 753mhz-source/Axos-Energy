@@ -361,3 +361,79 @@ async def test_fuse_guard_can_use_power_per_phase(hass: HomeAssistant):
                                    fuse_cap_kw=None, house_over_fuse=False)
     c._update_fuse_guard(datetime.now().astimezone(), 3.0)
     assert c.controller.fuse_cap_kw == 0.0 and c.controller.house_over_fuse is True
+
+
+# --- 3.2.2: efter en omstart väntar AXOS in växelriktaren i stället för att ge upp direkt ---
+from datetime import timedelta  # noqa: E402
+
+from homeassistant.core import State  # noqa: E402
+from homeassistant.util import dt as dt_util  # noqa: E402
+from pytest_homeassistant_custom_component.common import async_fire_time_changed, mock_restore_cache  # noqa: E402
+
+
+async def _restart_with_switch_on(hass, freezer, attrs=None):
+    async_mock_service(hass, "select", "select_option")
+    async_mock_service(hass, "number", "set_value")
+    mock_restore_cache(hass, [State(SWITCH, "on", attrs or {})])
+    return await setup(hass, with_inverter=False)       # växelriktaren har inte hunnit ansluta vid uppstart
+
+
+async def _minutes(hass, freezer, n):
+    for _ in range(n):
+        freezer.tick(timedelta(minutes=1))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+
+
+async def test_resumes_when_the_inverter_shows_up_after_restart(hass: HomeAssistant, freezer):
+    await _restart_with_switch_on(hass, freezer)
+    st = hass.states.get(SWITCH)
+    assert st.state == "off" and st.attributes["återupptar"] is True and "saknas" in st.attributes["väntar_på"]
+    await _minutes(hass, freezer, 2)
+    inverter(hass)                                        # FoxESS-integrationen är uppe efter 3 minuter
+    await _minutes(hass, freezer, 1)
+    assert hass.states.get(SWITCH).state == "on"
+
+
+async def test_gives_up_with_a_notice_after_15_minutes(hass: HomeAssistant, freezer):
+    from homeassistant.components import persistent_notification as pn
+    shown = []
+    real = pn.async_create
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(pn, "async_create", lambda h, msg, title=None, notification_id=None: (
+            shown.append(notification_id), real(h, msg, title=title, notification_id=notification_id))[1])
+        await _restart_with_switch_on(hass, freezer)
+        await _minutes(hass, freezer, 13)
+        assert "axos_energy_not_resumed" not in shown       # ingen notis medan den fortfarande försöker
+        await _minutes(hass, freezer, 3)
+    assert "axos_energy_not_resumed" in shown
+    st = hass.states.get(SWITCH)
+    assert st.state == "off" and "återupptar" not in st.attributes
+    inverter(hass)
+    await _minutes(hass, freezer, 2)
+    assert hass.states.get(SWITCH).state == "off"           # gett upp: slår inte på av sig själv senare
+
+
+async def test_turning_off_while_waiting_stops_the_retries(hass: HomeAssistant, freezer):
+    await _restart_with_switch_on(hass, freezer)
+    await hass.services.async_call("switch", "turn_off", {"entity_id": SWITCH}, blocking=True)
+    inverter(hass)
+    await _minutes(hass, freezer, 3)
+    assert hass.states.get(SWITCH).state == "off"
+
+
+async def test_restored_waiting_state_resumes(hass: HomeAssistant, freezer):
+    async_mock_service(hass, "select", "select_option")
+    async_mock_service(hass, "number", "set_value")
+    mock_restore_cache(hass, [State(SWITCH, "off", {"återupptar": True})])
+    await setup(hass)
+    assert hass.states.get(SWITCH).state == "on"
+
+
+async def test_switch_that_was_off_stays_off_after_restart(hass: HomeAssistant, freezer):
+    async_mock_service(hass, "select", "select_option")
+    async_mock_service(hass, "number", "set_value")
+    mock_restore_cache(hass, [State(SWITCH, "off", {})])
+    await setup(hass)
+    assert hass.states.get(SWITCH).state == "off"
+    assert "återupptar" not in hass.states.get(SWITCH).attributes
