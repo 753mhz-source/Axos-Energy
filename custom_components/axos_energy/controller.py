@@ -203,8 +203,8 @@ class AxosController:
             await self.driver.release()          # går igenom även om AXOS nyss skrev något
             self._charging = False
             return True
-        except Exception:   # noqa: BLE001
-            _LOGGER.error("Kunde inte släppa styrningen heller: växelriktaren behåller sitt senaste läge")
+        except Exception as err:   # noqa: BLE001
+            _LOGGER.error("Kunde inte släppa styrningen heller (%s): växelriktaren behåller sitt senaste läge", err)
             return False
 
     async def _retry_release(self, now: datetime) -> None:
@@ -255,7 +255,10 @@ class AxosController:
             target = self.soc_min + self.rescue_margin
             power = float(getattr(self.driver, "max_power_kw", None) or 3.0)
             if self.fuse_cap_kw is not None:
-                power = min(power, self.fuse_cap_kw)
+                if not getattr(self.driver, "power_control", True) and self.fuse_cap_kw < power:
+                    power = 0.0                  # full effekt ryms inte och effekten går inte att sänka
+                else:
+                    power = min(power, self.fuse_cap_kw)
             if power >= self.min_grid_charge_kw:
                 self._rescuing = r.rescue = True
                 await self.driver.limit_discharge(None)
@@ -321,6 +324,10 @@ class AxosController:
                     # Omräkningen gav inget användbart: skicka aldrig ett trasigt värde till växelriktaren.
                     power = float(decision.get("axos_power_kw") or 0.0)
             power = min(power, float(getattr(self.driver, "max_power_kw", power) or power))
+            if not getattr(self.driver, "power_control", True):
+                # Växelriktaren laddar med full effekt oavsett vad AXOS ber om: ett tak under full effekt betyder
+                # att laddningen inte ryms alls.
+                power = float(getattr(self.driver, "max_power_kw", power) or power)
             fuse_cap, peak_cap = self.fuse_cap_kw, self.peak_cap_kw
             by_peak = peak_cap is not None and peak_cap < power and (fuse_cap is None or peak_cap < fuse_cap)
             cap = peak_cap if by_peak else fuse_cap
@@ -338,6 +345,11 @@ class AxosController:
                     # Ingen laddning ryms: låt batteriet hjälpa huset i stället.
                     await self.driver.normal()
                     r.action, r.reason = "self_use", f"{why}, så laddningen pausas och batteriet hjälper huset"
+                    return
+                if not getattr(self.driver, "power_control", True):
+                    # Laddeffekten går inte att sänka: hellre ingen laddning än för mycket.
+                    await self.driver.normal()
+                    r.action, r.reason = "self_use", f"{why}; växelriktaren kan inte ladda långsammare, så laddningen pausas"
                     return
                 power = cap
                 await self.driver.grid_charge(power)

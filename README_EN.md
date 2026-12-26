@@ -44,7 +44,7 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 - Home Assistant
 - A Nord Pool price sensor for your price area (the HACS integration `custom-components/nordpool`, or the official Nord Pool integration)
 - A solar forecast (Forecast.Solar or Open-Meteo), optional but recommended
-- A controllable inverter: **FoxESS via Modbus** (verified on real hardware) or **FoxESS Cloud**. Other brands can use the generic driver if the inverter exposes a work-mode select in Home Assistant (not yet verified on real hardware).
+- A controllable inverter: **FoxESS via Modbus** (verified on real hardware) or **FoxESS Cloud**. Drivers for **Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen and GivEnergy** were added in 3.4.0, written from each Home Assistant integration's source code and tested against simulated devices. **They have not been tried on real hardware yet**; see [docs/MARKEN.md](docs/MARKEN.md) (Swedish). Other brands can use the generic driver if the inverter exposes a work-mode select in Home Assistant.
 - For EV charging (optional): an on/off switch for the charger, ideally a charger power sensor and the car's battery level.
 
 ## Installation
@@ -61,8 +61,9 @@ The user interface is in Swedish.
 |---|---|---|---|
 | FoxESS | Modbus (`foxess_modbus`) | 15.6 kWh | Controlled since December 2026: grid charging, hold, cheapest-slot planning, auto-resume after restart, max-power learning, low-level safety net |
 | FoxESS H3 | FoxESS Cloud | about 16.6 kWh | Night charging and hold with an earlier version |
+| Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen, GivEnergy | Their own integrations | – | Drivers written from the integrations' source code and tested with simulated devices; not yet on real hardware. Testers wanted. |
 
-969 automated tests, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests. Simulation is a model; real installations can differ.
+Over 1,400 automated tests, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests. Simulation is a model; real installations can differ.
 
 ## Support
 

@@ -38,6 +38,7 @@ from homeassistant.helpers.storage import Store
 from .core.power_learn import resolve_start_kw
 from .core.charge_watch import NOT_CHARGING, OK, ChargeWatch
 from .core.fuse_guard import FuseGuard
+from .drivers.brands import BRANDS, make_brand_driver
 from .core.peak import PeakGuard, PeakRules, PeakTracker, plan_input
 from .const import CONF_PEAK_GRID_ENTITY
 
@@ -310,6 +311,14 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD:
             if not conf.get(CONF_API_KEY) or not conf.get(CONF_SERIAL):
                 return "API-nyckel eller serienummer för FoxESS Cloud saknas. Ändra under Konfigurera."
+            return self._plan_refusal()
+        if conf.get(CONF_INVERTER) in BRANDS:
+            probe = make_brand_driver(conf[CONF_INVERTER], self.hass, self.entry.entry_id, min_soc_pct=10,
+                                      max_soc_pct=90, max_power_kw=1.0)
+            missing = probe.missing()
+            if missing:
+                return (f"{probe.brand}: växelriktarens styrentiteter saknas eller är otillgängliga: "
+                        + ", ".join(missing) + f". Kontrollera att integrationen {probe.integration} är installerad.")
             return self._plan_refusal()
         if conf.get(CONF_INVERTER) == INVERTER_GENERIC:
             names = [x for x in (conf.get(CONF_GEN_MODE), conf.get(CONF_GEN_POWER), conf.get(CONF_GEN_MINSOC)) if x]
@@ -722,6 +731,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     feed_in_option=self.conf.get(CONF_GEN_FEEDIN), power_entity=self.conf.get(CONF_GEN_POWER),
                     min_soc_entity=self.conf.get(CONF_GEN_MINSOC)),
                 min_soc_pct=cfg["soc_min_pct"], max_soc_pct=cfg["soc_max_pct"], max_power_kw=cfg["max_battery_power_kw"])
+        elif self.conf.get(CONF_INVERTER) in BRANDS:
+            driver = make_brand_driver(
+                self.conf[CONF_INVERTER], self.hass, self.entry.entry_id, min_soc_pct=cfg["soc_min_pct"],
+                max_soc_pct=cfg["soc_max_pct"], max_power_kw=cfg["max_battery_power_kw"])
         else:
             driver = FoxessModbusDriver(
                 self.hass, self.entry.entry_id, min_soc_pct=cfg["soc_min_pct"], max_soc_pct=cfg["soc_max_pct"],
@@ -819,6 +832,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 or getattr(controller.report, "rescue", False)             # skyddsnätet vid låg nivå: batteriet laddar långsamt där
                 or not self.conf.get(CONF_POWER_CALIBRATE, True)
                 or self.conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD     # molnet styr inte effekten
+                or not getattr(controller.driver, "power_control", True)     # märken där effekten inte styrs
                 or (self.conf.get(CONF_INVERTER) == INVERTER_GENERIC and not self.conf.get(CONF_GEN_POWER))):
             return
         actual = power_kw(self.hass, self.model.battery_power_entity())

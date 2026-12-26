@@ -11,7 +11,7 @@ def _enable_custom_integrations(enable_custom_integrations):
 # --- snabbtest och fullt facit --------------------------------------------------------------------------------------
 # Snabbtest medan vi sitter och jobbar:  python -m pytest -m "not slow"     (under en minut)
 # Fullt facit (allt, två gånger, plus 109 simulerade dygn) körs efter kvällens arbete och före varje offentlig release.
-SLOW_MODULES = {"test_unknown_batteries", "test_real_nights", "test_whole_system", "test_odd_inverters"}
+SLOW_MODULES = {"test_brands_stress", "test_unknown_batteries", "test_real_nights", "test_whole_system", "test_odd_inverters"}
 SLOW_TESTS = {"test_engine_agrees_with_the_full_house_simulation_on_what_axos_gains_over_self_use"}
 # Ett representativt långt test får vara med i snabbtestet: ditt eget batteri med kyla och laddning till 100 %.
 KEEP_IN_QUICK = {"test_unknown_battery[som_hemma_kallt_100]", "test_watch_warns_when_the_inverter_never_charges"}

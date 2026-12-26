@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.4.0 (2026-12-26)
+
+- **Elva märken till:** Huawei (huawei_solar), Sungrow (sungrow_modbus), SolarEdge (solaredge_modbus_multi), GoodWe (inbyggd), SolaX Gen4–Gen6 (solax_modbus, fjärrstyrning), Deye/Sunsynk (solarman, Time of Use), Victron ESS, Enphase (inbyggd), Tesla Powerwall (teslemetry), sonnenBatterie och GivEnergy (GivTCP). Drivrutinerna är skrivna efter källkoden till respektive integration och testade mot låtsasenheter, men **ingen är provad på en riktig anläggning än**. Se docs/MARKEN.md för hur varje märke styrs och vad som är osäkert.
+- **Märken som inte kan styra laddeffekten** (FoxESS Cloud, GoodWe, Victron, Enphase, Tesla) laddar bara när hela batteriets effekt ryms under huvudsäkringen och effektavgiften, annars inte alls. Tidigare kunde FoxESS Cloud ladda med full effekt trots en lägre gräns.
+- **Laddeffekten avrundas alltid nedåt och en sänkning skrivs alltid**, så att den aldrig ligger över säkringsgränsen (stresstestet hittade 100–150 W för mycket hos Sungrow innan rättningen).
+- Felet syns i loggen när ett släpp inte går fram.
+- **Tester:** varje märke körs genom laddning, håll, normalläge, försäljning, släpp, säkringsgräns, sänkt effekt, kommandon som inte genomförs, avbrott, hela installationsguiden och 30 slumpade dygn med avbrott och tysta fel. Ett vanligt dygn kostar 4–28 skrivningar beroende på märke.
+
 ## 3.3.0 (2026-12-26)
 
 - **AXOS kontrollerar att växelriktaren gjorde som den blev tillsagd.** foxess_modbus visar det skrivna värdet i 5 sekunder och läser sedan det verkliga. 45 sekunder efter en skrivning jämför AXOS därför vad växelriktaren faktiskt står på med vad AXOS skrev. Har kommandot inte fastnat visar Styr batteriet "fel" med vad som inte genomfördes. Händer det tre rundor i rad släpper AXOS växelriktaren och försöker igen senare, som vid ett avbrott. Kontrollen läser bara, den skriver ingenting extra.

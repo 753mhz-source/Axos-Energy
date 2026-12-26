@@ -97,6 +97,8 @@ OFF = _norm({})
 class FoxessCloudDriver(Driver):
     capabilities = frozenset()
 
+    power_control = False            # molnets laddfönster har ingen effekt: hela effekten eller ingen
+
     def __init__(self, client: CloudClient, *, min_soc_pct: float, max_soc_pct: float, max_power_kw: float,
                  guard: WriteGuard | None = None) -> None:
         self.client = client

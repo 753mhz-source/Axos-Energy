@@ -275,6 +275,17 @@
       "options": {
         "foxess_modbus": "FoxESS via Modbus (lokalt)",
         "foxess_cloud": "FoxESS via Cloud",
+        "huawei_solar": "Huawei SUN2000 + LUNA2000 (integrationen Huawei Solar), otestad",
+        "sungrow": "Sungrow SH (integrationen Sungrow Modbus), otestad",
+        "solaredge": "SolarEdge med batteri (SolarEdge Modbus Multi), otestad",
+        "goodwe": "GoodWe (inbyggda GoodWe-integrationen), otestad",
+        "solax": "SolaX Gen4–Gen6 (SolaX Modbus, fjärrstyrning), otestad",
+        "deye_solarman": "Deye / Sunsynk hybrid (Solarman, Time of Use), otestad",
+        "victron": "Victron ESS (Victron-integrationen via Modbus), otestad",
+        "enphase": "Enphase IQ Battery (inbyggda Enphase Envoy, kräver IQ System Controller), otestad",
+        "tesla_powerwall": "Tesla Powerwall (inbyggda Teslemetry), otestad",
+        "sonnen": "sonnenBatterie (integrationen sonnenbatterie), otestad",
+        "givenergy": "GivEnergy (GivTCP), otestad",
         "generic": "Annan växelriktare (via entiteter i Home Assistant)"
       }
     },

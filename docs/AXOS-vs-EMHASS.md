@@ -9,7 +9,7 @@ This comparison is written by the AXOS author. We have tried to be fair. If some
 ## The short version
 
 - **EMHASS** is a mature, flexible optimization engine. It publishes an optimized schedule as Home Assistant sensors, and you write the automations that apply it to your inverter and other loads. It is a good fit if you want full control, have an inverter AXOS does not support, or want to optimize many deferrable loads (water heater, heat pump, pool pump).
-- **AXOS** is a complete battery controller. It plans and also drives the inverter itself, with safety layers built in, and needs no automations. It is a good fit if you have a supported inverter (FoxESS today) and want something that works out of the box, with protection for the main fuse and the EV, in a Swedish setup.
+- **AXOS** is a complete battery controller. It plans and also drives the inverter itself, with safety layers built in, and needs no automations. It is a good fit if you have a supported inverter (FoxESS is verified on real hardware; eleven more brands have untested drivers) and want something that works out of the box, with protection for the main fuse and the EV, in a Swedish setup.
 
 ## Side by side
 
@@ -18,7 +18,7 @@ This comparison is written by the AXOS author. We have tried to be fair. If some
 | Type | Home Assistant custom integration (installed via the Marketplace) | Python module, runs as a Home Assistant add-on or a Docker container |
 | Optimization | MILP every 15 minutes, 15-minute slots (PuLP + HiGHS) | LP/MILP, with day-ahead and model predictive control (MPC) modes |
 | Applying the plan | AXOS controls the inverter directly (work mode, charge power, minimum SoC) | Publishes sensors such as `sensor.p_batt_forecast`; you write the automations that control the inverter |
-| Inverters | FoxESS via Modbus (verified on real hardware) and FoxESS Cloud; a generic driver for inverters that expose a work-mode select in Home Assistant (not yet verified on real hardware) | Any inverter you can control from Home Assistant automations |
+| Inverters | FoxESS via Modbus (verified on real hardware) and FoxESS Cloud. Drivers for Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen and GivEnergy (written from the integrations' source code, not yet tried on real hardware). A generic driver for other inverters with a work-mode select | Any inverter you can control from Home Assistant automations |
 | Other controllable loads | EV charger (on/off) | Any number of deferrable loads, including thermal models for water heaters and heat pumps |
 | Main-fuse protection | Built in: follows the real house load, per phase when meter phase currents exist, and lowers grid charging immediately (tested in simulation) | A grid power limit can be set in the optimization; real-time reaction is up to your automations |
 | EV | Plans charging to be ready by a deadline, freezes the home battery while the car charges (not yet tested with a real car) | Can be modelled as a deferrable load |
@@ -27,7 +27,7 @@ This comparison is written by the AXOS author. We have tried to be fair. If some
 | Learning | Learns solar correction, battery capacity, efficiency and real max power from your sensors | Load forecasting, including machine-learning based options |
 | Region | Built for Sweden (SE1–SE4, Nord Pool, Swedish fees and tax) | International |
 | Maturity | Young project (2026). The author's own battery has been controlled by AXOS's predecessor HEOS since September 2026, and by AXOS since December 2026 | Established project with a large user community and a long Home Assistant forum thread |
-| Tests | 969 automated tests, including external stress tests | See the EMHASS repository |
+| Tests | Over 1,400 automated tests, including external stress tests and random days for every brand | See the EMHASS repository |
 
 ## Measure it on your own house
 
@@ -46,6 +46,6 @@ Yes, as long as only one of them controls the inverter. You can let EMHASS keep 
 AXOS och EMHASS är båda gratis och öppen källkod, och båda planerar ett hemmabatteri mot elpris, solprognos och förbrukning.
 
 - **EMHASS** är en mogen och flexibel optimerare. Den publicerar en plan som sensorer, och du skriver själv automationerna som styr växelriktaren och andra laster. Passar dig som vill bygga själv, har en växelriktare som AXOS inte stöder, eller vill styra många laster som varmvatten och värmepump.
-- **AXOS** är en färdig batteristyrning. Den planerar och styr växelriktaren själv, med säkringsskydd, bilskydd, effektavgift och kontroll av kommandon inbyggt, utan egna automationer. Passar dig som har FoxESS och vill ha något som fungerar direkt i ett svenskt hus.
+- **AXOS** är en färdig batteristyrning. Den planerar och styr växelriktaren själv, med säkringsskydd, bilskydd, effektavgift och kontroll av kommandon inbyggt, utan egna automationer. Passar dig som har FoxESS (provat på riktigt) eller något av elva märken med otestade drivrutiner, och vill ha något som fungerar direkt i ett svenskt hus.
 
 Den inbyggda jämförelsen i AXOS visar vad båda hade gett på ditt eget hus.

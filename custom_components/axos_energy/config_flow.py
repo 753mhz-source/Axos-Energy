@@ -9,6 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector as sel
 
 from . import migrate
+from .drivers.brands import BRANDS
 from .const import CONF_PHASE_CURRENTS, CONF_PHASE_POWERS, CONF_PEAK_GRID_ENTITY
 
 FOXESS_PHASE_POWERS = [f"sensor.foxess_modbus_grid_consumption_{p}" for p in ("r", "s", "t")]
@@ -133,7 +134,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="user", description_placeholders=_ph(), data_schema=vol.Schema({
             vol.Required(CONF_INVERTER, default=INVERTER_FOXESS_MODBUS): sel.SelectSelector(
                 sel.SelectSelectorConfig(
-                    options=[INVERTER_FOXESS_MODBUS, INVERTER_FOXESS_CLOUD, INVERTER_GENERIC],
+                    options=[INVERTER_FOXESS_MODBUS, INVERTER_FOXESS_CLOUD, *BRANDS, INVERTER_GENERIC],
                     translation_key="inverter", mode=sel.SelectSelectorMode.LIST)),
         }))
 
