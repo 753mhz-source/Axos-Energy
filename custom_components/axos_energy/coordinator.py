@@ -707,6 +707,22 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             car_soc_pct=self.ev_car_soc, floor_pct=self.ev_floor_pct, charge_now=self._charge_now_active(now),
             min_slack_h=slack_needed(charger.last_unavailable, now), margin_min=ev_settings.margin_minutes(self.conf))
         self.ev_control_reason = why + block_note
+        if action == "on" and charger.we_turned_off:
+            # AXOS ska slå på laddboxen igen (till exempel efter en omstart eller en paus): först kontrolleras med den
+            # färskaste mätningen att minsta ström ryms, och minsta ström skrivs in innan laddboxen slås på.
+            ctl = self._ev_current_ctl() if hasattr(self, "ev_current") else None
+            if ctl is not None and ctl.mode() is not None:
+                low = min(ctl.min_a, ctl.max_a)
+                room = getattr(self.fuse_guard, "room_kw", None)
+                if room is not None and room + max(0.0, ev_kw or 0.0) < low * ctl.phases * 0.23:
+                    self._ev_fuse_pause, self._ev_fuse_calm = now, None
+                    why = "pausad: huvudsäkringen räcker inte för bilens minsta laddström just nu"
+                    self.ev_control_reason = why
+                    await ctl.update(int(low), why)
+                    await charger.apply(now, False, why, force=True)
+                    self._ev_current_req = ("on", ev_kw)
+                    return
+                await ctl.update(int(low), "minsta ström innan laddboxen slås på")
         if action == "release":
             await charger.release()
             self._ev_current_req = ("free", ev_kw)
@@ -836,7 +852,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             low = min(ctl.min_a, ctl.max_a)
             # Släpp först när minsta ström har rymts i tre minuter OCH laddboxen redan står på minsta ström (den hölls
             # där under pausen), så att den aldrig slås på med en högre ström.
-            at_min = (actual is not None and abs(actual - low) < 1) or (actual is None and ctl.sent == int(low))
+            # Med ett tal för strömmen måste laddboxen visa minsta ström (saknas värdet räknas det inte som bekräftat).
+            # Easee går inte att läsa tillbaka: där räcker att minsta ström skickats (gränsen förnyas ändå).
+            if ctl.mode() == "entity":
+                at_min = actual is not None and abs(actual - low) < 1
+            else:
+                at_min = ctl.sent == int(low)
             if (now - calm).total_seconds() >= 180 and at_min:
                 self._ev_fuse_pause, self._ev_fuse_calm = None, None
                 return False
@@ -1105,6 +1126,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         now = datetime.now().astimezone()
         ev = _kw(self.hass, conf.get(CONF_EV_ENTITY))
         self.model.feed_ev(now, ev)
+        # Säkringsskyddet räknas först, varje minut och även när batteristyrningen är av: billaddningen (paus och
+        # återstart) och batteriet ska alltid utgå från den senaste mätningen.
+        try:
+            self._update_fuse_guard(now)
+        except Exception as err:   # noqa: BLE001
+            _LOGGER.warning("Säkringsskyddet kunde inte räknas: %s", err)
         try:
             await self._ev_tick(now, ev)
         except Exception as err:   # noqa: BLE001 - laddboxen får aldrig fälla resten av styrningen
@@ -1136,15 +1163,16 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._install_tick(now)
         except Exception as err:   # noqa: BLE001 - kontrollen får aldrig störa styrningen
             _LOGGER.debug("Kontrollen efter installationen: %s", err)
-        # Säkringsskyddet räknas varje minut, även när batteristyrningen är av (laddströmmen till bilen behöver det).
-        try:
-            self._update_fuse_guard(now)
-        except Exception as err:   # noqa: BLE001
-            _LOGGER.warning("Säkringsskyddet kunde inte räknas: %s", err)
         req = getattr(self, "_ev_current_req", None)
         if req is not None and hasattr(self, "ev_current"):
             try:
                 mode, ev_now = req
+                ctl_now = getattr(self, "ev_current", None)
+                sw = self.hass.states.get(ctl_now.switch_entity) if ctl_now is not None and ctl_now.switch_entity else None
+                if mode == "off" and sw is not None and sw.state == "on":
+                    # Laddboxen lydde inte stoppet (än): bilen kan fortfarande ladda, så strömmen hålls nere som om
+                    # den laddade (aldrig full ström medan stoppet inte gått fram).
+                    mode = "on"
                 if mode == "free":
                     # Styr AXOS inte billaddningen alls (brytaren Styr billaddningen av) släpps strömmen också.
                     charging = self.ev_charger is not None and ev_now is not None and ev_now > 0.3
@@ -1159,14 +1187,17 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if ctl is not None and ctrl is not None and ctl.sent is not None and req and req[0] != "off" \
                 and getattr(self, "_ev_fuse_pause", None) is None:
             switch = self.hass.states.get(ctl.switch_entity) if ctl.switch_entity else None
-            extra = max(0.0, ctl.sent * ctl.phases * 0.23 - max(0.0, req[1] or 0.0))
-            if extra > 0 and not (switch is not None and switch.state == "off"):
+            # Bilens tillkommande ström per fas (det som inte redan syns i mätningen). En bil på en fas kan ligga på
+            # den mest belastade fasen; batteriet (tre faser, jämnt) får då bara det som ryms på just den fasen.
+            measured_a = max(0.0, req[1] or 0.0) / (ctl.phases * 0.23)
+            extra_a = max(0.0, ctl.sent - measured_a)
+            if extra_a > 0 and not (switch is not None and switch.state == "off"):
                 room = getattr(self.fuse_guard, "charge_room_kw", None)
                 if room is not None:
-                    cap = max(0.0, room - extra)
+                    cap = max(0.0, room - extra_a * self.fuse_guard.phases * 0.23)
                     ctrl.fuse_cap_kw = round(cap if ctrl.fuse_cap_kw is None else min(ctrl.fuse_cap_kw, cap), 2)
-                if ctrl.peak_cap_kw is not None:
-                    ctrl.peak_cap_kw = round(max(0.0, ctrl.peak_cap_kw - extra), 2)
+                if ctrl.peak_cap_kw is not None:                   # effektgränsen räknas på total effekt
+                    ctrl.peak_cap_kw = round(max(0.0, ctrl.peak_cap_kw - extra_a * ctl.phases * 0.23), 2)
         if not self.controller:
             return
         soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))

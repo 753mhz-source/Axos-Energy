@@ -8,6 +8,16 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.3 (2026-12-27)
+
+Rättningar efter ett fristående test av faser och återstarter (8 nya tester: 3 godkända före, 7 efter; det åttonde förutsätter den gamla, en minut senare tidpunkten, se nedan). 1 000 slumpade fall med enfasladdning: 468 över gränsen på värsta fasen före, 0 efter.
+
+- **Budgeten räknas per fas.** En bil som laddar på en fas kan ligga på den mest belastade fasen, och batteriet (tre faser, jämnt) får då bara det som ryms på just den fasen. Förut räknades bara total effekt, och värsta fasen kunde få 28 A mot gränsen 19 A.
+- **Säkringsskyddet räknas först i varje styrrunda**, så att pausen, återstarten och batteriet alltid använder den senaste mätningen. Ökar lasten precis när bilen ska slås på igen blir det inget på- och avkommando.
+- **Innan AXOS slår på laddboxen igen** (efter en paus eller en omstart) kontrolleras med den färskaste mätningen att minsta ström ryms, och minsta ström skrivs in först. Ryms den inte fortsätter pausen. Förut kunde en omstart under en säkringspaus ge ett kort påslag.
+- **Minsta ström räknas som bekräftad bara när laddboxen visar den.** Saknas värdet släpps inte pausen.
+- **Lyder inte laddboxen ett vanligt stopp** (planen vill inte ladda just nu) hålls strömmen nere tills stoppet gått fram, i stället för att sättas tillbaka till full ström.
+
 ## 3.6.2 (2026-12-26)
 
 Rättningar efter ett fristående test över flera styrrundor (12 nya tester: 3 godkända före, 12 efter; testarens 24 funktionstester från förra gången går fortfarande igenom).
