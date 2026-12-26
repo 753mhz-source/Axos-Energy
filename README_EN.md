@@ -1,0 +1,73 @@
+<p align="center"><img src="docs/assets/axos-logo.png" width="520" alt="AXOS – Adaptive Extended Operating System"></p>
+
+# AXOS Energy (English)
+
+*Den svenska README:n är huvudversionen: [README.md](README.md).*
+
+**An open home energy system for Home Assistant.** AXOS looks at electricity prices, the solar forecast and how your house uses power, and controls your home battery: it buys when power is cheap, uses your own solar when it is there, and sells when it pays off. It also plans EV charging so the car is always ready in time, on the cheapest hours, without draining the home battery.
+
+Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs locally in your Home Assistant, with no account or cloud service from us. Built for Sweden: price areas SE1–SE4, Nord Pool prices and Swedish fees and energy tax.
+
+> **Status: early version.** Most features are tested against simulated hardware. Control has run on a real FoxESS installation since December 2026 (and its predecessor HEOS since September 2026). Start in shadow mode.
+
+## What AXOS does
+
+**Solar**
+- Solar forecast from Forecast.Solar, Open-Meteo or the average of both, corrected by what your panels actually produced (up to a year back).
+- Own solar first; export when selling pays better than storing.
+
+**Battery**
+- An optimized plan for every 15-minute slot as far ahead as prices are known (MILP, solved locally with PuLP and HiGHS), recalculated every 15 minutes from the battery's real level.
+- Four modes: normal (battery covers the house), hold (save the battery for expensive hours), charge from grid, and sell to grid.
+- Full price model: spot price, VAT, retailer and grid fees, energy tax, and compensation for exported power. Battery wear and losses are included, so AXOS only cycles when it pays.
+- Learns the battery: real capacity, efficiency and real maximum charge power.
+- **Main-fuse protection:** follows the real house load, per phase when meter phase currents exist, and lowers grid charging immediately when, for example, the sauna turns on.
+- **Capacity (peak) tariff:** tracks the month's peaks (number of peaks, one per day, time windows, night discount) and uses the battery to avoid new expensive peaks.
+
+**EV**
+- Charges on the cheapest slots to be ready by your deadline, with margin. Targets in percent, weekend deadlines, one-off targets, minimum level, max price, solar-only and more.
+- Freezes the home battery while the car charges, so it is not emptied into the car.
+- If anything is uncertain, AXOS releases the charger and it charges as usual.
+
+**Safety**
+- Starts in **shadow mode**: AXOS plans and shows the plan, and only controls the inverter when you turn on *Styr batteriet* (Control battery).
+- On errors AXOS releases the inverter to its normal mode, and keeps retrying the release until it goes through.
+- Checks that the inverter actually carried out each command, and reports it if not.
+- Writes to the inverter only when something must change (about 18 writes per day in simulation), to protect the inverter's memory.
+- Resumes control by itself after a Home Assistant restart, if control was on before.
+
+**Compare with other systems**
+- Every minute AXOS calculates what your house would have cost with AXOS, with another system such as EMHASS, with the inverter's Self Use mode, and without a battery, all with the same house, prices and battery. See [AXOS vs EMHASS](docs/AXOS-vs-EMHASS.md).
+
+## Requirements
+
+- Home Assistant
+- A Nord Pool price sensor for your price area (the HACS integration `custom-components/nordpool`, or the official Nord Pool integration)
+- A solar forecast (Forecast.Solar or Open-Meteo), optional but recommended
+- A controllable inverter: **FoxESS via Modbus** (verified on real hardware) or **FoxESS Cloud**. Other brands can use the generic driver if the inverter exposes a work-mode select in Home Assistant (not yet verified on real hardware).
+- For EV charging (optional): an on/off switch for the charger, ideally a charger power sensor and the car's battery level.
+
+## Installation
+
+1. *Settings → Marketplace → Add from link*, enter `753mhz-source/Axos-Energy` (type: Integration). Install AXOS Energy and restart Home Assistant.
+2. *Settings → Devices & services → Add integration → AXOS Energy* and follow the guide: inverter, sensors, battery, fees, main fuse, capacity tariff.
+3. Run in shadow mode for about a week, then turn on *Styr batteriet*.
+
+The user interface is in Swedish.
+
+## Tested with
+
+| Inverter | Connection | Battery | Status |
+|---|---|---|---|
+| FoxESS | Modbus (`foxess_modbus`) | 15.6 kWh | Controlled since December 2026: grid charging, hold, cheapest-slot planning, auto-resume after restart, max-power learning, low-level safety net |
+| FoxESS H3 | FoxESS Cloud | about 16.6 kWh | Night charging and hold with an earlier version |
+
+About 970 automated tests, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests.
+
+## Support
+
+AXOS is free and built in my spare time. If you like it: [ko-fi.com/axosenergy](https://ko-fi.com/axosenergy). Issues and contributions are welcome.
+
+## License
+
+Copyright © 2026 Joakim Höökvide. GPL-3.0, see `LICENSE`. AXOS controls your inverter: start in shadow mode and use it at your own risk.

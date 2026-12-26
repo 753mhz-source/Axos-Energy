@@ -2,6 +2,8 @@
 
 # AXOS Energy
 
+*English: [README_EN.md](README_EN.md) · Jämförelse med EMHASS: [docs/AXOS-vs-EMHASS.md](docs/AXOS-vs-EMHASS.md)*
+
 **Ett öppet energisystem för hemmet i Home Assistant.** AXOS tittar på elpriset, solprognosen och hur ditt hus förbrukar el, och styr hemmabatteriet så att du köper el när den är billig, använder din egen sol när den finns och säljer när det lönar sig. Sedan planerar den billaddningen så att bilen alltid hinner bli klar, på de billigaste timmarna och med husbatteriet orört.
 
 Byggt av Joakim Höökvide. Öppen källkod (GPL-3.0) och gratis. Allt körs lokalt i din Home Assistant, och du behöver varken konto eller molntjänst hos oss. Byggt för Sverige: elområden SE1–SE4, Nord Pool-priser och svenska avgifter.
@@ -351,7 +353,7 @@ Vill du lägga till stöd för en annan växelriktare skriver du en drivrutin i 
 
 AXOS är gratis och öppen källkod, och det är även EMHASS. Vi respekterar arbetet som ligger bakom det. Vi vill att du ska kunna välja det som är bäst för din ekonomi och din investering. Därför gäller:
 
-- **Ärliga siffror.** Jämförelsen använder riktiga sensorer och samma villkor för alla system, och siffrorna visas som de är. Är ett annat system bättre hos dig visar tabellen det.
+- **Ärliga siffror.** Jämförelsen använder riktiga sensorer och samma villkor för alla system, och siffrorna visas som de är. Är ett annat system bättre hos dig visar tabellen det. En skriven jämförelse sida vid sida finns i [docs/AXOS-vs-EMHASS.md](docs/AXOS-vs-EMHASS.md).
 - **Allt är öppet.** Räknereglerna står i den här filen och koden finns i `core/comparison.py`. Kortet i dashboarden berättar vilken sensor som används och hur många timmar som räknats.
 - **Vi respekterar andras arbete.** EMHASS kan ge samma resultat som AXOS med rätt inställningar. AXOS försöker anpassa sig till ditt hus av sig själv, och det är dina siffror som avgör.
 - **Vi jämför med det du har.** Har du ett annat system installerat tar AXOS med det i jämförelsen.
