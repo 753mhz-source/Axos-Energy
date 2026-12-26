@@ -76,7 +76,7 @@ Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
 
 ## Så fungerar det
 
-- Installation via HACS och en kort guide i Home Assistant. Integrationen ställs in i formulär.
+- Installation via Marketplace och en kort guide i Home Assistant. Integrationen ställs in i formulär.
 - AXOS startar i **skuggläge**: den planerar och visar planen, och styr först när du slår på "Styr batteriet". Vi rekommenderar skuggläge första veckan, och du kan slå på styrningen när du vill.
 - Planeringen är en optimering som löses lokalt i din Home Assistant (PuLP och HiGHS). Allt stannar hos dig.
 - Går något fel släpper AXOS styrningen, och växelriktaren går tillbaka till sitt vanliga läge.
