@@ -21,10 +21,10 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 - Four modes: normal (battery covers the house), hold (save the battery for expensive hours), charge from grid, and sell to grid.
 - Full price model: spot price, VAT, retailer and grid fees, energy tax, and compensation for exported power. Battery wear and losses are included, so AXOS only cycles when it pays.
 - Learns the battery: real capacity, efficiency and real maximum charge power.
-- **Main-fuse protection:** follows the real house load, per phase when meter phase currents exist, and lowers grid charging immediately when, for example, the sauna turns on.
-- **Capacity (peak) tariff:** tracks the month's peaks (number of peaks, one per day, time windows, night discount) and uses the battery to avoid new expensive peaks.
+- **Main-fuse protection:** follows the real house load, per phase when meter phase currents exist, and lowers grid charging immediately when, for example, the sauna turns on. *Tested in simulation; not yet confirmed under high single-phase load on a real installation.*
+- **Capacity (peak) tariff:** tracks the month's peaks (number of peaks, one per day, time windows, night discount) and uses the battery to avoid new expensive peaks. *New in 3.2; tested in simulation only.*
 
-**EV**
+**EV** *(tested in simulation and with mock devices; not yet with a real car and charger)*
 - Charges on the cheapest slots to be ready by your deadline, with margin. Targets in percent, weekend deadlines, one-off targets, minimum level, max price, solar-only and more.
 - Freezes the home battery while the car charges, so it is not emptied into the car.
 - If anything is uncertain, AXOS releases the charger and it charges as usual.
@@ -32,9 +32,9 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 **Safety**
 - Starts in **shadow mode**: AXOS plans and shows the plan, and only controls the inverter when you turn on *Styr batteriet* (Control battery).
 - On errors AXOS releases the inverter to its normal mode, and keeps retrying the release until it goes through.
-- Checks that the inverter actually carried out each command, and reports it if not.
+- Checks that the inverter actually carried out each command, and reports it if not. *New in 3.3.0; tested in simulation.*
 - Writes to the inverter only when something must change (about 18 writes per day in simulation), to protect the inverter's memory.
-- Resumes control by itself after a Home Assistant restart, if control was on before.
+- Resumes control by itself after a Home Assistant restart, if control was on before (confirmed on real hardware).
 
 **Compare with other systems**
 - Every minute AXOS calculates what your house would have cost with AXOS, with another system such as EMHASS, with the inverter's Self Use mode, and without a battery, all with the same house, prices and battery. See [AXOS vs EMHASS](docs/AXOS-vs-EMHASS.md).
@@ -62,7 +62,7 @@ The user interface is in Swedish.
 | FoxESS | Modbus (`foxess_modbus`) | 15.6 kWh | Controlled since December 2026: grid charging, hold, cheapest-slot planning, auto-resume after restart, max-power learning, low-level safety net |
 | FoxESS H3 | FoxESS Cloud | about 16.6 kWh | Night charging and hold with an earlier version |
 
-About 970 automated tests, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests.
+969 automated tests, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests. Simulation is a model; real installations can differ.
 
 ## Support
 

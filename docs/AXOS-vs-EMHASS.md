@@ -16,18 +16,18 @@ This comparison is written by the AXOS author. We have tried to be fair. If some
 | | AXOS Energy | EMHASS |
 |---|---|---|
 | Type | Home Assistant custom integration (installed via the Marketplace) | Python module, runs as a Home Assistant add-on or a Docker container |
-| Optimization | MILP every 15 minutes, 15-minute slots (PuLP + HiGHS) | LP/MILP (PuLP), day-ahead and model predictive control (MPC) modes |
+| Optimization | MILP every 15 minutes, 15-minute slots (PuLP + HiGHS) | LP/MILP, with day-ahead and model predictive control (MPC) modes |
 | Applying the plan | AXOS controls the inverter directly (work mode, charge power, minimum SoC) | Publishes sensors such as `sensor.p_batt_forecast`; you write the automations that control the inverter |
 | Inverters | FoxESS via Modbus (verified on real hardware) and FoxESS Cloud; a generic driver for inverters that expose a work-mode select in Home Assistant (not yet verified on real hardware) | Any inverter you can control from Home Assistant automations |
 | Other controllable loads | EV charger (on/off) | Any number of deferrable loads, including thermal models for water heaters and heat pumps |
-| Main-fuse protection | Built in: follows the real house load, per phase when meter phase currents exist, and lowers grid charging immediately | Through your own constraints and automations |
-| EV | Plans charging to be ready by a deadline, freezes the home battery while the car charges | Can be modelled as a deferrable load |
-| Capacity (peak) tariffs | Built in: tracks the month's peaks, number of peaks, one per day, time windows, night discount | Through configuration and your own setup |
-| Safety when things fail | Shadow mode at install; releases the inverter to its normal mode on errors; checks that the inverter actually carried out each command; limits writes to protect inverter memory (about 18 per day in simulation) | Depends on your automations |
-| Learning | Learns solar correction, battery capacity, efficiency and real max power from your sensors | Load forecasting including machine-learning options |
+| Main-fuse protection | Built in: follows the real house load, per phase when meter phase currents exist, and lowers grid charging immediately (tested in simulation) | A grid power limit can be set in the optimization; real-time reaction is up to your automations |
+| EV | Plans charging to be ready by a deadline, freezes the home battery while the car charges (not yet tested with a real car) | Can be modelled as a deferrable load |
+| Capacity (peak) tariffs | Built in: tracks the month's peaks, number of peaks, one per day, time windows, night discount (tested in simulation) | We have not found a dedicated feature; check the EMHASS documentation |
+| Safety when things fail | Shadow mode at install; releases the inverter to its normal mode on errors; checks that the inverter actually carried out each command (new in 3.3.0); limits writes to protect inverter memory (about 18 per day in simulation) | Depends on your automations |
+| Learning | Learns solar correction, battery capacity, efficiency and real max power from your sensors | Load forecasting, including machine-learning based options |
 | Region | Built for Sweden (SE1–SE4, Nord Pool, Swedish fees and tax) | International |
-| Maturity | Young project (2026). The author's own battery has been controlled by AXOS's predecessor HEOS since September 2026, and by AXOS since December 2026 | Established project with a large community since 2021 |
-| Tests | About 970 automated tests, including external stress tests | See the EMHASS repository |
+| Maturity | Young project (2026). The author's own battery has been controlled by AXOS's predecessor HEOS since September 2026, and by AXOS since December 2026 | Established project with a large user community and a long Home Assistant forum thread |
+| Tests | 969 automated tests, including external stress tests | See the EMHASS repository |
 
 ## Measure it on your own house
 
