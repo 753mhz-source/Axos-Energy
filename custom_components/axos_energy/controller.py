@@ -114,7 +114,10 @@ class AxosController:
         self.max_plan_age_s = max_plan_age_s
         self._lock = asyncio.Lock()             # en styrrunda i taget
         self._release_gen = 0                   # ökar vid varje släpp: en pågående runda ser att den ska släppa igen
-        self._charging = False                  # senaste kommandot var laddning från nätet
+        # Kan växelriktaren stå i laddning från nätet? Okänt räknas som ja: vid start (den kan stå kvar i laddning
+        # sedan före omstarten) och efter en misslyckad skrivning (stoppet kanske inte gick fram). Att i onödan
+        # skriva normalläge kostar inget: drivrutinen skriver inte det som redan står i växelriktaren.
+        self._charging = True
         self._soc_missing = 0                   # så många rundor i rad utan batterinivå
         self.report = Report()
         self._failures = 0
@@ -145,6 +148,10 @@ class AxosController:
             return report
 
     async def _locked_tick(self, now, plan, soc_pct, load_kw, ev_kw, buy_price, battery_value) -> Report:
+        if self._release_pending and not self.report.gave_up:
+            # Styrningen är avstängd men släppet har inte gått fram: försök igen (var femte minut), inget annat.
+            await self._retry_release(now)
+            return self.report
         if self.report.gave_up:
             await self._retry_release(now)
             if self._release_pending or self.report.resume_at is None or now < self.report.resume_at:
@@ -160,6 +167,7 @@ class AxosController:
             elif (now - self._ok_since).total_seconds() >= 3600:
                 self._backoff_min = RESUME_FIRST_MIN
         except Exception as err:   # noqa: BLE001 - drivrutinen får aldrig fälla Home Assistant
+            self._charging = True                  # vet inte vad som gick fram: kan fortfarande ladda
             self._ok_since = None
             self._failures += 1
             _LOGGER.warning("Styrningen misslyckades (%s/%s): %s", self._failures, MAX_FAILURES, err)
@@ -213,7 +221,7 @@ class AxosController:
         laddning efter släppet. Misslyckas släppet sägs det, och det försöks igen tills det går."""
         self._release_gen += 1                  # en pågående styrrunda märker detta och släpper igen när den är klar
         self.ev.active, self.ev.target = False, None
-        self._charging = False
+        self._last_release_try = None           # misslyckas det försöks det igen nästa runda, sedan var femte minut
         if await self._try_release():
             self._release_pending = False
             self.report = Report(action="släppt", reason="styrningen är av")
@@ -291,7 +299,9 @@ class AxosController:
             r.action, r.reason = "hold", f"bilen laddar: batteriet hålls på {int(level)} %"
             return
 
-        level = int(min(max(math.ceil(soc_pct), self.soc_min), self.soc_max))
+        # Golvet för håll och försäljning följer nuvarande nivå, även över maxnivån: annars kan batteriet
+        # släppa ner till maxnivån (och i Feed-in First ut på nätet).
+        level = int(min(max(math.ceil(soc_pct), self.soc_min), 100))
         r.fuse_limited = False
         r.peak_limited = False
         self._charging = False

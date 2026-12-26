@@ -17,5 +17,5 @@
     "pulp>=2.8,<3",
     "highspy"
   ],
-  "version": "3.2.2"
+  "version": "3.2.3"
 }

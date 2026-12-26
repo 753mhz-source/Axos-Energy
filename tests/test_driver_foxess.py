@@ -69,10 +69,10 @@ async def test_limits_come_from_settings_not_from_code(hass, calls):
     assert (E["soc"], 100.0) in calls       # kundens tak, inte 90
 
 
-async def test_hold_uses_self_use_and_caps_level(hass, calls):
+async def test_hold_uses_self_use_and_never_sets_the_floor_below_the_level(hass, calls):
     d = make(hass)
     await d.hold(95)
-    assert (E["soc"], 90.0) in calls
+    assert (E["soc"], 95.0) in calls          # över maxnivån: golvet följer nivån, batteriet släpper inget
     await d.hold(3)
     assert (E["soc"], 10.0) in calls  # aldrig under golvet
 

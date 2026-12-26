@@ -70,7 +70,7 @@ class GenericEntitiesDriver(FoxessModbusDriver):
         await self._set_mode_entity(self.cfg.charge_option)
 
     async def hold(self, soc_pct: int) -> None:
-        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         if self.cfg.hold_option:
             await self._set_mode_entity(self.cfg.hold_option)
             return
@@ -81,7 +81,7 @@ class GenericEntitiesDriver(FoxessModbusDriver):
         if not self.cfg.feed_in_option:
             await self.hold(soc_pct)
             return
-        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         await self._set_min_soc(level, tolerance=1.0)
         await self._set_mode_entity(self.cfg.feed_in_option)
 

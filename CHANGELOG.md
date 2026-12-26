@@ -8,6 +8,18 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.2.3 (2026-12-26)
+
+Rättningar efter ett andra fristående stresstest (27 nya fall, 22 godkända nu mot 13 förut; resten är medvetna val).
+
+- **Avstängning under ett avbrott glöms inte bort.** Stänger du av Styr batteriet eller laddboxstyrningen medan växelriktaren eller laddboxen inte svarar, försöker AXOS släppa igen tills det går fram. Tidigare kunde växelriktaren bli stående i laddning.
+- **Laddningen stoppas även när läget är okänt.** Efter en omstart, eller efter en skrivning som misslyckades, räknar AXOS med att växelriktaren kan stå i laddning. Saknas batterinivån stoppas laddningen då ändå.
+- **Golvet följer batterinivån även över maxnivån.** Vid till exempel 95 % och maxnivå 90 % sattes golvet till 90 %, så batteriet kunde släppa ner till 90 % (i Feed-in First ut på nätet). Nu blir golvet 95 %.
+- **Säkringsskyddet behåller gränsen när givarna försvinner,** och säger till efter en timme. Syns bara en del av faserna och ingen total räknas det som saknad mätning, inte som att de andra faserna är lediga.
+- **Effektavgiften räknar i Home Assistants tidszon,** även när datorn själv går i UTC. Tidigare kunde mätningen och planen hamna en timme isär och fönstret (t.ex. 07–19) bli förskjutet.
+- **Effektavgiften:** sista minuten i en månad räknas inte längre in i nästa månad, den pågående kvarten räknas inte två gånger i planen, och gränsen ligger kvar i upp till 10 minuter om nätmätningen tappas.
+- **Skrivningarna till växelriktaren är oförändrade,** cirka 18 per dygn i simuleringen, även när Modbus hackar. Golvet skrivs inte om för ändringar under en procentenhet och laddeffekten inte för ändringar under 0,1 kW, för att spara växelriktarens minne.
+
 ## 3.2.2 (2026-12-26)
 
 - **Styrningen kommer tillbaka efter en omstart.** Efter en uppdatering eller omstart av Home Assistant är växelriktaren och planen ofta inte klara när AXOS startar. Tidigare gav AXOS då upp direkt och blev stående i skuggläge. Nu försöker AXOS igen varje minut i upp till 15 minuter, med samma säkerhetskrav som förut. Medan AXOS väntar visar Styr batteriet `återupptar` och vad den väntar på. Notisen "AXOS styr inte" kommer bara om det fortfarande inte går efter 15 minuter. Stänger du av Styr batteriet under tiden slutar AXOS försöka.

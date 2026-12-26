@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -98,11 +99,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._ev_on_since: datetime | None = None
         self.ev_not_charging = False
         self.ev_control_reason = ""
+        self._ev_release_retry = None                       # laddboxen kunde inte slås på igen när styrningen stängdes av
         self._release_retry: AxosController | None = None   # gav upp men växelriktaren är inte släppt än
         self._gave_up_alerted = False
         self.charge_watch = ChargeWatch()   # laddar batteriet verkligen när AXOS sagt till?
         self._conflict_alerted = False      # något annat ändrar växelriktaren
         self.fuse_guard = FuseGuard()       # belastningsskydd för huvudsäkringen
+        self._fuse_lost_told = False
         self._tick_lock = asyncio.Lock()    # en styrrunda i taget, även när belastningsskyddet väcker en extra
         self._fuse_fast_at: datetime | None = None
         # Effektavgift: månadens toppar (sparas), och realtidsvakten som håller den pågående timmen under gränsen.
@@ -165,6 +168,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Effektavgiften: mät nätets effekt, håll koll på månadens toppar och ge styrningen ett tak."""
         rules = PeakRules.from_conf(self.conf)
         self.peak.rules = rules
+        now = dt_util.as_local(now)      # Home Assistants tidszon: datorns egen klocka kan gå i UTC
         ctrl = self.controller
         if not rules.enabled:
             if ctrl:
@@ -506,8 +510,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.ev_charger:
                 charger, self.ev_charger = self.ev_charger, None
                 await charger.release()
+                if charger.we_turned_off:
+                    # Laddboxen kunde inte slås på igen (t.ex. otillgänglig): försök igen tills den syns på.
+                    self._ev_release_retry = charger
                 self.async_update_listeners()
             return
+        self._ev_release_retry = None
         if self.ev_charger:
             return
         reason = self._ev_refusal()
@@ -686,6 +694,9 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.controller:
                 controller, self.controller = self.controller, None
                 await controller.release()
+                if controller.release_pending:
+                    # Släppet gick inte igenom (t.ex. Modbus nere): försök igen var femte minut tills det går.
+                    self._release_retry = controller
                 self.async_update_listeners()
             return
         if self.controller:
@@ -774,6 +785,17 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cap = guard.update(now, house_kw=house, phase_amps=amps or None, battery_ac_kw=battery_ac)
         ctrl.fuse_cap_kw = cap
         ctrl.house_over_fuse = guard.house_over
+        if guard.lost(now) and not self._fuse_lost_told:
+            self._fuse_lost_told = True
+            persistent_notification.async_create(
+                self.hass,
+                "Säkringsskyddet har inte fått några mätvärden för husets last eller fasströmmarna på en timme. AXOS "
+                "behåller den senaste gränsen för nätladdningen tills givarna syns igen. Kontrollera givarna under "
+                "AXOS → Konfigurera.", title="AXOS: säkringsskyddet saknar mätvärden",
+                notification_id="axos_energy_fuse_lost")
+        elif not guard.lost(now) and self._fuse_lost_told:
+            self._fuse_lost_told = False
+            persistent_notification.async_dismiss(self.hass, "axos_energy_fuse_lost")
 
     def _learn_power(self, now, soc, decision) -> None:
         """Under en nätladdning: gav batteriet den effekt vi begärde? Hittar och följer det verkliga taket."""
@@ -835,6 +857,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.async_save_comparison()
         except Exception as err:   # noqa: BLE001 - jämförelsen får aldrig störa styrningen
             _LOGGER.warning("Jämförelsen misslyckades: %s", err)
+        if self._ev_release_retry is not None:
+            try:
+                await self._ev_release_retry.release()
+                if not self._ev_release_retry.we_turned_off:
+                    self._ev_release_retry = None
+            except Exception as err:   # noqa: BLE001 - laddboxen får aldrig fälla resten av styrningen
+                _LOGGER.debug("Laddboxen kunde inte släppas än: %s", err)
         if self._release_retry is not None:
             # Styrningen gav upp men växelriktaren kunde inte släppas då: försök igen tills det går (var femte minut)
             await self._release_retry.tick(now, None, soc_pct=None, load_kw=0.0, ev_kw=None)
@@ -961,7 +990,8 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if peak_rules.enabled:
                 self.peak.rules = peak_rules
                 zone = _zoneinfo(self.hass.config.time_zone)
-                live["peak_input"] = lambda starts: plan_input(peak_rules, self.peak, starts, now, zone)
+                local_now = now.astimezone(zone) if zone else now
+                live["peak_input"] = lambda starts: plan_input(peak_rules, self.peak, starts, local_now, zone)
             for text in self.model.feed_battery(now, live["measurements"]["soc_pct"]):
                 persistent_notification.async_create(
                     self.hass, text, title="AXOS: batteriet", notification_id=f"axos_energy_capacity_{now.date()}")

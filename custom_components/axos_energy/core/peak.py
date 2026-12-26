@@ -116,15 +116,10 @@ class PeakTracker:
             self._last, self._last_kw = None, None
             return
         kw = max(0.0, kw)
-        month = f"{now.year:04d}-{now.month:02d}"
-        if month != self.month:
-            self._finish()
-            self.month, self.peaks = month, []
-            self.period, self.energy_kwh, self.covered_h = "", 0.0, 0.0
         start = self.rules.period_start(now)
         key = start.isoformat()
-        if key != self.period:
-            # Den del av minuten som hör till förra perioden räknas dit.
+        if not _same_moment(key, self.period):
+            # Den del av minuten som hör till förra perioden räknas dit, även vid ett månadsskifte.
             if self.period and self._last is not None and self._last_kw is not None and self._last < start:
                 gap = min((start - self._last).total_seconds() / 3600, 5 / 60)
                 self.energy_kwh += self._last_kw * gap
@@ -132,6 +127,9 @@ class PeakTracker:
                 self._last = start
             self._finish()
             self.period, self.energy_kwh, self.covered_h = key, 0.0, 0.0
+        month = f"{now.year:04d}-{now.month:02d}"
+        if month != self.month:
+            self.month, self.peaks = month, []
         if self._last is not None and self._last_kw is not None and now > self._last:
             gap = (now - self._last).total_seconds() / 3600
             if gap <= 5 / 60:                         # längre glapp: Home Assistant var nere, gissa inte
@@ -239,12 +237,18 @@ def plan_input(rules: PeakRules, tracker: PeakTracker, slot_starts: list[datetim
             prices[group] = rules.price(local.month) / rules.count
     if not any(weights):
         return None
-    current = tracker.period if tracker.period and tracker.period == rules.period_start(now).isoformat() else ""
+    current = tracker.period if tracker.period and _same_moment(tracker.period, rules.period_start(now).isoformat()) else ""
     first = periods[0] if periods else ""
+    so_far = tracker.energy_kwh
+    if current and slot_starts and tracker.covered_h > 0:
+        # Den första kvarten i planen räknas redan fullt ut av optimeraren. Den del av den som redan gått finns
+        # också i den mätta energin: dra bort den, så att den inte räknas två gånger.
+        elapsed_h = max(0.0, min((now - slot_starts[0]).total_seconds() / 3600, tracker.covered_h))
+        so_far = max(0.0, so_far - tracker.energy_kwh / tracker.covered_h * elapsed_h)
     return {"weights": weights, "periods": periods, "groups": groups, "base_kw": base,
             "price_per_kw": prices, "period_h": rules.period_h,
             # Energin som redan köpts i den pågående perioden räknas in i periodens snitt.
-            "energy_so_far": {first: round(tracker.energy_kwh, 4)} if current and _same_moment(current, first) else {}}
+            "energy_so_far": {first: round(so_far, 4)} if current and _same_moment(current, first) else {}}
 
 
 @dataclass
@@ -255,18 +259,25 @@ class PeakGuard:
     topp är värd det, t.ex. för att bilen ska bli klar). Vakten räknar ut hur mycket nätet får ta resten av perioden
     och sänker batteriets nätladdning därefter. Tar huset självt mer än så får batteriet hjälpa till."""
     margin_kw: float = 0.2
+    hold_min: float = 10.0                # saknas nätmätningen en stund: räkna med senaste värdet så här länge
     cap_kw: float | None = None
     over: bool = False
     limit_kw: float | None = None
+    _house: float | None = None
+    _house_at: datetime | None = None
 
     def update(self, now: datetime, rules: PeakRules, tracker: PeakTracker, *, house_import_kw: float | None,
                planned_kw: float | None = None) -> float | None:
         self.cap_kw, self.over, self.limit_kw = None, False, None
+        if house_import_kw is not None:
+            self._house, self._house_at = house_import_kw, now
+        elif self._house_at is not None and timedelta(0) <= now - self._house_at <= timedelta(minutes=self.hold_min):
+            house_import_kw = self._house             # kort bortfall: behåll gränsen med senaste kända värdet
         w = rules.weight(now)
         if w <= 0 or house_import_kw is None:
             return None
         start = rules.period_start(now)
-        if tracker.period != start.isoformat():
+        if not _same_moment(tracker.period, start.isoformat()):
             return None
         limit = max(tracker.base_kw(now.date()) if rules.one_per_day else max(tracker.threshold_kw(), rules.target_kw),
                     planned_kw or 0.0)

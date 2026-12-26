@@ -152,7 +152,7 @@ class FoxessCloudDriver(Driver):
         await self._write_windows(window_from(datetime.now().astimezone()))
 
     async def hold(self, soc_pct: int) -> None:
-        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         await self._write_windows(OFF, force=True)               # säkerhet går före skrivintervallet
         await self._set_min_soc(level, 3.0, force=True)          # molnet är långsamt: stor tolerans mot omskrivning
 

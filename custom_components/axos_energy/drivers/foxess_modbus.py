@@ -115,7 +115,7 @@ class FoxessModbusDriver(Driver):
         await self._set_mode(FORCE_CHARGE)
 
     async def hold(self, soc_pct: int) -> None:
-        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         await self._set_mode(SELF_USE)
         await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
                                force=self._raises_floor(level))
@@ -127,7 +127,7 @@ class FoxessModbusDriver(Driver):
         if options and FEED_IN not in options:
             await self.hold(soc_pct)           # läget finns inte på den här anläggningen
             return
-        level = min(max(float(soc_pct), self.min_soc_pct), self.max_soc_pct)
+        level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
                                force=self._raises_floor(level))
         await self._set_mode(FEED_IN)

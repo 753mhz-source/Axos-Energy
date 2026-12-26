@@ -45,14 +45,26 @@ def test_cap_goes_down_at_once_and_up_slowly():
     assert caps[-1] > low
 
 
-def test_no_measurements_keeps_the_cap_for_an_hour_then_lets_go():
+def test_no_measurements_keeps_the_cap_until_they_return():
     g = FuseGuard(main_fuse_a=20)
     g.update(T0, house_kw=10.0)
     cap = g.cap_kw
     assert g.update(T0 + timedelta(minutes=5), house_kw=None) == cap        # behåller
     assert g.update(T0 + timedelta(minutes=11), house_kw=None) == cap       # fortfarande försiktigt (stresstest 3.2.1)
     assert not g.house_over
-    assert g.update(T0 + timedelta(minutes=61), house_kw=None) is None      # sensorerna borta för gott: släpp
+    assert not g.lost(T0 + timedelta(minutes=59))
+    assert g.update(T0 + timedelta(minutes=61), house_kw=None) == cap       # 3.2.3: taket ligger kvar (notis)
+    assert g.lost(T0 + timedelta(minutes=61))
+    assert g.update(T0 + timedelta(hours=30), house_kw=None) == cap         # även efter ett dygn
+    g.update(T0 + timedelta(hours=30, minutes=1), house_kw=1.0)
+    assert not g.lost(T0 + timedelta(hours=30, minutes=1))                  # givarna tillbaka: allt som vanligt
+
+
+def test_one_phase_visible_without_total_is_missing_data():
+    g = FuseGuard(main_fuse_a=20)
+    g.update(T0, house_kw=10.0)
+    cap = g.cap_kw
+    assert g.update(T0 + timedelta(minutes=1), house_kw=None, phase_amps=[2.0]) == cap   # inte 11,7 kW
 
 
 def test_single_phase_grid():
