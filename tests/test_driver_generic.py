@@ -134,12 +134,12 @@ async def test_config_flow_generic_path(hass: HomeAssistant):
     bad = await hass.config_entries.flow.async_configure(result["flow_id"], {
         "generic_normal_option": "Eget bruk", "generic_charge_option": "Eget bruk"})
     assert bad["errors"] == {"base": "generic_same_option"}
-    bad = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "generic_normal_option": "Eget bruk", "generic_charge_option": "Tvinga laddning", "generic_power_entity": MINSOC})
-    assert bad["errors"] == {"base": "generic_power_unit"}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "generic_normal_option": "Eget bruk", "generic_charge_option": "Tvinga laddning", "generic_hold_option": "Spara",
-        "generic_power_entity": POWER})
+        "generic_normal_option": "Eget bruk", "generic_charge_option": "Tvinga laddning", "generic_hold_option": "Spara"})
+    assert result["step_id"] == "generic_limits"
+    bad = await hass.config_entries.flow.async_configure(result["flow_id"], {"generic_power_entity": MINSOC})
+    assert bad["errors"] == {"base": "generic_power_unit"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"generic_power_entity": POWER})
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "entities"
 
 

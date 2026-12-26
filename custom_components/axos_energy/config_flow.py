@@ -89,6 +89,25 @@ def peak_fields(cur: dict[str, Any], hass) -> dict:
     }
 
 
+# Effektavgiften i fyra korta sidor i stället för en lång.
+PEAK_PAGES: dict[str, tuple[str, ...]] = {
+    "peak": ("peak_enabled",),
+    "peak_price": ("peak_price_kw", "peak_price_low_kw", "peak_months"),
+    "peak_rules": ("peak_count", "peak_one_per_day", "peak_weekdays_only", "peak_start_h", "peak_end_h"),
+    "peak_more": ("peak_target_kw", "peak_night_factor", "peak_period_min", CONF_PEAK_GRID_ENTITY),
+}
+PEAK_DEFAULTS: dict[str, Any] = {
+    "peak_enabled": False, "peak_price_kw": 0, "peak_months": ["11", "12", "1", "2", "3"], "peak_price_low_kw": 0,
+    "peak_count": 3, "peak_one_per_day": True, "peak_weekdays_only": True, "peak_start_h": 7, "peak_end_h": 19,
+    "peak_target_kw": 0, "peak_night_factor": 1.0, "peak_period_min": "60",
+}
+
+
+def peak_page(cur: dict[str, Any], hass, page: str) -> dict:
+    keys = PEAK_PAGES[page]
+    return {marker: value for marker, value in peak_fields(cur, hass).items() if marker.schema in keys}
+
+
 def clean_peak(values: dict[str, Any]) -> dict[str, Any]:
     out = dict(values)
     for key in ("peak_count", "peak_start_h", "peak_end_h", "peak_period_min"):
@@ -160,7 +179,8 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 self._data[CONF_GEN_MODE] = user_input[CONF_GEN_MODE]
                 return await self.async_step_generic_modes()
-        return self.async_show_form(step_id="generic", description_placeholders=_ph(), errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="generic", description_placeholders={**_ph(), **self._step("generic")},
+                                    errors=errors, data_schema=vol.Schema({
             vol.Required(CONF_GEN_MODE): sel.EntitySelector(sel.EntitySelectorConfig(domain=["select", "input_select"]))}))
 
     async def async_step_generic_modes(self, user_input: dict[str, Any] | None = None):
@@ -172,15 +192,32 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             error = check_generic(user_input, self.hass)
             if error is None:
                 self._data.update({k: v for k, v in user_input.items() if v not in (None, "")})
-                return await self.async_step_entities()
+                return await self.async_step_generic_limits()
             errors["base"] = error
         pick = sel.SelectSelector(sel.SelectSelectorConfig(options=options, mode=sel.SelectSelectorMode.DROPDOWN))
         d = user_input or {}
-        return self.async_show_form(step_id="generic_modes", errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="generic_modes", errors=errors,
+                                    description_placeholders=self._step("generic_modes"), data_schema=vol.Schema({
             vol.Required(CONF_GEN_NORMAL, default=d.get(CONF_GEN_NORMAL, vol.UNDEFINED)): pick,
             vol.Required(CONF_GEN_CHARGE, default=d.get(CONF_GEN_CHARGE, vol.UNDEFINED)): pick,
             vol.Optional(CONF_GEN_HOLD, description={"suggested_value": d.get(CONF_GEN_HOLD)}): pick,
             vol.Optional(CONF_GEN_FEEDIN, description={"suggested_value": d.get(CONF_GEN_FEEDIN)}): pick,
+        }))
+
+    async def async_step_generic_limits(self, user_input: dict[str, Any] | None = None):
+        """Annan växelriktare, steg 3: valfria entiteter för laddeffekt och lägsta nivå."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            merged = {k: self._data[k] for k in (CONF_GEN_NORMAL, CONF_GEN_CHARGE, CONF_GEN_HOLD, CONF_GEN_FEEDIN)
+                      if k in self._data}
+            error = check_generic({**merged, **user_input}, self.hass)
+            if error is None:
+                self._data.update({k: v for k, v in user_input.items() if v not in (None, "")})
+                return await self.async_step_entities()
+            errors["base"] = error
+        d = user_input or {}
+        return self.async_show_form(step_id="generic_limits", errors=errors,
+                                    description_placeholders=self._step("generic_limits"), data_schema=vol.Schema({
             vol.Optional(CONF_GEN_POWER, description={"suggested_value": d.get(CONF_GEN_POWER)}):
                 sel.EntitySelector(sel.EntitySelectorConfig(domain=["number", "input_number"])),
             vol.Optional(CONF_GEN_MINSOC, description={"suggested_value": d.get(CONF_GEN_MINSOC)}):
@@ -200,7 +237,8 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 self._data.update({CONF_API_KEY: key, CONF_SERIAL: serial})
                 return await self.async_step_entities()
-        return self.async_show_form(step_id="cloud", description_placeholders=_ph(), errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="cloud", description_placeholders={**_ph(), **self._step("cloud")},
+                                    errors=errors, data_schema=vol.Schema({
             vol.Required(CONF_API_KEY): sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD)),
             vol.Required(CONF_SERIAL): sel.TextSelector(),
         }))
@@ -222,7 +260,8 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         def req(key, guess):
             return vol.Required(key, default=guess) if guess else vol.Required(key)
 
-        return self.async_show_form(step_id="entities", description_placeholders=_ph(), errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="entities", description_placeholders={**_ph(), **self._step("entities")},
+                                    errors=errors, data_schema=vol.Schema({
             req(CONF_PRICE_ENTITY, price): SENSOR,
             req(CONF_SOC_ENTITY, soc): SENSOR,
             req(CONF_LOAD_ENTITY, load): SENSOR,
@@ -241,7 +280,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
                     self._data[CONF_MAX_POWER_DETECTED] = found["max_power_kw"]
                 if found.get("capacity_kwh"):
                     self._data[CONF_CAPACITY_DETECTED] = found["capacity_kwh"]
-                return await self.async_step_grid()
+                return await self.async_step_battery_power()
             errors["base"] = error
         lines = []
         names = (("capacity_kwh", "kapacitet", "kWh"), ("max_power_kw", "max effekt", "kW"),
@@ -254,18 +293,35 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             "Inget kunde hämtas från växelriktaren."
         if missing:
             text += " Ange själv: " + ", ".join(missing) + " (står i FoxESS-appen eller på batteriet)."
-        text = "Rulla ner i formuläret: sist finns ett fält till, Batterityp (förvalt LFP), som kan döljas bakom knappen. " + text
+        self._found = found
         return self.async_show_form(
-            step_id="battery", errors=errors, description_placeholders={"detected": text},
+            step_id="battery", errors=errors, description_placeholders={"detected": text, **self._step("battery")},
             data_schema=vol.Schema({
                 vol.Required(CONF_CAPACITY, default=found.get("capacity_kwh", 0)): _number(0, 300, 0.1, "kWh"),
                 vol.Required(CONF_SOC_MIN, default=found.get("soc_min_pct", 10)): _number(0, 50, 1, "%"),
                 vol.Required(CONF_SOC_MAX, default=found.get("soc_max_pct", 100)): _number(50, 100, 1, "%"),
-                vol.Required(CONF_MAX_POWER, default=0): _number(0, 30, 0.1, "kW"),
-                vol.Required(CONF_POWER_CALIBRATE, default=True): bool,
                 vol.Required(CONF_BATTERY_TYPE, default=BATTERY_LFP): sel.SelectSelector(sel.SelectSelectorConfig(
                     options=[BATTERY_LFP, "other_lithium", "unknown"], translation_key="battery_type",
                     mode=sel.SelectSelectorMode.DROPDOWN)),
+            }))
+
+    async def async_step_battery_power(self, user_input: dict[str, Any] | None = None):
+        """Batteriets effekt: hämtad från växelriktaren om det gick, och om AXOS får lära sig den verkliga."""
+        errors: dict[str, str] = {}
+        found = getattr(self, "_found", {}) or {}
+        if user_input is not None:
+            error = check_battery({**self._data, **user_input})
+            if error is None:
+                self._data.update(user_input)
+                return await self.async_step_grid()
+            errors["base"] = error
+        hint = (f"Växelriktaren säger {found['max_power_kw']:g} kW. Lämna 0 för att använda det."
+                if found.get("max_power_kw") else "Ange batteriets största laddeffekt i kW (står i appen eller på batteriet).")
+        return self.async_show_form(
+            step_id="battery_power", errors=errors, description_placeholders={"hint": hint, **self._step("battery_power")},
+            data_schema=vol.Schema({
+                vol.Required(CONF_MAX_POWER, default=(user_input or {}).get(CONF_MAX_POWER, 0)): _number(0, 30, 0.1, "kW"),
+                vol.Required(CONF_POWER_CALIBRATE, default=(user_input or {}).get(CONF_POWER_CALIBRATE, True)): bool,
             }))
 
     async def async_step_grid(self, user_input: dict[str, Any] | None = None):
@@ -282,7 +338,8 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_peak()
             errors["base"] = error
         d = user_input or {}
-        return self.async_show_form(step_id="grid", errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="grid", errors=errors, description_placeholders=self._step("grid"),
+                                    data_schema=vol.Schema({
             vol.Required("main_fuse_a", default=d.get("main_fuse_a", 20)): _number(6, 200, 1, "A"),
             vol.Required("grid_phases", default=str(int(float(d.get("grid_phases", 3))))): sel.SelectSelector(sel.SelectSelectorConfig(
                 options=["1", "3"], mode=sel.SelectSelectorMode.LIST)),
@@ -294,21 +351,72 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         }))
 
     async def async_step_peak(self, user_input: dict[str, Any] | None = None):
-        """Effektavgift: har ditt nätbolag en avgift per kW för månadens högsta toppar? Då kapar AXOS topparna."""
-        errors: dict[str, str] = {}
+        """Effektavgift, sida 1: har ditt nätbolag en avgift per kW för månadens högsta toppar?"""
         if user_input is not None:
-            error = check_peak(user_input)
-            if error is None:
-                self._data.update(clean_peak(user_input))
+            self._peak = {**PEAK_DEFAULTS, **getattr(self, "_peak", {}), **user_input}
+            if not user_input.get("peak_enabled"):
+                self._data.update(clean_peak({"peak_enabled": False}))
                 return await self.async_step_fees()
-            errors["base"] = error
-        return self.async_show_form(step_id="peak", errors=errors, description_placeholders=_ph(),
-                                    data_schema=vol.Schema(peak_fields(user_input or {}, self.hass)))
+            return await self.async_step_peak_price()
+        return self._peak_form("peak", {})
+
+    async def async_step_peak_price(self, user_input: dict[str, Any] | None = None):
+        """Effektavgift, sida 2: pris per kW och vilka månader."""
+        return await self._peak_page("peak_price", user_input, self.async_step_peak_rules)
+
+    async def async_step_peak_rules(self, user_input: dict[str, Any] | None = None):
+        """Effektavgift, sida 3: hur topparna räknas."""
+        return await self._peak_page("peak_rules", user_input, self.async_step_peak_more)
+
+    async def async_step_peak_more(self, user_input: dict[str, Any] | None = None):
+        """Effektavgift, sida 4: egen maxnivå, nattrabatt, mätperiod och mätare. Sist: allt kontrolleras."""
+        if user_input is not None:
+            merged = {**PEAK_DEFAULTS, **getattr(self, "_peak", {}), **user_input}
+            error = check_peak(merged)
+            if error is None:
+                self._peak = merged
+                self._data.update(clean_peak(merged))
+                return await self.async_step_fees()
+            self._peak = merged
+            return self._peak_form("peak_more", {"base": error})
+        return self._peak_form("peak_more", {})
+
+    async def _peak_page(self, page: str, user_input, next_step):
+        if user_input is not None:
+            self._peak = {**PEAK_DEFAULTS, **getattr(self, "_peak", {}), **user_input}
+            return await next_step()
+        return self._peak_form(page, {})
+
+    def _peak_form(self, page: str, errors: dict[str, str]):
+        cur = {**PEAK_DEFAULTS, **getattr(self, "_peak", {})}
+        return self.async_show_form(step_id=page, errors=errors, description_placeholders={**_ph(), **self._step(page)},
+                                    data_schema=vol.Schema(peak_page(cur, self.hass, page)))
 
     async def async_step_fees(self, user_input: dict[str, Any] | None = None):
+        """Avgifter, sida 1: det du betalar för köpt el."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            error = check_fees(user_input)
+            error = check_fees({**user_input, CONF_SELL_DEDUCTION: 0.0, CONF_SELL_BENEFIT: 0.0})
+            if error is None:
+                self._data.update(user_input)
+                return await self.async_step_fees_sell()
+            errors["base"] = error
+        d = user_input or self._data
+        return self.async_show_form(
+            step_id="fees", errors=errors,
+            description_placeholders={"prompt_url": FEES_HELP_URL, **self._step("fees")},
+            data_schema=vol.Schema({
+                vol.Required(CONF_VAT, default=d.get(CONF_VAT, 1.25)): _number(1, 2, 0.01),
+                vol.Required(CONF_TRADE_FEE, default=d.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
+                vol.Required(CONF_GRID_FEE, default=d.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
+                vol.Required(CONF_ENERGY_TAX, default=d.get(CONF_ENERGY_TAX, 0.45)): _number(0, 100, 0.001, "kr/kWh"),
+            }))
+
+    async def async_step_fees_sell(self, user_input: dict[str, Any] | None = None):
+        """Avgifter, sida 2: det du får för såld el."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            error = check_fees({**self._data, **user_input})
             if error is None:
                 self._data.update(user_input)
                 # Skuggläge på från start: AXOS planerar men styr inget.
@@ -317,22 +425,34 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = error
         d = user_input or {}
         return self.async_show_form(
-            step_id="fees", errors=errors,
-            description_placeholders={"prompt_url": FEES_HELP_URL},
+            step_id="fees_sell", errors=errors,
+            description_placeholders={"prompt_url": FEES_HELP_URL, **self._step("fees_sell")},
             data_schema=vol.Schema({
-                vol.Required(CONF_VAT, default=d.get(CONF_VAT, 1.25)): _number(1, 2, 0.01),
-                vol.Required(CONF_TRADE_FEE, default=d.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-                vol.Required(CONF_GRID_FEE, default=d.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-                vol.Required(CONF_ENERGY_TAX, default=d.get(CONF_ENERGY_TAX, 0.45)): _number(0, 100, 0.001, "kr/kWh"),
                 vol.Required(CONF_SELL_DEDUCTION, default=d.get(CONF_SELL_DEDUCTION, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
                 vol.Required(CONF_SELL_BENEFIT, default=d.get(CONF_SELL_BENEFIT, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
             }))
+
+    def _step(self, step: str) -> dict[str, str]:
+        """"Steg 4 av 11" högst upp på varje sida, så att man ser hur långt det är kvar."""
+        inv = self._data.get(CONF_INVERTER)
+        path = ["user"]
+        if inv == INVERTER_FOXESS_CLOUD:
+            path += ["cloud"]
+        elif inv == INVERTER_GENERIC:
+            path += ["generic", "generic_modes", "generic_limits"]
+        path += ["entities", "battery", "battery_power", "grid", "peak"]
+        if getattr(self, "_peak", {}).get("peak_enabled") or step in ("peak_price", "peak_rules", "peak_more"):
+            path += ["peak_price", "peak_rules", "peak_more"]
+        path += ["fees", "fees_sell", "klart"]
+        n = path.index(step) + 1 if step in path else 1
+        return {"steg": f"Steg {n} av {len(path)}"}
 
     async def async_step_klart(self, user_input: dict[str, Any] | None = None):
         """Sista steget: allt som kräver något utanför AXOS, så att ingen behöver läsa README för att hitta det."""
         if user_input is not None:
             return self.async_create_entry(title="AXOS Energy", data=self._data)
-        return self.async_show_form(step_id="klart", description_placeholders=_ph(), data_schema=vol.Schema({}))
+        return self.async_show_form(step_id="klart", description_placeholders={**_ph(), **self._step("klart")},
+                                    data_schema=vol.Schema({}))
 
     @staticmethod
     @callback
@@ -340,49 +460,97 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         return AxosOptionsFlow()
 
 
-def _extra_cars(cur: dict[str, Any]) -> dict:
-    """Bil 2-4 (t.ex. partnerns bil): eget namn, batteri, laddeffekt och nivåsensor. Lämna tomt om du bara har en bil."""
-    fields: dict = {}
-    for n in (2, 3, 4):
-        fields[vol.Optional(f"ev{n}_name", description={"suggested_value": cur.get(f"ev{n}_name")})] = str
-        fields[vol.Required(f"ev{n}_battery_kwh", default=cur.get(f"ev{n}_battery_kwh", 0))] = _number(0, 250, 0.5, "kWh")
-        fields[vol.Required(f"ev{n}_max_kw", default=cur.get(f"ev{n}_max_kw", 0))] = _number(0, 50, 0.1, "kW")
-        fields[vol.Optional(f"ev{n}_soc_entity", description={"suggested_value": cur.get(f"ev{n}_soc_entity")})] = SENSOR
-    return fields
-
-
 EV_INFO = '• Ett sammanhängande block: AXOS väljer det billigaste sammanhängande laddblocket som hinner bli klart. Laddboxen pausas högst en gång före starten och slås aldrig av under laddningen. Bra för bilar som inte tycker om att laddningen slås av och på flera gånger per natt. Kan kosta lite mer än att välja de billigaste enstaka kvartarna.\n• Maxpris, tidsfönster och helg: personliga önskemål för billaddningen. Priset är hela elpriset du betalar (som i planen). Önskemålen är mjuka: behövs de förbjudna timmarna för att bilen ska hinna bli klar används de ändå, och AXOS säger det. Bilens miniminivå går alltid före. Klar-tid på helger gäller när klar-tiden faller på en lördag eller söndag. Extra marginal gör att AXOS siktar på att vara klar så många minuter före klar-tiden.\n• Husbatteriet laddar inte bilen: planen låter aldrig batteriet täcka bilen, bara husets egen last. Låt "Skydda batteriet när bilen laddas" vara på (standard) så fryser AXOS batteriet även när bilen laddar utanför planen. Det kräver att laddboxens effekt syns i Home Assistant (effektsensorn).\n• Flera bilar: bil 1 använder fälten för batteri, laddeffekt och nivå. Fyll i bil 2-4 om flera bilar delar laddboxen. Då dyker reglaget Vilken bil laddas upp på AXOS-enheten, och AXOS räknar med den valda bilens batteri och laddeffekt. Mål, klar-tid och miniminivå är gemensamma. AXOS styr en laddbox och en bil åt gången, och du väljer själv bil när du kopplar in den.\n• Bara solöverskott: AXOS försöker ladda bilen bara när solen väntas ge minst så här mycket över efter husets last (enligt prognosen, inte mätt i realtid). Behövs annan tid för att bilen ska bli klar laddar AXOS ändå.\n• Stoppa vid målet: AXOS pausar laddningen när bilens nivå nått målet, men först när den sett bilens nivå ändras under laddningen, så att den vet att sensorn lever. Kräver laddboxens effektsensor och bilens nivå. Utan det laddar bilen som vanligt tills den är full.\n• Extra laddning när elen är billig: bara tillsammans med Stoppa vid målet. När hela elpriset är under gränsen (0 betyder bara gratis eller negativ el) laddar AXOS vidare upp till extra-nivån, och pausar igen när priset stiger.'
 
 
+def _car_fields(cur: dict[str, Any], n: int) -> dict:
+    return {
+        vol.Optional(f"ev{n}_name", description={"suggested_value": cur.get(f"ev{n}_name")}): str,
+        vol.Required(f"ev{n}_battery_kwh", default=cur.get(f"ev{n}_battery_kwh", 0)): _number(0, 250, 0.5, "kWh"),
+        vol.Required(f"ev{n}_max_kw", default=cur.get(f"ev{n}_max_kw", 0)): _number(0, 50, 0.1, "kW"),
+        vol.Optional(f"ev{n}_soc_entity", description={"suggested_value": cur.get(f"ev{n}_soc_entity")}): SENSOR,
+    }
+
+
+OPTION_MENU = ["fees", "sell", "battery", "fuse", "peak", "solar", "ev", "ev_car", "ev_rules", "ev_window",
+               "ev_extra", "ev_cars", "compare", "notify", "save"]
+
+
 class AxosOptionsFlow(OptionsFlow):
+    """Konfigurera: en meny med korta avdelningar (högst 5 frågor per sida). Ändringarna samlas och sparas med
+    "Spara och stäng", så att man kan gå igenom flera avdelningar och se över dem innan något ändras."""
+
+    def __init__(self) -> None:
+        self._changes: dict[str, Any] = {}
+
+    def _cur(self) -> dict[str, Any]:
+        return {**self.config_entry.data, **self.config_entry.options, **self._changes}
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
+        return self.async_show_menu(step_id="init", menu_options=OPTION_MENU,
+                                    description_placeholders={**_ph(), "changed": self._changed_text()})
+
+    def _changed_text(self) -> str:
+        if not self._changes:
+            return "Inget ändrat än."
+        return f"{len(self._changes)} värden ändrade, inte sparade än. Tryck Spara och stäng när du är klar."
+
+    async def async_step_save(self, user_input: dict[str, Any] | None = None):
+        data = {**self.config_entry.options, **self._changes}
+        return self.async_create_entry(data=clean_peak({k: v for k, v in data.items() if v is not None}))
+
+    async def _section(self, step: str, user_input, fields: dict, checks=(), next_step=None, placeholders=None):
         errors: dict[str, str] = {}
         if user_input is not None:
-            error = (check_fees(user_input) or check_wear(user_input) or check_ev_soc(user_input, self.hass)
-                     or check_ev_settings(user_input) or check_ev_cars(user_input)
-                     or (check_grid(user_input) if "main_fuse_a" in user_input else None)
-                     or check_peak(user_input))
+            values = dict(user_input)
+            if "grid_phases" in values:
+                values["grid_phases"] = float(values["grid_phases"])
+            if "main_fuse_a" in values:
+                values["main_fuse_a"] = float(values["main_fuse_a"])
+            merged = {**self._cur(), **values}
+            error = next((e for e in (check(merged) for check in checks) if e), None)
             if error is None:
-                if "grid_phases" in user_input:
-                    user_input = {**user_input, "grid_phases": float(user_input["grid_phases"])}
-                if "main_fuse_a" in user_input:
-                    user_input = {**user_input, "main_fuse_a": float(user_input["main_fuse_a"])}
-                return self.async_create_entry(data=clean_peak(user_input))
+                # Tomma valfria fält betyder "ingen": ta bort dem i stället för att spara ett gammalt värde.
+                for marker in fields:
+                    key = str(marker)
+                    if isinstance(marker, vol.Optional) and key not in values:
+                        values[key] = None
+                self._changes.update(values)
+                return await (next_step() if next_step else self.async_step_init())
             errors["base"] = error
-        cur = {**self.config_entry.data, **(user_input or self.config_entry.options)}
-        return self.async_show_form(step_id="init", errors=errors,
-                                    description_placeholders=_ph(ev_info="" if cur.get("ev_info_hidden") else EV_INFO),
-                                    data_schema=vol.Schema({
-            vol.Required("ev_info_hidden", default=cur.get("ev_info_hidden", False)): bool,
+        return self.async_show_form(step_id=step, errors=errors, data_schema=vol.Schema(fields),
+                                    description_placeholders={**_ph(), **(placeholders or {})})
+
+    # --- avgifter ---
+    async def async_step_fees(self, user_input=None):
+        cur = self._cur()
+        return await self._section("fees", user_input, {
             vol.Required(CONF_VAT, default=cur.get(CONF_VAT, 1.25)): _number(1, 2, 0.01),
             vol.Required(CONF_TRADE_FEE, default=cur.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
             vol.Required(CONF_GRID_FEE, default=cur.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
             vol.Required(CONF_ENERGY_TAX, default=cur.get(CONF_ENERGY_TAX, 0.45)): _number(0, 100, 0.001, "kr/kWh"),
+        }, checks=(check_fees,))
+
+    async def async_step_sell(self, user_input=None):
+        cur = self._cur()
+        return await self._section("sell", user_input, {
             vol.Required(CONF_SELL_DEDUCTION, default=cur.get(CONF_SELL_DEDUCTION, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
             vol.Required(CONF_SELL_BENEFIT, default=cur.get(CONF_SELL_BENEFIT, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
             vol.Required("degradation_sek_per_kwh", default=cur.get("degradation_sek_per_kwh", 0.25)):
                 _number(0, 2, 0.01, "kr/kWh"),
-            vol.Required(CONF_CAPACITY, default=cur.get(CONF_CAPACITY, 0)): _number(0, 300, 0.1, "kWh"),
+        }, checks=(check_fees, check_wear))
+
+    # --- batteri och säkring ---
+    async def async_step_battery(self, user_input=None):
+        cur = self._cur()
+        fields = {vol.Required(CONF_CAPACITY, default=cur.get(CONF_CAPACITY, 0)): _number(0, 300, 0.1, "kWh")}
+        fields.update({vol.Optional(key, description={"suggested_value": cur.get(key)}): SENSOR
+                       for key in (CONF_BATTERY_POWER_ENTITY, CONF_CHARGED_ENTITY, CONF_DISCHARGED_ENTITY, CONF_TEMP_ENTITY)})
+        return await self._section("battery", user_input, fields)
+
+    async def async_step_fuse(self, user_input=None):
+        cur = self._cur()
+        return await self._section("fuse", user_input, {
             vol.Required("main_fuse_a", default=cur.get("main_fuse_a", 20)): _number(6, 200, 1, "A"),
             vol.Required("grid_phases", default=str(int(float(cur.get("grid_phases", 3))))): sel.SelectSelector(
                 sel.SelectSelectorConfig(options=["1", "3"], mode=sel.SelectSelectorMode.LIST)),
@@ -391,44 +559,141 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Optional(CONF_PHASE_POWERS, description={"suggested_value": cur.get(CONF_PHASE_POWERS)
                                                          or _guess_phase_powers(self.hass)}):
                 sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True)),
-            **peak_fields(cur, self.hass),
-            vol.Optional("compare_other_entity", description={"suggested_value": cur.get("compare_other_entity")}): SENSOR,
-            vol.Optional("compare_other_name", description={"suggested_value": cur.get("compare_other_name", "EMHASS")}): str,
-            vol.Required("compare_other_positive_discharge", default=cur.get("compare_other_positive_discharge", True)): bool,
+        }, checks=(check_grid,))
+
+    # --- effektavgift, fyra sidor ---
+    async def async_step_peak(self, user_input=None):
+        if user_input is not None:
+            self._changes.update(user_input)
+            if not user_input.get("peak_enabled"):
+                return await self.async_step_init()
+            return await self.async_step_peak_price()
+        return self._peak_form("peak", {})
+
+    async def async_step_peak_price(self, user_input=None):
+        if user_input is not None:
+            self._changes.update(user_input)
+            return await self.async_step_peak_rules()
+        return self._peak_form("peak_price", {})
+
+    async def async_step_peak_rules(self, user_input=None):
+        if user_input is not None:
+            self._changes.update(user_input)
+            return await self.async_step_peak_more()
+        return self._peak_form("peak_rules", {})
+
+    async def async_step_peak_more(self, user_input=None):
+        if user_input is not None:
+            values = dict(user_input)
+            if CONF_PEAK_GRID_ENTITY not in values:
+                values[CONF_PEAK_GRID_ENTITY] = None
+            merged = {**PEAK_DEFAULTS, **self._cur(), **values}
+            error = check_peak(merged)
+            self._changes.update(values)
+            if error is None:
+                return await self.async_step_init()
+            return self._peak_form("peak_more", {"base": error})
+        return self._peak_form("peak_more", {})
+
+    def _peak_form(self, page: str, errors: dict[str, str]):
+        cur = {**PEAK_DEFAULTS, **self._cur()}
+        return self.async_show_form(step_id=page, errors=errors, description_placeholders=_ph(),
+                                    data_schema=vol.Schema(peak_page(cur, self.hass, page)))
+
+    # --- sol ---
+    async def async_step_solar(self, user_input=None):
+        cur = self._cur()
+        return await self._section("solar", user_input, {
+            vol.Required("solar_source", default=cur.get("solar_source", "forecast_solar")): sel.SelectSelector(
+                sel.SelectSelectorConfig(options=["forecast_solar", "open_meteo", "average"],
+                                         translation_key="solar_source", mode=sel.SelectSelectorMode.DROPDOWN)),
+            vol.Required("solar_kwp", default=cur.get("solar_kwp", 0)): _number(0, 500, 0.1, "kWp"),
+            vol.Required("solar_inverter_kw", default=cur.get("solar_inverter_kw", 0)): _number(0, 500, 0.1, "kW"),
+        }, next_step=self.async_step_solar_panels)
+
+    async def async_step_solar_panels(self, user_input=None):
+        cur = self._cur()
+        return await self._section("solar_panels", user_input, {
+            vol.Required("solar_tilt", default=cur.get("solar_tilt", 30)): _number(0, 90, 1, "°"),
+            vol.Required("solar_azimuth", default=cur.get("solar_azimuth", 180)): _number(0, 360, 1, "°"),
+            vol.Required("solar_losses_pct", default=cur.get("solar_losses_pct", 14)): _number(0, 60, 1, "%"),
+        })
+
+    # --- billaddning ---
+    def _ev_checks(self):
+        return (lambda m: check_ev_soc(m, self.hass), check_ev_settings, check_ev_cars)
+
+    async def async_step_ev(self, user_input=None):
+        cur = self._cur()
+        return await self._section("ev", user_input, {
             vol.Required(CONF_EV_PROTECT, default=cur.get(CONF_EV_PROTECT, True)): bool,
+            vol.Required(CONF_EV_THRESHOLD_KW, default=cur.get(CONF_EV_THRESHOLD_KW, 1.0)): _number(0.5, 20, 0.1, "kW"),
+            vol.Optional(CONF_EV_SWITCH_ENTITY, description={"suggested_value": cur.get(CONF_EV_SWITCH_ENTITY)}):
+                sel.EntitySelector(sel.EntitySelectorConfig(domain=["switch", "input_boolean"])),
+            vol.Required("ev_info_hidden", default=cur.get("ev_info_hidden", False)): bool,
+        }, checks=self._ev_checks(), placeholders={"ev_info": "" if cur.get("ev_info_hidden") else EV_INFO})
+
+    async def async_step_ev_car(self, user_input=None):
+        cur = self._cur()
+        return await self._section("ev_car", user_input, {
             vol.Optional("ev_name", description={"suggested_value": cur.get("ev_name")}): str,
-            **_extra_cars(cur),
+            vol.Optional(CONF_EV_SOC_ENTITY, description={"suggested_value": cur.get(CONF_EV_SOC_ENTITY)}): SENSOR,
+            vol.Required(CONF_EV_BATTERY_KWH, default=cur.get(CONF_EV_BATTERY_KWH, 0)): _number(0, 250, 0.5, "kWh"),
+            vol.Required(CONF_EV_MAX_KW, default=cur.get(CONF_EV_MAX_KW, 0)): _number(0, 50, 0.1, "kW"),
+        }, checks=self._ev_checks())
+
+    async def async_step_ev_rules(self, user_input=None):
+        cur = self._cur()
+        return await self._section("ev_rules", user_input, {
             vol.Required("ev_one_block", default=cur.get("ev_one_block", False)): bool,
             vol.Required("ev_max_price", default=cur.get("ev_max_price", 0)): _number(0, 20, 0.05, "kr/kWh"),
+            vol.Required("ev_margin_min", default=cur.get("ev_margin_min", 30)): _number(0, 360, 5, "min"),
+            vol.Required("ev_stop_at_target", default=cur.get("ev_stop_at_target", False)): bool,
+        }, checks=self._ev_checks())
+
+    async def async_step_ev_window(self, user_input=None):
+        cur = self._cur()
+        return await self._section("ev_window", user_input, {
             vol.Required("ev_window_on", default=cur.get("ev_window_on", False)): bool,
             vol.Required("ev_window_start", default=cur.get("ev_window_start", "22:00:00")): sel.TimeSelector(),
             vol.Required("ev_window_end", default=cur.get("ev_window_end", "06:00:00")): sel.TimeSelector(),
             vol.Required("ev_weekend_on", default=cur.get("ev_weekend_on", False)): bool,
             vol.Required("ev_ready_weekend", default=cur.get("ev_ready_weekend", "09:00:00")): sel.TimeSelector(),
+        }, checks=self._ev_checks())
+
+    async def async_step_ev_extra(self, user_input=None):
+        cur = self._cur()
+        return await self._section("ev_extra", user_input, {
             vol.Required("ev_solar_only", default=cur.get("ev_solar_only", False)): bool,
             vol.Required("ev_solar_min_kw", default=cur.get("ev_solar_min_kw", 1.4)): _number(0.5, 20, 0.1, "kW"),
-            vol.Required("ev_stop_at_target", default=cur.get("ev_stop_at_target", False)): bool,
             vol.Required("ev_bonus_on", default=cur.get("ev_bonus_on", False)): bool,
             vol.Required("ev_bonus_price", default=cur.get("ev_bonus_price", 0)): _number(-5, 20, 0.05, "kr/kWh"),
             vol.Required("ev_bonus_target_pct", default=cur.get("ev_bonus_target_pct", 100)): _number(50, 100, 1, "%"),
-            vol.Required("ev_margin_min", default=cur.get("ev_margin_min", 30)): _number(0, 360, 5, "min"),
-            vol.Required(CONF_EV_THRESHOLD_KW, default=cur.get(CONF_EV_THRESHOLD_KW, 1.0)):
-                _number(0.5, 20, 0.1, "kW"),
-            **{vol.Optional(key, description={"suggested_value": cur.get(key)}): SENSOR
-               for key in (CONF_BATTERY_POWER_ENTITY, CONF_CHARGED_ENTITY, CONF_DISCHARGED_ENTITY, CONF_TEMP_ENTITY)},
-            vol.Optional(CONF_EV_SWITCH_ENTITY, description={"suggested_value": cur.get(CONF_EV_SWITCH_ENTITY)}):
-                sel.EntitySelector(sel.EntitySelectorConfig(domain=["switch", "input_boolean"])),
-            vol.Required(CONF_EV_MAX_KW, default=cur.get(CONF_EV_MAX_KW, 0)): _number(0, 50, 0.1, "kW"),
-            vol.Optional(CONF_EV_SOC_ENTITY, description={"suggested_value": cur.get(CONF_EV_SOC_ENTITY)}): SENSOR,
-            vol.Required(CONF_EV_BATTERY_KWH, default=cur.get(CONF_EV_BATTERY_KWH, 0)): _number(0, 250, 0.5, "kWh"),
-            vol.Required("solar_source", default=cur.get("solar_source", "forecast_solar")): sel.SelectSelector(
-                sel.SelectSelectorConfig(options=["forecast_solar", "open_meteo", "average"],
-                                         translation_key="solar_source", mode=sel.SelectSelectorMode.DROPDOWN)),
-            vol.Required("solar_kwp", default=cur.get("solar_kwp", 0)): _number(0, 500, 0.1, "kWp"),
-            vol.Required("solar_tilt", default=cur.get("solar_tilt", 30)): _number(0, 90, 1, "°"),
-            vol.Required("solar_azimuth", default=cur.get("solar_azimuth", 180)): _number(0, 360, 1, "°"),
-            vol.Required("solar_inverter_kw", default=cur.get("solar_inverter_kw", 0)): _number(0, 500, 0.1, "kW"),
-            vol.Required("solar_losses_pct", default=cur.get("solar_losses_pct", 14)): _number(0, 60, 1, "%"),
+        }, checks=self._ev_checks())
+
+    async def async_step_ev_cars(self, user_input=None):
+        return await self._section("ev_cars", user_input, _car_fields(self._cur(), 2), checks=self._ev_checks(),
+                                   next_step=self.async_step_ev_car3)
+
+    async def async_step_ev_car3(self, user_input=None):
+        return await self._section("ev_car3", user_input, _car_fields(self._cur(), 3), checks=self._ev_checks(),
+                                   next_step=self.async_step_ev_car4)
+
+    async def async_step_ev_car4(self, user_input=None):
+        return await self._section("ev_car4", user_input, _car_fields(self._cur(), 4), checks=self._ev_checks())
+
+    # --- jämförelse och notiser ---
+    async def async_step_compare(self, user_input=None):
+        cur = self._cur()
+        return await self._section("compare", user_input, {
+            vol.Optional("compare_other_entity", description={"suggested_value": cur.get("compare_other_entity")}): SENSOR,
+            vol.Optional("compare_other_name", description={"suggested_value": cur.get("compare_other_name", "EMHASS")}): str,
+            vol.Required("compare_other_positive_discharge", default=cur.get("compare_other_positive_discharge", True)): bool,
+        })
+
+    async def async_step_notify(self, user_input=None):
+        cur = self._cur()
+        return await self._section("notify", user_input, {
             vol.Optional("notify_service", description={"suggested_value": cur.get("notify_service")}):
                 sel.SelectSelector(sel.SelectSelectorConfig(
                     options=[f"notify.{n}" for n in notify_services(self.hass)] or ["notify.notify"],
@@ -436,4 +701,4 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Required(CONF_QUIET_HOURS, default=cur.get(CONF_QUIET_HOURS, False)): bool,
             vol.Required(CONF_QUIET_START, default=cur.get(CONF_QUIET_START, 22)): _number(0, 23, 1, "h"),
             vol.Required(CONF_QUIET_END, default=cur.get(CONF_QUIET_END, 6)): _number(0, 23, 1, "h"),
-        }))
+        })

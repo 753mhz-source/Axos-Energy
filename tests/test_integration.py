@@ -67,15 +67,21 @@ async def test_config_flow_creates_entry_in_shadow_mode(hass: HomeAssistant) -> 
         "load_power_entity": "sensor.house_load", "solar_power_entity": "sensor.pv_power"})
     assert result["step_id"] == "battery"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "battery_capacity_kwh": 15.0, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 6.0})
+        "battery_capacity_kwh": 15.0, "soc_min_pct": 10, "soc_max_pct": 100})
+    assert result["step_id"] == "battery_power"
+    assert result["description_placeholders"]["steg"] == "Steg 4 av 9"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"max_battery_power_kw": 6.0})
     assert result["step_id"] == "grid"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"main_fuse_a": 20, "grid_phases": "3"})
     assert result["step_id"] == "peak"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"peak_enabled": False, "peak_price_kw": 0, "peak_months": ["11", "12", "1", "2", "3"], "peak_price_low_kw": 0, "peak_count": 3, "peak_one_per_day": True, "peak_weekdays_only": True, "peak_start_h": 7, "peak_end_h": 19, "peak_night_factor": 1, "peak_period_min": "60"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"peak_enabled": False})
     assert result["step_id"] == "fees"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
         "vat_multiplier": 1.25, "buy_trade_fee_sek_kwh": 0.0, "grid_transfer_ex_vat_sek_kwh": 0.2,
-        "energy_tax_inc_vat_sek_kwh": 0.45, "sell_deduction_sek_kwh": 0.0, "sell_grid_benefit_sek_kwh": 0.0})
+        "energy_tax_inc_vat_sek_kwh": 0.45})
+    assert result["step_id"] == "fees_sell"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {
+        "sell_deduction_sek_kwh": 0.0, "sell_grid_benefit_sek_kwh": 0.0})
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "klart"     # sista infosteget
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -135,15 +141,22 @@ async def test_fees_step_rejects_ore_and_accepts_kronor(hass: HomeAssistant) -> 
         "price_entity": "sensor.nordpool", "soc_entity": "sensor.battery_soc",
         "load_power_entity": "sensor.house_load", "solar_power_entity": "sensor.pv_power"})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {
-        "battery_capacity_kwh": 15.6, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 8})
+        "battery_capacity_kwh": 15.6, "soc_min_pct": 10, "soc_max_pct": 100})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"max_battery_power_kw": 8})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"main_fuse_a": 20, "grid_phases": "3"})
     assert result["step_id"] == "peak"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"peak_enabled": False, "peak_price_kw": 0, "peak_months": ["11", "12", "1", "2", "3"], "peak_price_low_kw": 0, "peak_count": 3, "peak_one_per_day": True, "peak_weekdays_only": True, "peak_start_h": 7, "peak_end_h": 19, "peak_night_factor": 1, "peak_period_min": "60"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"peak_enabled": False})
     fees = {"vat_multiplier": 1.25, "buy_trade_fee_sek_kwh": 0.0636, "grid_transfer_ex_vat_sek_kwh": 21.04,
-            "energy_tax_inc_vat_sek_kwh": 0.45, "sell_deduction_sek_kwh": 0.1213, "sell_grid_benefit_sek_kwh": 0.0341}
+            "energy_tax_inc_vat_sek_kwh": 0.45}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], fees)
     assert result["type"] is FlowResultType.FORM and result["errors"] == {"base": "implausible_fee"}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {**fees, "grid_transfer_ex_vat_sek_kwh": 0.2104})
+    assert result["step_id"] == "fees_sell"
+    bad = await hass.config_entries.flow.async_configure(result["flow_id"], {"sell_deduction_sek_kwh": 12.13,
+                                                                              "sell_grid_benefit_sek_kwh": 0.0341})
+    assert bad["errors"] == {"base": "implausible_fee"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"sell_deduction_sek_kwh": 0.1213,
+                                                                                 "sell_grid_benefit_sek_kwh": 0.0341})
     assert result["step_id"] == "klart"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -205,15 +218,16 @@ async def test_config_flow_rejects_wrong_entries_with_clear_errors(hass: HomeAss
         "price_entity": "sensor.a", "soc_entity": "sensor.b",
         "load_power_entity": "sensor.d", "solar_power_entity": "sensor.c"})
     assert ok["step_id"] == "battery"
-    # 5 kWh batteri med 30 kW: kW och kWh ihopblandade
     bad = await hass.config_entries.flow.async_configure(ok["flow_id"], {
-        "battery_capacity_kwh": 5.0, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 30.0})
-    assert bad["step_id"] == "battery" and bad["errors"] == {"base": "implausible_power"}
-    bad = await hass.config_entries.flow.async_configure(ok["flow_id"], {
-        "battery_capacity_kwh": 5.0, "soc_min_pct": 50, "soc_max_pct": 55, "max_battery_power_kw": 0})
+        "battery_capacity_kwh": 5.0, "soc_min_pct": 50, "soc_max_pct": 55})
     assert bad["errors"] == {"base": "soc_window"}
-    good = await hass.config_entries.flow.async_configure(ok["flow_id"], {
-        "battery_capacity_kwh": 5.0, "soc_min_pct": 10, "soc_max_pct": 100, "max_battery_power_kw": 0})
+    power = await hass.config_entries.flow.async_configure(ok["flow_id"], {
+        "battery_capacity_kwh": 5.0, "soc_min_pct": 10, "soc_max_pct": 100})
+    assert power["step_id"] == "battery_power"
+    # 5 kWh batteri med 30 kW: kW och kWh ihopblandade
+    bad = await hass.config_entries.flow.async_configure(ok["flow_id"], {"max_battery_power_kw": 30.0})
+    assert bad["step_id"] == "battery_power" and bad["errors"] == {"base": "implausible_power"}
+    good = await hass.config_entries.flow.async_configure(ok["flow_id"], {"max_battery_power_kw": 0})
     assert good["step_id"] == "grid"
     bad = await hass.config_entries.flow.async_configure(good["flow_id"], {"main_fuse_a": 6, "grid_phases": "3"})
     assert bad["step_id"] == "peak"        # 6 A är lägsta tillåtna: går igenom
@@ -293,38 +307,42 @@ async def test_every_step_of_the_guide_accepts_its_own_default_values(hass: Home
         result = await hass.config_entries.flow.async_configure(result["flow_id"], values)
         assert not result.get("errors"), (step, result.get("errors"))
     assert result["type"] is FlowResultType.CREATE_ENTRY, seen
-    assert seen[:7] == ["user", "entities", "battery", "grid", "peak", "fees", "klart"], seen
+    assert seen == ["user", "entities", "battery", "battery_power", "grid", "peak", "fees", "fees_sell", "klart"], seen
     assert result["data"]["grid_phases"] == 3.0 and result["data"]["main_fuse_a"] == 20.0
 
 
 async def test_options_form_accepts_its_own_default_values(hass: HomeAssistant) -> None:
+    """Varje avdelning i Konfigurera går igenom med sina egna förval, och varje sida har högst 5 frågor."""
     from homeassistant.data_entry_flow import FlowResultType
+    from tests.options_helper import set_options
     hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": [], "raw_tomorrow": []})
     entry = MockConfigEntry(domain=DOMAIN, data=DATA)
     entry.add_to_hass(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    values = _clicks_confirm(result)
-    result["data_schema"](values)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], values)
+    result = await set_options(hass, entry.entry_id, {})
     assert result["type"] is FlowResultType.CREATE_ENTRY, result.get("errors")
+    from custom_components.axos_energy.config_flow import OPTION_MENU
+    flow = hass.config_entries.options
+    for section in [s for s in OPTION_MENU if s != "save"]:
+        r = await flow.async_init(entry.entry_id)
+        r = await flow.async_configure(r["flow_id"], {"next_step_id": section})
+        assert len(r["data_schema"].schema) <= 5, (section, len(r["data_schema"].schema))
 
 
 async def test_fees_and_wear_can_be_changed_later_and_reach_the_planner(hass: HomeAssistant) -> None:
     from homeassistant.data_entry_flow import FlowResultType
+    from tests.options_helper import set_options
     hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": [], "raw_tomorrow": []})
     entry = MockConfigEntry(domain=DOMAIN, data=DATA)
     entry.add_to_hass(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    values = _clicks_confirm(result)
-    values.update({"buy_trade_fee_sek_kwh": 0.068, "grid_transfer_ex_vat_sek_kwh": 0.21, "energy_tax_inc_vat_sek_kwh": 0.45,
-                   "sell_deduction_sek_kwh": 0.126, "sell_grid_benefit_sek_kwh": 0.036, "degradation_sek_per_kwh": 0.1})
+    values = {"buy_trade_fee_sek_kwh": 0.068, "grid_transfer_ex_vat_sek_kwh": 0.21, "energy_tax_inc_vat_sek_kwh": 0.45,
+              "sell_deduction_sek_kwh": 0.126, "sell_grid_benefit_sek_kwh": 0.036, "degradation_sek_per_kwh": 0.1}
+    import voluptuous as vol
     from homeassistant.data_entry_flow import InvalidData
-    with pytest.raises(InvalidData):                                    # över 2 kr/kWh stoppas redan av fältet självt
-        await hass.config_entries.options.async_configure(result["flow_id"], {**values, "degradation_sek_per_kwh": 5.0})
-    bad = await hass.config_entries.options.async_configure(result["flow_id"], {**values, "buy_trade_fee_sek_kwh": 21.04})
+    with pytest.raises((InvalidData, vol.Invalid)):                     # över 2 kr/kWh stoppas redan av fältet självt
+        await set_options(hass, entry.entry_id, {**values, "degradation_sek_per_kwh": 5.0}, sections=["sell"])
+    bad = await set_options(hass, entry.entry_id, {**values, "buy_trade_fee_sek_kwh": 21.04}, sections=["fees"])
     assert bad["errors"] == {"base": "implausible_fee"}
-    ok = await hass.config_entries.options.async_configure(result["flow_id"], values)
+    ok = await set_options(hass, entry.entry_id, values, sections=["fees", "sell"])
     assert ok["type"] is FlowResultType.CREATE_ENTRY
     conf = {**entry.data, **entry.options}
     cfg = {k: float(conf[k]) for k in __import__("custom_components.axos_energy.core.planner", fromlist=["x"]).DEFAULTS if k in conf}

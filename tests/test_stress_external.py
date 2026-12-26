@@ -74,3 +74,22 @@ def test_external_followup_suite_only_known_choices_remain(tmp_path):
     report = json.loads(out.read_text())
     failing = {c["name"] for c in report["cases"] if c["status"] != "PASS"}
     assert failing <= KNOWN_FOLLOWUP, sorted(failing - KNOWN_FOLLOWUP)
+
+
+KNOWN_BRAND = {
+    # SolaX fjärrstyrning har inget tillstånd att läsa tillbaka; laddvakten märker en laddning som uteblir.
+    "SolaX ignored trigger detectable even when local configuration looks correct",
+    # Märken utan effektstyrning laddar med full effekt; planen räknas om var 15:e minut och säkringen skyddas.
+    "No power-control mode cannot execute a partial optimizer plan exactly",
+}
+
+
+def test_external_brand_suite_only_known_limitations_remain(tmp_path):
+    out = tmp_path / "brands.json"
+    subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "stress" / "brand_harness.py"),
+                    str(ROOT / "custom_components" / "axos_energy"), "--json", str(out)],
+                   capture_output=True, text=True, timeout=600, cwd=str(tmp_path))
+    report = json.loads(out.read_text())
+    failing = {c["name"] for c in report["cases"] if c["status"] != "PASS"}
+    assert failing <= KNOWN_BRAND, sorted(failing - KNOWN_BRAND)
+    assert not any(k.endswith("overshoot") for k in report["randomized"]["adjustable_cuts"]["counts"])

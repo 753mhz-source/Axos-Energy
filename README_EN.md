@@ -31,8 +31,10 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 
 **Safety**
 - Starts in **shadow mode**: AXOS plans and shows the plan, and only controls the inverter when you turn on *Styr batteriet* (Control battery).
-- On errors AXOS releases the inverter to its normal mode, and keeps retrying the release until it goes through.
+- On errors AXOS releases the inverter to its normal mode, and keeps retrying the release until the inverter confirms it.
 - Checks that the inverter actually carried out each command, and reports it if not. *New in 3.3.0; tested in simulation.*
+- If the house load or phase measurements disappear, the last limit is kept and you are notified; with only some phases visible, or no measurements at startup, AXOS does not charge from the grid. Brands that cannot set the charge power only charge when full power fits under the fuse.
+- Your own inverter settings that AXOS changes are saved first and restored when control is turned off, also after a restart.
 - Writes to the inverter only when something must change (about 18 writes per day in simulation), to protect the inverter's memory.
 - Resumes control by itself after a Home Assistant restart, if control was on before (confirmed on real hardware).
 
@@ -50,7 +52,7 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 ## Installation
 
 1. *Settings → Marketplace → Add from link*, enter `753mhz-source/Axos-Energy` (type: Integration). Install AXOS Energy and restart Home Assistant.
-2. *Settings → Devices & services → Add integration → AXOS Energy* and follow the guide: inverter, sensors, battery, fees, main fuse, capacity tariff.
+2. *Settings → Devices & services → Add integration → AXOS Energy* and follow the guide: inverter, sensors, battery, main fuse, capacity tariff and fees. Every page has at most five questions and shows how many steps are left. Later changes are made under *Configure*, a menu of short sections saved with *Save and close*.
 3. Run in shadow mode for about a week, then turn on *Styr batteriet*.
 
 The user interface is in Swedish.

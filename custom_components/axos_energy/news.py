@@ -11,7 +11,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-WHERE = "Inställningar → Enheter och tjänster → AXOS Energy → Konfigurera"
+WHERE = "Inställningar → Enheter och tjänster → AXOS Energy → Konfigurera → Effektavgift"
 
 # (nyckel, gäller när, rubrik, text). Nyckeln visas en gång per installation.
 NEWS: list[tuple[str, Callable[[dict[str, Any]], bool], str, str]] = [
@@ -19,7 +19,7 @@ NEWS: list[tuple[str, Callable[[dict[str, Any]], bool], str, str]] = [
      lambda conf: not conf.get("peak_enabled"),
      "Nytt i AXOS: effektavgift",
      "AXOS kan nu kapa effekttoppar. Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens "
-     "högsta timmar, fyller du i deras regler under " + WHERE + " (avsnittet Effektavgift): pris per kW, antal "
+     "högsta timmar, fyller du i deras regler under " + WHERE + ": pris per kW, antal "
      "toppar, en per dygn, vardagar och timmar, nattandel och en egen maxnivå. Reglerna står på nätbolagets "
      "webbplats, och du kan ändra dem när som helst om nätbolaget ändrar sig. Har du ingen effektavgift behöver du "
      "inte göra något."),

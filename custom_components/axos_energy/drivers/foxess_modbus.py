@@ -38,7 +38,9 @@ CONFIRM_S = 45          # så länge efter en skrivning som växelriktarens verk
 
 def _same_value(a: object, b: object) -> bool:
     try:
-        return abs(float(a) - float(b)) <= 0.51          # type: ignore[arg-type]
+        x, y = float(a), float(b)                         # type: ignore[arg-type]
+        # Relativ tolerans: en procentnivå får avrundas en halv enhet, en effekt i kW bara ett par procent.
+        return abs(x - y) <= max(0.051, abs(y) * 0.01) if abs(y) < 20 else abs(x - y) <= max(0.51, abs(y) * 0.01)
     except (TypeError, ValueError):
         return str(a) == str(b)
 
@@ -97,6 +99,10 @@ class FoxessModbusDriver(Driver):
             self._expect[entity] = (wanted, prev[1] if prev and _same_value(prev[0], wanted) else now)
         _LOGGER.info("Skrev %s = %s", key, wanted)
         return True
+
+    def awaiting_confirmation(self) -> bool:
+        """Finns det skrivningar som växelriktaren inte har bekräftat än?"""
+        return bool(self._expect)
 
     def unconfirmed(self) -> str | None:
         """Har växelriktaren genomfört det AXOS skrev? foxess_modbus visar det skrivna värdet i 5 sekunder och
@@ -165,6 +171,11 @@ class FoxessModbusDriver(Driver):
         level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
                                force=self._raises_floor(level))
+        if self.e.min_soc_on_grid in self._expect:
+            # Golvet är nyss skrivet och inte bekräftat än: sälj inte förrän växelriktaren visat att det fastnat,
+            # annars kan batteriet tömmas på nätet. Till dess Self Use med samma golv.
+            await self._set_mode(SELF_USE)
+            return
         await self._set_mode(FEED_IN)
 
     def _raises_floor(self, level: float) -> bool:

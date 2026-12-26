@@ -528,12 +528,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._ev_release_retry = charger
                 self.async_update_listeners()
             return
-        self._ev_release_retry = None
         if self.ev_charger:
             return
         reason = self._ev_refusal()
         if reason:
-            raise ServiceValidationError(reason)
+            raise ServiceValidationError(reason)        # nekat: ett väntande släpp av laddboxen ligger kvar
+        self._ev_release_retry = None
         charger = EvChargerControl(self.hass, self.conf[CONF_EV_SWITCH_ENTITY],
                                    Store(self.hass, 1, f"axos_energy_ev_charger_{self.entry.entry_id}"))
         await charger.async_load()
@@ -706,7 +706,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.controller:
                 controller, self.controller = self.controller, None
                 await controller.release()
-                if controller.release_pending:
+                if controller.release_pending or controller.verifying_release:
                     # Släppet gick inte igenom (t.ex. Modbus nere): försök igen var femte minut tills det går.
                     self._release_retry = controller
                 self.async_update_listeners()
@@ -714,9 +714,9 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.controller:
             return
         reason = self._refusal()
-        self._release_retry = None                      # en ny styrning tar över växelriktaren: inget gammalt släpp
         if reason:
-            raise ServiceValidationError(reason)
+            raise ServiceValidationError(reason)        # nekat: ett väntande släpp ligger kvar och försöker
+        self._release_retry = None                      # en ny styrning tar över växelriktaren: inget gammalt släpp
         cfg = self._planner_cfg()
         if self.conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD:
             driver = FoxessCloudDriver(
@@ -895,7 +895,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._release_retry is not None:
             # Styrningen gav upp men växelriktaren kunde inte släppas då: försök igen tills det går (var femte minut)
             await self._release_retry.tick(now, None, soc_pct=None, load_kw=0.0, ev_kw=None)
-            if not self._release_retry.release_pending:
+            if not self._release_retry.release_pending and not self._release_retry.verifying_release:
                 self._release_retry = None
         try:
             await self._peak_tick(now)

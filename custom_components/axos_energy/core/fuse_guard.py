@@ -76,6 +76,8 @@ class FuseGuard:
             # är överbelastat. Är de borta en timme säger AXOS till (lost), så att givaren kan lagas.
             if self._seen is None or now - self._seen > timedelta(minutes=self.stale_min):
                 self.house_over, self._calm_since = False, None
+            if self._seen is None:
+                self.cap_kw = 0.0          # inga mätvärden alls ännu (t.ex. vid uppstart): ingen nätladdning förrän huset syns
             return self.cap_kw
         self._seen = now
         self.house_over = room < 0

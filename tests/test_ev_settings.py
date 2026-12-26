@@ -261,8 +261,8 @@ async def test_options_form_saves_and_rejects_bad_window(hass: HomeAssistant):
             "solar_losses_pct": 14, "quiet_hours": False, "quiet_start_h": 22, "quiet_end_h": 6,
             "ev_max_price": 1.5, "ev_window_on": True, "ev_window_start": "22:00:00", "ev_window_end": "06:00:00",
             "ev_weekend_on": True, "ev_ready_weekend": "09:30:00", "ev_margin_min": 45}
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    bad = await hass.config_entries.options.async_configure(result["flow_id"], {**base, "ev_window_end": "22:00:00"})
+    from tests.options_helper import set_options
+    bad = await set_options(hass, entry.entry_id, {**base, "ev_window_end": "22:00:00"})
     assert bad["type"] == "form" and bad["errors"] == {"base": "ev_window_same"}
-    ok = await hass.config_entries.options.async_configure(result["flow_id"], base)
+    ok = await set_options(hass, entry.entry_id, base)
     assert ok["type"] == "create_entry" and ok["data"]["ev_max_price"] == 1.5 and ok["data"]["ev_ready_weekend"] == "09:30:00"

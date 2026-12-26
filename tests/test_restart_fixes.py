@@ -12,7 +12,7 @@ from tests.test_control_switch import SWITCH, inverter, setup
 MODES = {"options": ["Self Use", "Force Charge", "Feed-in First", "Back-up"]}
 
 
-async def test_turning_off_during_an_outage_keeps_trying_until_released(hass: HomeAssistant):
+async def test_turning_off_during_an_outage_keeps_trying_until_released(hass: HomeAssistant, freezer):
     selects = async_mock_service(hass, "select", "select_option")
     async_mock_service(hass, "number", "set_value")
     entry = await setup(hass)
@@ -26,6 +26,10 @@ async def test_turning_off_during_an_outage_keeps_trying_until_released(hass: Ho
     selects.clear()
     await coord.async_control_tick()
     assert any(c.data.get("option") == "Self Use" for c in selects)
+    assert coord._release_retry is not None                                       # 3.4.1: väntar på bekräftelse
+    hass.states.async_set("select.foxess_modbus_work_mode", "Self Use", MODES)   # växelriktaren genomförde det
+    freezer.tick(timedelta(seconds=50))
+    await coord.async_control_tick()
     assert coord._release_retry is None
 
 

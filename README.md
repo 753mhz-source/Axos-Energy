@@ -93,9 +93,9 @@ Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
 ## Installation
 
 1. *Inställningar > Marketplace > Lägg till från länk* och skriv `753mhz-source/Axos-Energy` (typ: Integration). Installera AXOS Energy och starta om Home Assistant. Har du Home Assistant 2026.10 eller äldre lägger du i stället till `https://github.com/753mhz-source/Axos-Energy` som anpassat arkiv i HACS.
-2. *Inställningar > Enheter och tjänster > Lägg till integration > AXOS Energy* och följ guiden: växelriktare, sensorer, batteri, avgifter, huvudsäkring.
+2. *Inställningar > Enheter och tjänster > Lägg till integration > AXOS Energy* och följ guiden: växelriktare, sensorer, batteri, huvudsäkring, effektavgift och avgifter. Varje sida har högst fem frågor och visar hur många steg som är kvar. AXOS har gissat det mesta, så oftast kontrollerar du bara och trycker Skicka.
 3. Läs sista sidan i guiden ("Klart – läs detta"). Kör i skuggläge en vecka.
-4. Under *Konfigurera* finns solkälla, billaddning, notiser och övriga val.
+4. Under *Konfigurera* finns en meny med korta avdelningar: avgifter, batteri, huvudsäkring, effektavgift, sol, billaddning, jämförelse och notiser. Ändringarna sparas när du väljer *Spara och stäng*.
 
 Förvalen är försiktiga. Vill du läsa ut avgifterna ur din elfaktura finns en färdig hjälp i [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md).
 
@@ -250,15 +250,19 @@ AXOS är byggt så att ett fel leder till växelriktarens vanliga läge.
 
 - **Skuggläge som standard.** Styrningen börjar när du slår på den.
 - **Gammal plan:** blir planen äldre än 20 minuter släpper AXOS växelriktaren till normalläge.
-- **Växelriktaren svarar inte:** efter tre fel i rad pausar AXOS styrningen, larmar och släpper växelriktaren till normalläge. Behövs flera försök gör AXOS ett nytt var femte minut tills det lyckas.
+- **Växelriktaren svarar inte:** efter tre fel i rad pausar AXOS styrningen, larmar och släpper växelriktaren till normalläge. Behövs flera försök gör AXOS ett nytt var femte minut tills det lyckas, och tar sedan tillbaka styrningen av sig själv.
+- **Växelriktaren gör inte som den blivit tillsagd:** 45 sekunder efter varje skrivning jämför AXOS vad växelriktaren faktiskt står på med vad AXOS skrev (det kostar inga extra skrivningar). Har kommandot inte fastnat visas det som fel, och efter tre rundor i rad släpper AXOS växelriktaren och försöker igen senare. FoxESS Cloud läses tillbaka direkt efter varje ändring.
 - **Trasiga mätvärden** ("unavailable", NaN, orimligt stora eller negativa tal) räknas som saknade. AXOS skriver alltid värden inom det växelriktaren tillåter.
 - **Morgondagens priser dröjer:** AXOS planerar så långt priserna räcker och förlänger planen när de kommer.
-- **Du stänger av styrningen** eller startar om AXOS: växelriktaren släpps till normalläge och en pausad laddbox slås på.
-- **Home Assistant ligger nere:** växelriktaren behåller sitt senaste läge tills Home Assistant kommer tillbaka, och då tar AXOS vid igen. Det beror på att FoxESS Modbus behåller sitt senaste kommando. I simuleringarna kostar ett sådant avbrott högst 3 kr extra per dygn.
+- **Du stänger av styrningen** eller startar om AXOS: växelriktaren släpps till normalläge och en pausad laddbox slås på. Går släppet inte fram, eller ignorerar växelriktaren det, försöker AXOS igen tills det är bekräftat. Var styrningen på före en omstart tar AXOS tillbaka den av sig själv när växelriktaren och planen är klara (upp till 15 minuter).
+- **Home Assistant ligger nere:** FoxESS behåller sitt senaste läge tills Home Assistant kommer tillbaka, och då tar AXOS vid igen. I simuleringarna kostar ett sådant avbrott högst 3 kr extra per dygn. Huawei, SolarEdge och SolaX får kommandon med en tidsgräns och går tillbaka av sig själva.
 - **Lägsta nivån:** batteriet drar lite ström själv (styrning, värme) som inte går genom växelriktaren. AXOS mäter det och fyller på i tid, och hamnar batteriet ändå under lägsta nivån laddas det upp direkt.
-- **Huvudsäkringen:** AXOS följer husets last och sänker batteriets laddning innan säkringen blir överbelastad, och låter batteriet hjälpa huset när ingen laddning ryms. Med ström eller effekt per fas (Konfigurera, AXOS föreslår FoxESS egna sensorer) skyddas varje fas, annars räknar AXOS på husets totala effekt. Skyddet reagerar så fort lasten ändras.
+- **Huvudsäkringen:** AXOS följer husets last och sänker batteriets laddning innan säkringen blir överbelastad, och låter batteriet hjälpa huset när ingen laddning ryms. Med ström eller effekt per fas (Konfigurera, AXOS föreslår FoxESS egna sensorer) skyddas varje fas, annars räknar AXOS på husets totala effekt. Skyddet reagerar så fort lasten ändras. En sänkning går alltid direkt till växelriktaren, och laddeffekten avrundas alltid nedåt. Försvinner mätvärdena ligger den senaste gränsen kvar och du får en notis efter en timme. Syns bara en del av faserna, eller inga mätvärden alls vid uppstart, laddar AXOS inte från nätet förrän huset syns. Märken som inte kan styra laddeffekten laddar bara när hela effekten ryms.
 - **Batteriet laddar inte trots kommando:** har AXOS beordrat nätladdning i sammanlagt en halvtimme men batterinivån står still, får du en avisering. Vanliga orsaker är att växelriktarens fjärrstyrning eller arbetsläge inte är aktiverat, ett larm i växelriktaren eller ett batteri som är för kallt för att ta emot laddning.
 - **Något annat ändrar växelriktaren** (appen, molnet, en automation eller ett annat styrsystem): efter tre ändringar inom en timme skriver AXOS högst var femtonde minut och säger till, så att två system inte slåss om växelriktaren.
+- **Sälj till nätet (Feed-in First)** slås på först när växelriktaren bekräftat att batteriets lägsta nivå ligger på nuvarande nivå, så att batteriet inte töms på nätet.
+- **Växelriktarens minne:** AXOS skriver bara när något ska ändras, och aldrig samma sak oftare än en gång i minuten. Ett vanligt dygn blir det ungefär 18 skrivningar med FoxESS (4–28 beroende på märke, se [docs/MARKEN.md](docs/MARKEN.md)).
+- **Dina egna inställningar** som AXOS ändrar (till exempel urladdningsgräns eller reservnivå hos vissa märken) sparas innan de ändras och ställs tillbaka när styrningen stängs av, även efter en omstart.
 - **API-nycklar** sparas i Home Assistants egen konfiguration.
 
 ## Testat med
@@ -269,7 +273,7 @@ En ärlig lista över vad som är provat. Har du en annan anläggning, hör gär
 |---|---|---|---|
 | FoxESS | Modbus (`foxess_modbus`) | 15,6 kWh | Styr batteriet sedan december 2026. Bekräftat på riktig hårdvara: nätladdning (växelriktaren går till Force Charge med den begärda effekten), spara batteriet (Self Use med lägsta nivå på nuvarande nivå), att planen laddar på de billigaste kvartarna och låter bli när prisskillnaden inte täcker förluster och slitage, att styrningen slår på sig själv efter en omstart, att maxeffektens inlärning klättrar uppåt (7,5 → 7,9 kW första natten), skyddsnätet som laddar upp batteriet när det hamnat under lägsta nivån (från 6 % till 10 %) och flytten från HEOS till AXOS. Nästa att bekräfta: drift över längre tid och säkringsskyddet vid hög last på en fas. |
 | FoxESS H3 | FoxESS Cloud | ca 16,6 kWh | Nattladdning och hold med en tidigare version. Den aktuella versionen är inte provad där än. |
-| Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen, GivEnergy | Respektive integration i Home Assistant | – | Byggda i 3.4.0 efter integrationernas källkod och testade mot låtsasenheter. **Inte provade på en riktig anläggning än.** Se [docs/MARKEN.md](docs/MARKEN.md). |
+| Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen, GivEnergy | Respektive integration i Home Assistant | – | Byggda i 3.4.0 efter integrationernas källkod, rättade i 3.4.1 efter ett fristående test, och testade mot låtsasenheter med 30 slumpade dygn per märke. **Inte provade på en riktig anläggning än.** Se [docs/MARKEN.md](docs/MARKEN.md). |
 
 **Provat i simulering och med låtsasenheter (hela sviten, drygt 1 400 tester):** en simulator som kör hela dygn med den riktiga planeraren och styrningen över olika priskurvor (svenska, platta, negativa, spikiga, stigande), olika väder (perfekt, mulet, prognos som slår fel åt båda hållen, helt mörkt), årstider, hus och batterier av olika storlek, avbrott i planeringen, sena morgondagspriser, växelriktare som slutar svara och kommer tillbaka, samt Home Assistant som ligger nere i timmar. En simulering minut för minut har riktig fysik för växelriktare och batteri: omvandlingsförlust, uppstartstid, batterier som bromsar mot fullt (mjukt eller i trappsteg), kyla, brus, batterinivå som släpar eller hoppar, kommandon som når fram flera minuter sent via moln, skrivningar som nekas, batterier som vaknar långsamt, sensorer som fastnar och en växelriktare som tar emot kommandon men aldrig laddar, för tolv påhittade batterier från 5 till 20 kWh. En "kaosapa" ger varje sensor slumpvärden och kontrollerar att Home Assistant alltid får ett ordnat svar och att allt som skrivs håller sig inom tillåtna gränser. Testerna kräver bland annat att AXOS i simuleringen som mest blir någon krona dyrare än ett hus med vanlig Self Use när solprognosen stämmer, att en felaktig solprognos kostar högst 6 kr den sämsta dagen (i snitt högst en krona), och att ett simulerat vinterdygn med pristoppar sparar mer än 10 kr. Det är en modell, och riktiga anläggningar kan avvika.
 
@@ -339,10 +343,11 @@ Allt nedan ställer du in under AXOS → Konfigurera. Önskemålen är **mjuka**
 | Mapp | Innehåll |
 |---|---|
 | `custom_components/axos_energy/core/` | Planeraren, prognoser och inlärning som ren Python, fristående från Home Assistant |
-| `custom_components/axos_energy/drivers/` | Växelriktardrivrutiner: FoxESS via Modbus, FoxESS Cloud och generell (via entiteter) |
+| `custom_components/axos_energy/drivers/` | Växelriktardrivrutiner: FoxESS via Modbus, FoxESS Cloud, elva märken till i `brands.py` och generell (via entiteter) |
 | `custom_components/axos_energy/` | Integrationen: guide, plansensor, styrning, billaddning, diagnostik |
 | `tests/` | Tester: `pip install -r requirements-dev.txt && python -m pytest tests`. Snabbtest (under en minut): `python -m pytest -m "not slow"`. Hela sviten med de långa simuleringarna: `AXOS_FULL=1 python -m pytest tests`. `tests/facit/` har facit för varje test och exakta simuleringssiffror, och `python -m tests.golden check <facit>` jämför mot dem. |
-| `docs/` | Arkitektur och hjälp att läsa ut avgifter ur fakturan |
+| `tests/stress/` | Fristående stresstester som en utomstående skrivit mot AXOS (riktade fall, slumpade beslut, ett simulerat driftår, märkestester). De körs i vår egen svit, och bara kända och beskrivna begränsningar får underkännas. |
+| `docs/` | Arkitektur, [märken](docs/MARKEN.md), [jämförelse med EMHASS](docs/AXOS-vs-EMHASS.md) och hjälp att läsa ut avgifter ur fakturan |
 
 **Frågor och idéer:** kortet *Frågor och idéer* på fliken MER öppnar ett färdigt ärende på GitHub (fråga, idé eller fel) med AXOS-versionen ifylld. Du kan också skapa ett ärende direkt på GitHub.
 

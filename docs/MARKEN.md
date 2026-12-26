@@ -2,7 +2,7 @@
 
 **Testat på riktig hårdvara:** FoxESS via Modbus. FoxESS Cloud med en tidigare version.
 
-**Byggt men inte provat på en riktig anläggning än** (3.4.0): alla märken nedan. Drivrutinerna är skrivna efter källkoden till respektive Home Assistant-integration: hur den namnger sina entiteter och vad den skriver till växelriktaren. De är testade mot låtsasenheter som beter sig likadant, med slumpade dygn, avbrott, tysta fel och säkringsgränser (över 400 tester). Riktiga växelriktare kan bete sig annorlunda.
+**Byggt men inte provat på en riktig anläggning än** (3.4.0, rättat i 3.4.1): alla märken nedan. Drivrutinerna är skrivna efter källkoden till respektive Home Assistant-integration: hur den namnger sina entiteter och vad den skriver till växelriktaren. De är testade mot låtsasenheter som beter sig likadant, med slumpade dygn, avbrott, tysta fel och säkringsgränser (över 400 tester). Riktiga växelriktare kan bete sig annorlunda.
 
 **Har du något av märkena?** Kör AXOS i skuggläge, slå på styrningen när du följer med, och hör av dig med diagnostikfilen. Då kan märket flyttas till "testat".
 
@@ -13,7 +13,7 @@ AXOS hittar entiteterna själv på slutet av entitets-id:t, så enhetens namn sp
 | FoxESS (testat) | `foxess_modbus` | Force Charge med effekt | Self Use med lägsta nivå | Ja |
 | FoxESS Cloud | FoxESS Cloud (AXOS egen) | Laddfönster | Lägsta nivå | Nej |
 | Huawei SUN2000 + LUNA2000 | `huawei_solar` (wlcrs) | Tjänsten forcible_charge, 30 minuter åt gången | Maximum discharging power = 0 W | Ja |
-| Sungrow SH | `sungrow_modbus` (mkaiser) | EMS-läge forced + charge med effekt | Forced + stop | Ja |
+| Sungrow SH | `sungrow_modbus` (mkaiser eller MHultman, samma entitetsnamn; RT-modellernas effektenhet ska bekräftas) | EMS-läge forced + charge med effekt | Forced + stop | Ja |
 | SolarEdge med batteri | `solaredge_modbus_multi` | Remote Control: Charge from Solar Power and Grid, med Storage Charge Limit | Remote Control: Charge from Solar Power | Ja |
 | GoodWe | `goodwe` (inbyggd) | Läget eco_charge | Urladdningsdjup (DoD) = 100 − nivå | Nej |
 | SolaX Gen4–Gen6 | `solax_modbus` (wills106) | Fjärrstyrning: Enabled Battery Control med effekt | Enabled No Discharge | Ja |
@@ -41,6 +41,15 @@ AXOS hittar entiteterna själv på slutet av entitets-id:t, så enhetens namn sp
 | sonnen | 28 (börvärden i arbetsminnet, inte det beständiga minnet) |
 
 **Inte byggt än:** Growatt, Sofar, Solis och AlphaESS (de har olika styrregister per modell i `solax_modbus`, och behöver en testare per modell), samt Fronius, SMA och Kostal, vars integrationer i Home Assistant inte kan styra batteriets laddning från nätet. Har du något av dem fungerar "Annan växelriktare" om din integration har en väljare för arbetsläge.
+
+**Så hittar AXOS rätt enhet (3.4.1):** bara entiteter från den valda integrationen i Home Assistants register räknas, och alla måste höra till samma enhet. Har du två växelriktare, eller en annan integration med liknande namn, blandas de aldrig. Innan styrningen får slås på kontrolleras att alla lägen som behövs finns.
+
+**Det AXOS ändrar ställs tillbaka:** brukarens egna värden sparas en gång, innan AXOS ändrar något, och finns kvar över omstarter (Huawei och Victron: urladdningseffekten, även "obegränsat"; Enphase och Tesla: reservnivån och om nätladdning var på). Deye: varje program AXOS har ändrat ställs tillbaka, inte bara det som gäller just nu.
+
+**Kända begränsningar:**
+- SolaX fjärrstyrning går inte att läsa tillbaka. Ignorerar växelriktaren kommandot märker laddvakten att batteriet inte laddar, efter en stund.
+- Märken utan effektstyrning laddar med full effekt även när planen säger mindre. Planen räknas om var 15:e minut, och säkringen och effektavgiften skyddas, men energin per kvart blir inte exakt som planerat.
+- Begär säkringsskyddet mindre än växelriktarens lägsta tillåtna laddeffekt laddar AXOS inte alls.
 
 **Särskilda förbehåll:**
 - **Deye/Sunsynk:** Time of Use måste vara på och programmens tider satta. AXOS ändrar bara programmet som gäller just nu.

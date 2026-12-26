@@ -8,6 +8,29 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.5.0 (2026-12-26)
+
+- **Lugnare installationsguide:** högst fem frågor per sida, och "Steg 4 av 9" högst upp så att man ser hur långt det är kvar. Batteriet, effektavgiften och avgifterna är uppdelade på korta sidor. Har du ingen effektavgift hoppar guiden över de sidorna. Effektavgiftens regler kontrolleras tillsammans på sista sidan.
+- **Konfigurera är en meny** med korta avdelningar (avgifter, såld el, batteri, huvudsäkring, effektavgift, sol, bil och laddbox, laddregler, tider, sol och billig el, fler bilar, jämförelse, notiser) i stället för en sida med ett sjuttiotal fält. Ändringarna samlas och sparas med "Spara och stäng". Menyn visar hur många värden som är ändrade men inte sparade.
+- Innehåller också rättningarna i 3.4.1.
+
+## 3.4.1 (2026-12-26)
+
+Rättningar efter ett fristående test av de nya märkena (38 av 40 godkända nu mot 23; de två som återstår är kända begränsningar) och av kontrollen av kommandon.
+
+- **Rätt enhet:** AXOS tar bara entiteter från den valda integrationen och alla från samma enhet. Tidigare kunde en annan växelriktare eller integration med liknande namn väljas.
+- **Kontroll innan styrningen slås på:** att alla lägen finns, att Deyes alla program är kompletta och att Huawei-batteriets enhet hittas.
+- **Brukarens inställningar ställs tillbaka,** sparade över omstarter: Victrons urladdningseffekt (även obegränsat, −1), Enphase och Teslas reservnivå och nätladdning. Deye: alla program AXOS ändrat ställs tillbaka, så att ingen nätladdning till 100 % ligger kvar i ett program som upprepas varje dag.
+- **Lägsta tillåtna laddeffekt:** begär säkringsskyddet mindre än växelriktaren tar emot laddar AXOS inte alls, i stället för att skriva växelriktarens lägsta värde.
+- **Huawei:** varje sänkning av effekten skickas (tidigare inte sänkningar under 100 W), och en laddning som pågick före en omstart stoppas.
+- **GoodWe och andra utan effektstyrning:** när säkringen stoppar laddningen medan bilen laddar hålls batteriet för bilen.
+- **Ett släpp kontrolleras:** ignorerar växelriktaren avstängningen görs den om tills den fastnar.
+- **Kontrollen av kommandon** har en relativ tolerans: en ignorerad sänkning på 0,4 kW räknas inte längre som genomförd.
+- **Nekad påslagning** glömmer inte ett tidigare väntande släpp (batteri och laddbox).
+- **Uppstart utan mätvärden:** ingen nätladdning förrän säkringsskyddet ser husets last.
+- **Feed-in First** slås på först när växelriktaren bekräftat golvet.
+- Sungrow-drivrutinen fungerar med både mkaiser- och MHultman-integrationen.
+
 ## 3.4.0 (2026-12-26)
 
 - **Elva märken till:** Huawei (huawei_solar), Sungrow (sungrow_modbus), SolarEdge (solaredge_modbus_multi), GoodWe (inbyggd), SolaX Gen4–Gen6 (solax_modbus, fjärrstyrning), Deye/Sunsynk (solarman, Time of Use), Victron ESS, Enphase (inbyggd), Tesla Powerwall (teslemetry), sonnenBatterie och GivEnergy (GivTCP). Drivrutinerna är skrivna efter källkoden till respektive integration och testade mot låtsasenheter, men **ingen är provad på en riktig anläggning än**. Se docs/MARKEN.md för hur varje märke styrs och vad som är osäkert.

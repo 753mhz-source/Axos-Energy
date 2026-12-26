@@ -31,11 +31,19 @@ from .guard import WriteGuard
 _LOGGER = logging.getLogger(__name__)
 
 
+def _ends(entity_id: str, ending: str) -> bool:
+    obj = entity_id.split(".", 1)[1]
+    return obj == ending or obj.endswith("_" + ending)
+
+
 class EntityDriver(FoxessModbusDriver):
-    """Gemensam grund: hittar entiteter på slutet av id:t och skriver dem med skrivskydd och kontroll."""
+    """Gemensam grund: hittar entiteter från rätt integration och enhet, och skriver dem med skrivskydd och kontroll."""
 
     brand = ""
     integration = ""                       # Home Assistant-integrationen som skapar entiteterna
+    PLATFORMS: tuple[str, ...] = ()         # integrationens namn i entitetsregistret (om annat än integration)
+    REQUIRED_OPTIONS: dict[str, tuple[str, ...]] = {}   # lägen som måste finnas för att AXOS ska kunna styra
+    POWER_ROLE: str | None = None           # talet med laddeffekten (för lägsta tillåtna effekt)
     capabilities: frozenset[str] = frozenset()
     power_control = True                   # kan laddeffekten styras?
     can_hold = True
@@ -48,24 +56,105 @@ class EntityDriver(FoxessModbusDriver):
         super().__init__(hass, entry_id, min_soc_pct=min_soc_pct, max_soc_pct=max_soc_pct,
                          max_power_kw=max_power_kw, guard=guard)
         self._ids: dict[str, str] = {}
-        self._in_charge = False             # senaste lyckade kommandot var laddning från nätet
+        self._device: str | None = None
+        self._changed_any = False
+        # Senaste kommandot var laddning från nätet. Okänt vid start räknas som ja: växelriktaren kan stå kvar i en
+        # laddning sedan före omstarten, och första släppet ska då gå fram.
+        self._in_charge = True
+
+    # --- det AXOS ändrat och ska ställa tillbaka, sparat över omstarter ---
+    async def _bload(self) -> dict:
+        if getattr(self, "_bdata", None) is None:
+            self._bdata = dict(await self._store.async_load() or {})
+        return self._bdata
+
+    async def _remember(self, key: str, value: Any) -> None:
+        data = await self._bload()
+        if key not in data and value is not None:
+            data[key] = value
+            await self._store.async_save(data)
+
+    async def _recall(self, key: str) -> Any:
+        return (await self._bload()).get(key)
+
+    async def _forget(self, key: str) -> None:
+        data = await self._bload()
+        if key in data:
+            del data[key]
+            await self._store.async_save(data)
+
+    @property
+    def platforms(self) -> tuple[str, ...]:
+        return self.PLATFORMS or (self.integration,)
+
+    @property
+    def min_power_kw(self) -> float:
+        """Lägsta laddeffekt växelriktaren tar emot. En lägre gräns från säkringsskyddet betyder ingen laddning."""
+        role = self.POWER_ROLE
+        if not role or not self.power_control:
+            return 0.0
+        try:
+            st = self._state(self.ent(role))
+            return max(0.0, float(st.attributes.get("min", 0) or 0)) / 1000
+        except (DriverError, TypeError, ValueError):
+            return 0.0
 
     # --- hitta entiteter ---------------------------------------------------------------------------------------
     def _find(self, role: str) -> str | None:
+        """Hitta entiteten för en roll: bara bland den valda integrationens entiteter (Home Assistants register),
+        och alla roller från samma enhet. Så kan AXOS aldrig skriva till en annan växelriktare eller integration."""
         if role in self._ids and self.hass.states.get(self._ids[role]) is not None:
             return self._ids[role]
         spec = self.REQUIRED.get(role) or self.OPTIONAL.get(role)
         if not spec:
             return None
         domain, endings = spec
-        ids = sorted(s.entity_id for s in self.hass.states.async_all(domain))
+        reg = er.async_get(self.hass)
+        entries = [e for e in list(getattr(reg, "entities", {}).values())
+                   if e.entity_id.split(".", 1)[0] == domain and getattr(e, "platform", None) in self.platforms
+                   and not getattr(e, "disabled_by", None)]
+        entries = [e for e in entries if self.hass.states.get(e.entity_id) is not None]   # måste också synas
+        if entries and self._device is None:
+            self._device = self._complete_device(reg)
+        if entries:
+            for ending in endings:
+                hits = [e for e in entries if _ends(e.entity_id, ending)]
+                if self._device is not None:
+                    hits = [e for e in hits if getattr(e, "device_id", None) in (self._device, None)]
+                if hits:
+                    hit = sorted(hits, key=lambda e: e.entity_id)[0]
+                    if self._device is None and getattr(hit, "device_id", None):
+                        self._device = hit.device_id
+                    self._ids[role] = hit.entity_id
+                    return hit.entity_id
+            return None
+        if self._platform_registered(reg):
+            return None                          # integrationen finns i registret men har inte den här entiteten
+        # Inget i registret (t.ex. entiteter från YAML): bara om det finns exakt en som passar.
         for ending in endings:
-            for entity_id in ids:
-                obj = entity_id.split(".", 1)[1]
-                if obj == ending or obj.endswith("_" + ending):
-                    self._ids[role] = entity_id
-                    return entity_id
+            hits = [st.entity_id for st in self.hass.states.async_all(domain) if _ends(st.entity_id, ending)]
+            if len(hits) == 1:
+                self._ids[role] = hits[0]
+                return hits[0]
+            if len(hits) > 1:
+                return None                      # flera möjliga: gissa inte
         return None
+
+    def _complete_device(self, reg: Any) -> str | None:
+        """Den enhet som har alla entiteter som krävs (så att två växelriktare aldrig blandas)."""
+        all_entries = [e for e in list(getattr(reg, "entities", {}).values())
+                       if getattr(e, "platform", None) in self.platforms and not getattr(e, "disabled_by", None)
+                       and self.hass.states.get(e.entity_id) is not None]
+        devices = sorted({getattr(e, "device_id", None) for e in all_entries} - {None})
+        for device in devices:
+            mine = [e for e in all_entries if getattr(e, "device_id", None) == device]
+            if all(any(e.entity_id.split(".", 1)[0] == dom and any(_ends(e.entity_id, x) for x in ends) for e in mine)
+                   for dom, ends in self.REQUIRED.values()):
+                return device
+        return None
+
+    def _platform_registered(self, reg: Any) -> bool:
+        return any(getattr(e, "platform", None) in self.platforms for e in list(getattr(reg, "entities", {}).values()))
 
     def ent(self, role: str) -> str:
         entity_id = self._find(role)
@@ -85,6 +174,11 @@ class EntityDriver(FoxessModbusDriver):
             bad = ("unavailable",) if domain == "button" else ("unknown", "unavailable")   # en knapp är "unknown" tills den tryckts
             if st is None or st.state in bad:
                 out.append(entity_id or f"{domain}.…_{endings[0]}")
+                continue
+            need = self.REQUIRED_OPTIONS.get(role)
+            options = st.attributes.get("options") or []
+            if need and options and not set(need) <= set(options):
+                out.append(f"{entity_id} saknar läget {', '.join(sorted(set(need) - set(options)))}")
         return out
 
     # --- skriva ------------------------------------------------------------------------------------------------
@@ -94,17 +188,23 @@ class EntityDriver(FoxessModbusDriver):
         options = st.attributes.get("options") or []
         if options and option not in options:
             raise DriverError(f"{entity_id}: läget '{option}' finns inte (har: {options})")
-        return await self._write(role, "select", "select_option", {"entity_id": entity_id, "option": option},
+        done = await self._write(role, "select", "select_option", {"entity_id": entity_id, "option": option},
                                  st.state, option, force=force)
+        self._changed_any |= bool(done)
+        return done
 
     async def _num(self, role: str, value: float, tolerance: float = 0.0, force: bool = False) -> bool:
-        return await self._set_number(role, self.ent(role), value, tolerance=tolerance, force=force)
+        done = await self._set_number(role, self.ent(role), value, tolerance=tolerance, force=force)
+        self._changed_any |= bool(done)
+        return done
 
     async def _sw(self, role: str, on: bool, force: bool = False) -> bool:
         entity_id = self.ent(role)
         st = self._state(entity_id)
-        return await self._write(role, "switch", "turn_on" if on else "turn_off", {"entity_id": entity_id},
+        done = await self._write(role, "switch", "turn_on" if on else "turn_off", {"entity_id": entity_id},
                                  st.state, "on" if on else "off", force=force)
+        self._changed_any |= bool(done)
+        return done
 
     async def _call(self, key: str, domain: str, service: str, data: dict[str, Any]) -> None:
         """Ett kommando utan tillstånd att jämföra med (tjänst eller knapp). Räknas i dagsbudgeten."""
@@ -168,6 +268,15 @@ class HuaweiSolarDriver(EntityDriver):
     "Maximum discharging power" = 0 W, normalläge med det ursprungliga värdet tillbaka."""
     brand, integration = "Huawei", "huawei_solar"
     REQUIRED = {"discharge_power": ("number", ("maximum_discharging_power",))}
+
+    def missing(self) -> list[str]:
+        out = super().missing()
+        if not out:
+            try:
+                self._device_id()
+            except DriverError as err:
+                out.append(str(err))
+        return out
     DURATION_MIN = 30                       # en laddning i taget gäller så här länge
     RENEW_S = 20 * 60                       # förnyas när den gått så här länge
 
@@ -205,8 +314,8 @@ class HuaweiSolarDriver(EntityDriver):
         now = dt_util.utcnow()
         if self._forcing is not None:
             last_w, since = self._forcing
-            if abs(last_w - watts) < 100 and (now - since).total_seconds() < self.RENEW_S:
-                return                          # pågår redan med samma effekt
+            if 0 <= watts - last_w < 100 and (now - since).total_seconds() < self.RENEW_S:
+                return                          # pågår redan; en sänkning skickas alltid
         await self._call("forcible_charge", "huawei_solar", "forcible_charge",
                          {"device_id": self._device_id(), "duration": self.DURATION_MIN, "power": watts})
         self._forcing, self._in_charge = (watts, now), True
@@ -238,12 +347,16 @@ class HuaweiSolarDriver(EntityDriver):
 
 # ------------------------------------------------------------------------------------------------------------------
 class SungrowDriver(EntityDriver):
-    """Sungrow SH-serien via integrationen sungrow_modbus (mkaiser). EMS-läge "forced" med kommandot charge och
+    """Sungrow SH-serien via integrationen sungrow_modbus (både mkaiser och MHultman använder samma domän och samma
+    entitetsnamn). OBS: Sungrows dokumentation anger procent i stället för W för effektregistret på RT-modellerna;
+    MHultmans integration har sett W på de modeller den provats på. Det måste bekräftas på första RT-anläggningen. EMS-läge "forced" med kommandot charge och
     en effekt i W för laddning, "forced" + stop för att hålla, "self_consumption" för normalläge."""
     brand, integration = "Sungrow", "sungrow_modbus"
     REQUIRED = {"ems": ("select", ("ems_mode",)),
-                "cmd": ("select", ("battery_forced_charge_discharge",)),
-                "power": ("number", ("battery_forced_charge_discharge_power",))}
+                "cmd": ("select", ("battery_forced_charge_discharge", "forced_charge_discharge")),
+                "power": ("number", ("battery_forced_charge_discharge_power", "forced_charge_discharge_power"))}
+    REQUIRED_OPTIONS = {"ems": ("self_consumption", "forced"), "cmd": ("stop", "charge")}
+    POWER_ROLE = "power"
 
     async def grid_charge(self, power_kw: float) -> None:
         watts = math.floor(min(max(power_kw, 0.0), self.max_power_kw) * 10) * 100      # nedåt till hela 100 W
@@ -276,6 +389,10 @@ class SolarEdgeDriver(EntityDriver):
                 "ac_policy": ("select", ("ac_charge_policy",)),
                 "charge_limit": ("number", ("storage_charge_limit",)),
                 "timeout": ("number", ("storage_command_timeout",))}
+    REQUIRED_OPTIONS = {"control": ("Remote Control", "Maximize Self Consumption"),
+                        "command": ("Charge from Solar Power and Grid", "Charge from Solar Power", "Solar Power Only (Off)"),
+                        "default": ("Maximize Self Consumption",), "ac_policy": ("Always Allowed",)}
+    POWER_ROLE = "charge_limit"
     TIMEOUT_S = 7200
     RENEW_S = 3600
 
@@ -324,6 +441,7 @@ class GoodWeDriver(EntityDriver):
     brand, integration = "GoodWe", "goodwe"
     power_control = False
     REQUIRED = {"mode": ("select", ("inverter_operation_mode", "operation_mode"))}
+    REQUIRED_OPTIONS = {"mode": ("general", "eco_charge")}
     OPTIONAL = {"dod": ("number", ("depth_of_discharge_on_grid", "battery_discharge_depth"))}
 
     @property
@@ -358,6 +476,7 @@ class SolaxRemoteDriver(EntityDriver):
                 "power": ("number", ("remotecontrol_active_power",)),
                 "autorepeat": ("number", ("remotecontrol_autorepeat_duration",)),
                 "trigger": ("button", ("remotecontrol_trigger",))}
+    REQUIRED_OPTIONS = {"control": ("Disabled", "Enabled Battery Control", "Enabled No Discharge", "Enabled Feedin Priority")}
     AUTOREPEAT_S = 1800
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -414,9 +533,19 @@ class DeyeSolarmanDriver(EntityDriver):
 
     def missing(self) -> list[str]:
         out = super().missing()
-        if not any(self.has(f"soc{n}") for n in range(1, self.PROGRAMS + 1)):
-            out.append("number.…_program_1_soc")
+        for n in range(1, self.PROGRAMS + 1):
+            lacking = [r for r in ("time", "soc", "power", "charging") if not self.has(f"{r}{n}")]
+            if lacking:
+                out.append(f"program {n} saknar {', '.join(lacking)}")
         return out
+
+    @property
+    def min_power_kw(self) -> float:
+        try:
+            st = self._state(self.ent(f"power{self._active()}"))
+            return max(0.0, float(st.attributes.get("min", 0) or 0)) / 1000
+        except (DriverError, TypeError, ValueError):
+            return 0.0
 
     def _active(self) -> int:
         """Det program som gäller nu: det senaste vars starttid passerats (det sista gäller över midnatt)."""
@@ -450,16 +579,47 @@ class DeyeSolarmanDriver(EntityDriver):
         await self._sel(f"charging{n}", charging, force=force)
         await self._num(f"soc{n}", soc, tolerance=1.0, force=force)
 
+    async def _touched(self) -> list[int]:
+        return list(await self._recall("deye_touched") or [])
+
+    async def _mark(self, n: int) -> None:
+        data = await self._bload()
+        touched = set(data.get("deye_touched") or [])
+        if n not in touched:
+            data["deye_touched"] = sorted(touched | {n})
+            await self._store.async_save(data)
+
+    async def _reset_others(self, keep: int | None, force: bool) -> None:
+        """Program som AXOS ändrat tidigare (ett annat program gällde då) ställs tillbaka. Annars skulle en
+        nätladdning till 100 % ligga kvar i ett program som upprepas varje dag."""
+        data = await self._bload()
+        touched = set(data.get("deye_touched") or [])
+        for n in sorted(touched):
+            if n == keep:
+                continue
+            await self._sel(f"charging{n}", "Disabled", force=True)
+            await self._num(f"soc{n}", self.min_soc_pct, tolerance=1.0, force=True)
+            touched.discard(n)
+        data["deye_touched"] = sorted(touched)
+        await self._store.async_save(data)
+
     async def grid_charge(self, power_kw: float) -> None:
         watts = math.floor(min(max(power_kw, 0.0), self.max_power_kw) * 1000)
+        n = self._active()
+        await self._mark(n)
+        await self._reset_others(n, force=False)
         await self._program(100, "Grid", watts, force=False)
         self._in_charge = True
 
     async def hold(self, soc_pct: int) -> None:
+        n = self._active()
+        await self._mark(n)
+        await self._reset_others(n, force=True)
         await self._program(self._floor(soc_pct), "Disabled", None, force=self._in_charge)
         self._in_charge = False
 
     async def _normal(self, force: bool) -> None:
+        await self._reset_others(None, force=True)
         await self._program(self.min_soc_pct, "Disabled", None, force=force)
         self._in_charge = False
 
@@ -473,34 +633,37 @@ class VictronEssDriver(EntityDriver):
     power_control = False
     REQUIRED = {"mode": ("select", ("settings_ess_mode",)),
                 "discharge": ("number", ("settings_ess_maxdischargepower",))}
+    REQUIRED_OPTIONS = {"mode": ("SELF_CONSUMPTION", "KEEP_CHARGED")}
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._orig: float | None = None
+    async def _keep_original(self) -> None:
+        current = self._number_state("discharge")
+        if current is not None and current != 0:          # -1 = obegränsat hos Victron, sparas också
+            await self._remember("victron_discharge", current)
 
-    def _remember(self) -> None:
-        if self._orig is None:
-            current = self._number_state("discharge")
-            if current is not None and current > 0:
-                self._orig = current
+    async def _original(self) -> float:
+        value = await self._recall("victron_discharge")
+        if value is None:
+            st = self._state(self.ent("discharge"))
+            value = float(st.attributes.get("max", 10000))
+        return float(value)
 
     async def grid_charge(self, power_kw: float) -> None:
-        self._remember()
+        await self._keep_original()
         await self._sel("mode", "KEEP_CHARGED")
         self._in_charge = True
 
     async def hold(self, soc_pct: int) -> None:
-        self._remember()
+        await self._keep_original()
         await self._sel("mode", "SELF_CONSUMPTION", force=self._in_charge)
-        await self._num("discharge", 0, tolerance=50, force=True)
+        await self._num("discharge", 0, tolerance=0, force=True)
         self._in_charge = False
 
     async def _normal(self, force: bool) -> None:
-        self._remember()
+        await self._keep_original()
         await self._sel("mode", "SELF_CONSUMPTION", force=force)
-        if self._orig is not None:
-            await self._num("discharge", self._orig, tolerance=50, force=force)
+        await self._num("discharge", await self._original(), tolerance=0, force=force)
         self._in_charge = False
+
 
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -514,25 +677,52 @@ class EnphaseDriver(EntityDriver):
     REQUIRED = {"reserve": ("number", ("reserve_battery_level",)),
                 "grid": ("switch", ("charge_from_grid",))}
 
+    async def _remember_grid(self) -> None:
+        """Spara brukarens egna inställningar en gång, innan AXOS ändrar dem. Syns de inte just då, och AXOS redan
+        hunnit ändra något, sparas inget: hellre lägsta nivån och nätladdning av än ett värde AXOS själv satt."""
+        if await self._recall("orig_done"):
+            return
+        grid = self.hass.states.get(self.ent("grid"))
+        reserve = self._number_state("reserve")
+        if grid is not None and grid.state in ("on", "off") and reserve is not None and reserve == reserve:
+            await self._remember("grid_orig", grid.state)
+            await self._remember("reserve_orig", reserve)
+            await self._remember("orig_done", True)
+        elif self._changed_any:
+            await self._remember("orig_done", True)
+
+    async def release(self) -> None:
+        await self._remember_grid()
+        grid = await self._recall("grid_orig") or "off"
+        reserve = await self._recall("reserve_orig")
+        await self._num("reserve", reserve if reserve is not None else self.min_soc_pct, tolerance=1, force=True)
+        await self._sw("grid", grid == "on", force=True)
+        if hasattr(self, "_sel") and "mode" in self.REQUIRED:
+            await self._sel("mode", "self_consumption", force=True)
+        self._in_charge = False             # originalen sparas kvar: de är brukarens egna inställningar
+
     async def grid_charge(self, power_kw: float) -> None:
+        await self._remember_grid()
         await self._sw("grid", True)
         await self._num("reserve", 100, tolerance=1)
         self._in_charge = True
 
     async def hold(self, soc_pct: int) -> None:
+        await self._remember_grid()                    # originalet sparas innan AXOS ändrar något
         force = self._in_charge
         await self._num("reserve", self._floor(soc_pct), tolerance=1, force=force)
         await self._sw("grid", False, force=force)
         self._in_charge = False
 
     async def _normal(self, force: bool) -> None:
+        await self._remember_grid()
         await self._num("reserve", self.min_soc_pct, tolerance=1, force=force)
         await self._sw("grid", False, force=force)
         self._in_charge = False
 
 
 # ------------------------------------------------------------------------------------------------------------------
-class TeslaPowerwallDriver(EntityDriver):
+class TeslaPowerwallDriver(EnphaseDriver):
     """Tesla Powerwall via Home Assistants inbyggda integration teslemetry (molnet). Laddning: "Allow charging from
     grid" på och reserven 100 %. Håll: reserven = nuvarande nivå. Normalläge: reserven = lägsta nivån och läget
     self_consumption. Effekten styrs inte, och kommandon går via Teslas moln."""
@@ -541,21 +731,27 @@ class TeslaPowerwallDriver(EntityDriver):
     REQUIRED = {"reserve": ("number", ("backup_reserve",)),
                 "grid": ("switch", ("allow_charging_from_grid",)),
                 "mode": ("select", ("operation_mode",))}
+    REQUIRED_OPTIONS = {"mode": ("self_consumption",)}
 
     async def grid_charge(self, power_kw: float) -> None:
+        await self._remember_grid()
         await self._sw("grid", True)
         await self._sel("mode", "self_consumption")
         await self._num("reserve", 100, tolerance=1)
         self._in_charge = True
 
     async def hold(self, soc_pct: int) -> None:
+        await self._remember_grid()                    # originalet sparas innan AXOS ändrar något
         force = self._in_charge
         await self._num("reserve", self._floor(soc_pct), tolerance=1, force=force)
+        await self._sw("grid", False, force=force)
         await self._sel("mode", "self_consumption", force=force)
         self._in_charge = False
 
     async def _normal(self, force: bool) -> None:
+        await self._remember_grid()
         await self._num("reserve", self.min_soc_pct, tolerance=1, force=force)
+        await self._sw("grid", False, force=force)
         await self._sel("mode", "self_consumption", force=force)
         self._in_charge = False
 
@@ -619,6 +815,9 @@ class GivEnergyDriver(EntityDriver):
     slutat) med laddeffekten i W. Håll: Battery pause mode = PauseDischarge. Normalläge: pausen av och en pågående
     Force Charge avbruten."""
     brand, integration = "GivEnergy", "givtcp"
+    PLATFORMS = ("mqtt",)                   # GivTCP skapar entiteterna via MQTT
+    REQUIRED_OPTIONS = {"force": ("60", "Cancel"), "pause": ("Disabled", "PauseDischarge")}
+    POWER_ROLE = "rate"
     REQUIRED = {"force": ("select", ("force_charge",)),
                 "pause": ("select", ("battery_pause_mode",)),
                 "rate": ("number", ("battery_charge_rate",))}

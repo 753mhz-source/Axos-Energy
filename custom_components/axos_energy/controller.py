@@ -122,6 +122,7 @@ class AxosController:
         self.report = Report()
         self._failures = 0
         self._release_pending = False          # vi har gett upp men växelriktaren kanske fortfarande står i ett styrt läge
+        self._verify_release = False           # släppt, men inte bekräftat av växelriktaren än
         self._last_release_try: datetime | None = None
         # Efter att ha gett upp försöker AXOS ta tillbaka styrningen av sig själv: först efter 10 minuter, sedan med
         # dubbel väntetid varje gång det misslyckas igen (högst en timme). Ett kort Modbus-avbrott ska inte kosta
@@ -148,15 +149,19 @@ class AxosController:
             return report
 
     async def _locked_tick(self, now, plan, soc_pct, load_kw, ev_kw, buy_price, battery_value) -> Report:
+        await self._check_release()
         if self._release_pending and not self.report.gave_up:
             # Styrningen är avstängd men släppet har inte gått fram: försök igen (var femte minut), inget annat.
             await self._retry_release(now)
             return self.report
+        if self._verify_release and not self.report.gave_up:
+            return self.report                  # avstängd: väntar bara på att växelriktaren bekräftar släppet
         if self.report.gave_up:
             await self._retry_release(now)
             if self._release_pending or self.report.resume_at is None or now < self.report.resume_at:
                 return self.report
             self.report.gave_up, self.report.resume_at = False, None
+            self._verify_release = False               # AXOS tar över igen: släppet ska inte längre kontrolleras
             self._failures = MAX_FAILURES - 1          # ett nytt fel direkt efter ger upp igen, med längre väntetid
             _LOGGER.warning("AXOS försöker ta tillbaka styrningen efter avbrottet")
         check = getattr(self.driver, "unconfirmed", None)
@@ -188,6 +193,24 @@ class AxosController:
         self.report.ev_active = self.ev.active
         return self.report
 
+    async def _check_release(self) -> None:
+        """Efter ett släpp: har växelriktaren verkligen gått till normalläge? Ett släpp som tyst ignorerats syns
+        45 sekunder senare, och då görs det om (var femte minut) tills det fastnar."""
+        if not self._verify_release:
+            return
+        check = getattr(self.driver, "unconfirmed", None)
+        problem = check() if callable(check) else None
+        if problem:
+            self._release_pending = True
+            self.report.action, self.report.reason = "fel", f"släppet gick inte fram: {problem}"
+        elif not getattr(self.driver, "awaiting_confirmation", lambda: False)():
+            self._verify_release = False        # bekräftat
+
+    @property
+    def verifying_release(self) -> bool:
+        """Släppt, men växelriktaren har inte bekräftat det än."""
+        return self._verify_release
+
     @property
     def release_pending(self) -> bool:
         """AXOS har gett upp men växelriktaren kan fortfarande stå i ett styrt läge: släppet måste försökas igen."""
@@ -202,6 +225,7 @@ class AxosController:
         try:
             await self.driver.release()          # går igenom även om AXOS nyss skrev något
             self._charging = False
+            self._verify_release = callable(getattr(self.driver, "unconfirmed", None))
             return True
         except Exception as err:   # noqa: BLE001
             _LOGGER.error("Kunde inte släppa styrningen heller (%s): växelriktaren behåller sitt senaste läge", err)
@@ -259,7 +283,7 @@ class AxosController:
                     power = 0.0                  # full effekt ryms inte och effekten går inte att sänka
                 else:
                     power = min(power, self.fuse_cap_kw)
-            if power >= self.min_grid_charge_kw:
+            if power >= max(self.min_grid_charge_kw, float(getattr(self.driver, "min_power_kw", 0.0) or 0.0)):
                 self._rescuing = r.rescue = True
                 await self.driver.limit_discharge(None)
                 await self.driver.grid_charge(power)
@@ -314,7 +338,8 @@ class AxosController:
         r.fuse_limited = False
         r.peak_limited = False
         self._charging = False
-        if mode == "grid_charge" and soc_pct < self.soc_max - 1 and power >= self.min_grid_charge_kw:
+        min_kw = max(self.min_grid_charge_kw, float(getattr(self.driver, "min_power_kw", 0.0) or 0.0))
+        if mode == "grid_charge" and soc_pct < self.soc_max - 1 and power >= min_kw:
             if self.power_for_command is not None:
                 try:
                     power = float(self.power_for_command(power))
@@ -335,7 +360,7 @@ class AxosController:
                 r.fuse_limited, r.peak_limited = not by_peak, by_peak
                 why = (f"effektavgiften: timmens topp ska hållas under {self.peak_limit_kw:.1f} kW" if by_peak
                        else "huvudsäkringen: huset tar nästan allt säkringen klarar")
-                if cap < self.min_grid_charge_kw:
+                if cap < min_kw:
                     if self.ev.active and self.ev.cfg.mode != "limit" and not self.house_over_fuse:
                         # Bilen laddar: pausa laddningen men låt inte batteriet laddas ur i bilen.
                         target = self.ev.target if self.ev.target is not None else math.ceil(soc_pct)
@@ -348,6 +373,12 @@ class AxosController:
                     return
                 if not getattr(self.driver, "power_control", True):
                     # Laddeffekten går inte att sänka: hellre ingen laddning än för mycket.
+                    if self.ev.active and self.ev.cfg.mode != "limit" and not self.house_over_fuse:
+                        target = self.ev.target if self.ev.target is not None else math.ceil(soc_pct)
+                        await self.driver.hold(int(target))
+                        r.action, r.reason = "hold", (f"{why}; växelriktaren kan inte ladda långsammare, så laddningen "
+                                                      f"pausas; bilen laddar, batteriet hålls på {int(target)} %")
+                        return
                     await self.driver.normal()
                     r.action, r.reason = "self_use", f"{why}; växelriktaren kan inte ladda långsammare, så laddningen pausas"
                     return

@@ -317,28 +317,29 @@ async def test_options_form_rejects_shared_sensor_and_bonus_without_stop_and_acc
     base = {"ev_protect": True, "ev_one_block": False, "ev_threshold_kw": 1.0, "ev_max_kw": 0, "ev_battery_kwh": 0,
             "solar_source": "forecast_solar", "solar_kwp": 0, "solar_tilt": 30, "solar_azimuth": 180, "solar_inverter_kw": 0,
             "solar_losses_pct": 14, "quiet_hours": False, "quiet_start_h": 22, "quiet_end_h": 6}
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    shared = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**base, "ev_soc_entity": "sensor.a", "ev2_name": "Frugans", "ev2_soc_entity": "sensor.a"})
+    from tests.options_helper import set_options
+    shared = await set_options(hass, entry.entry_id, {**base, "ev_soc_entity": "sensor.a", "ev2_name": "Frugans",
+                                                      "ev2_soc_entity": "sensor.a"})
     assert shared["type"] == "form" and shared["errors"] == {"base": "ev_cars_same_sensor"}
-    bonus = await hass.config_entries.options.async_configure(result["flow_id"], {**base, "ev_bonus_on": True, "ev_stop_at_target": False})
+    bonus = await set_options(hass, entry.entry_id, {**base, "ev_bonus_on": True, "ev_stop_at_target": False})
     assert bonus["type"] == "form" and bonus["errors"] == {"base": "ev_bonus_needs_stop"}
-    ok = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**base, "ev_name": "Min", "ev2_name": "Frugans", "ev2_battery_kwh": 40, "ev2_max_kw": 7.4,
-                            "ev_stop_at_target": True, "ev_bonus_on": True, "ev_bonus_price": 0, "ev_solar_only": True})
+    ok = await set_options(hass, entry.entry_id, {**base, "ev_name": "Min", "ev2_name": "Frugans", "ev2_battery_kwh": 40,
+                                                  "ev2_max_kw": 7.4, "ev_stop_at_target": True, "ev_bonus_on": True,
+                                                  "ev_bonus_price": 0, "ev_solar_only": True})
     assert ok["type"] == "create_entry" and ok["data"]["ev2_name"] == "Frugans" and ok["data"]["ev_solar_min_kw"] == 1.4
 
 
 async def test_explanations_can_be_hidden_for_good_and_errors_always_say_why(hass: HomeAssistant):
     entry = await setup(hass, data=DATA)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    from tests.options_helper import set_options
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(menu["flow_id"], {"next_step_id": "ev"})
     assert "Extra laddning" in result["description_placeholders"]["ev_info"]
-    base = {"ev_protect": True, "ev_one_block": False, "ev_threshold_kw": 1.0, "ev_max_kw": 0, "ev_battery_kwh": 0,
-            "solar_source": "forecast_solar", "solar_kwp": 0, "solar_tilt": 30, "solar_azimuth": 180, "solar_inverter_kw": 0,
-            "solar_losses_pct": 14, "quiet_hours": False, "quiet_start_h": 22, "quiet_end_h": 6}
-    done = await hass.config_entries.options.async_configure(result["flow_id"], {**base, "ev_info_hidden": True})
+    base = {"ev_protect": True, "ev_threshold_kw": 1.0}
+    done = await set_options(hass, entry.entry_id, {**base, "ev_info_hidden": True}, sections=["ev"])
     assert done["type"] == "create_entry" and done["data"]["ev_info_hidden"] is True
-    again = await hass.config_entries.options.async_init(entry.entry_id)
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    again = await hass.config_entries.options.async_configure(menu["flow_id"], {"next_step_id": "ev"})
     assert again["description_placeholders"]["ev_info"] == ""
     # felmeddelandena förklarar varför
     import json
