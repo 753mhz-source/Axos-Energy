@@ -134,10 +134,11 @@ class EvCurrentControl:
                 self.release_pending = True
                 _LOGGER.warning("Kunde inte ge laddboxen full ström igen, försöker igen: %s", err)
                 return
-            actual = self.actual()
-            if actual is not None and abs(actual - self.max_a) >= 1:
-                self.release_pending = True        # laddboxen tog inte emot det: försök igen
-                return
+            if self.mode() == "entity":
+                actual = self.actual()
+                if actual is None or abs(actual - self.max_a) >= 1:
+                    self.release_pending = True    # laddboxen tog inte emot det, eller syns inte: försök igen
+                    return
         self.release_pending = False
         self.sent, self.sent_at = None, None
 

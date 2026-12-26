@@ -93,3 +93,22 @@ def test_external_brand_suite_only_known_limitations_remain(tmp_path):
     failing = {c["name"] for c in report["cases"] if c["status"] != "PASS"}
     assert failing <= KNOWN_BRAND, sorted(failing - KNOWN_BRAND)
     assert not any(k.endswith("overshoot") for k in report["randomized"]["adjustable_cuts"]["counts"])
+
+
+def _run_tester361(tmp_path, script):
+    import os
+    out = tmp_path / f"{script}.json"
+    here = ROOT / "tests" / "stress" / "tester361"
+    subprocess.run([sys.executable, str(here / f"{script}.py"), str(ROOT / "custom_components" / "axos_energy"),
+                    "--json", str(out)], capture_output=True, text=True, timeout=600,
+                   env={**os.environ, "PYTHONPATH": str(here)}, cwd=str(here))
+    return json.loads(out.read_text())
+
+
+def test_external_361_feature_and_lifecycle_suites_pass_completely(tmp_path):
+    """3.6.1/3.6.2: testarens 24 funktionstester och 12 tester över flera styrrundor (säkringspausen, gemensam
+    budget för batteri och bil, vald växelriktare som försvinner). Alla ska gå igenom."""
+    for script in ("axos_361_retest_features", "axos_361_lifecycle_tests"):
+        report = _run_tester361(tmp_path, script)
+        failing = [c["name"] for c in report["cases"] if c["status"] != "PASS"]
+        assert not failing, (script, failing)

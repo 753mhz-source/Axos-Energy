@@ -8,6 +8,18 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.2 (2026-12-26)
+
+Rättningar efter ett fristående test över flera styrrundor (12 nya tester: 3 godkända före, 12 efter; testarens 24 funktionstester från förra gången går fortfarande igenom).
+
+- **Säkringspausen går före planen.** Medan bilen är pausad för huvudsäkringen hålls laddboxen av och strömmen på minsta ström, även om planen blir gammal eller vill ladda. Förut kunde nästa styrrunda sätta tillbaka 16 A.
+- **Stoppet upprepas** varje minut om laddboxen inte lydde, utan att vänta på de vanliga fem minuterna.
+- **Säker ström innan laddboxen slås på igen.** Pausen släpps först när minsta ström har rymts med marginal i tre minuter och laddboxen redan står på minsta ström. Sedan slås den på.
+- **En gemensam budget för batteriet och bilen.** Den ström bilen får reserveras innan batteriet får sitt tak för nätladdning, så att samma lediga marginal under huvudsäkringen (och effektgränsen) aldrig delas ut två gånger i samma minut. Bilen får välja först; batteriet får det som blir över.
+- **En vald växelriktare som försvinner ersätts aldrig** av någon annan entitet, inte heller en från YAML. AXOS vägrar styra och ber dig välja igen.
+- **Återställningen till full ström räknas som klar först när laddboxen visar den.** Syns inte laddboxens ström just då försöker AXOS igen.
+- **Kontrollen efter installationen** räknar ett oändligt elpris som saknat.
+
 ## 3.6.1 (2026-12-26)
 
 Rättningar efter ett fristående test av 3.6.0 (de 24 nya testerna: 11 godkända före, 24 efter).

@@ -36,18 +36,22 @@ def test_peak_room_and_solar_surplus():
 
 
 class FakeServices:
-    def __init__(self):
+    def __init__(self, shown=None):
         self.calls = []
+        self.shown = shown if shown is not None else {}
 
     async def async_call(self, domain, service, data, blocking=False):
         self.calls.append((domain, service, dict(data)))
+        if service == "set_value":
+            self.shown[data["entity_id"]] = str(data["value"])     # laddboxen tar emot och visar värdet
 
 
 class FakeHass:
     def __init__(self):
         from types import SimpleNamespace
         self.services = FakeServices()
-        self.states = SimpleNamespace(get=lambda _id: None)
+        self.states = SimpleNamespace(get=lambda e: SimpleNamespace(state=self.services.shown[e], attributes={})
+                                      if e in self.services.shown else None)
 
 
 @pytest.mark.asyncio
@@ -75,7 +79,6 @@ async def test_coordinator_lowers_the_current_when_the_fuse_is_tight(monkeypatch
     from types import SimpleNamespace
     from custom_components.axos_energy.coordinator import AxosCoordinator
     hass = FakeHass()
-    hass.states = SimpleNamespace(get=lambda _id: None)
     co = AxosCoordinator.__new__(AxosCoordinator)
     co.hass, co.ev_current = hass, None
     co.entry = SimpleNamespace(data={}, options={"ev_current_on": True, "ev_current_entity": "number.box", "ev_max_amps": 16,

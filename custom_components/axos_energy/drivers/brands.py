@@ -132,8 +132,10 @@ class EntityDriver(FoxessModbusDriver):
                     self._ids[role] = hit.entity_id
                     return hit.entity_id
             return None
-        if self._platform_registered(reg):
-            return None                          # integrationen finns i registret men har inte den här entiteten
+        if self._platform_registered(reg) or self._wanted_device:
+            # integrationen finns i registret men har inte den här entiteten, eller kunden valde en viss
+            # växelriktare som inte syns: aldrig någon annan entitet i stället
+            return None
         # Inget i registret (t.ex. entiteter från YAML): bara om det finns exakt en som passar, och aldrig en entitet
         # som en annan integration har registrerat (den tillhör en annan växelriktare eller något helt annat).
         registered = {e.entity_id for e in list(getattr(reg, "entities", {}).values())}
@@ -188,7 +190,7 @@ class EntityDriver(FoxessModbusDriver):
         if self._ambiguous:
             return [f"{len(self._ambiguous)} växelriktare från {self.brand} hittades. Välj vilken AXOS ska styra under "
                     "Konfigurera → Växelriktaren"]
-        if self._wanted_device and self._device is None and self._platform_registered(er.async_get(self.hass)):
+        if self._wanted_device and self._device is None:
             return ["den valda växelriktaren finns inte längre. Välj den igen under Konfigurera → Växelriktaren"]
         for role, (domain, endings) in self.REQUIRED.items():
             entity_id = self._find(role)
