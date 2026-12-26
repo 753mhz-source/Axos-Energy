@@ -35,6 +35,7 @@ class FuseGuard:
     _calm_since: datetime | None = None
     _seen: datetime | None = None
     _stepped: datetime | None = None      # senaste höjningen: högst en per minut, hur ofta skyddet än anropas
+    room_kw: float | None = None          # marginal just nu (kan vara negativ), för laddströmmen
 
     def lost(self, now: datetime) -> bool:
         """Givarna har synts men varit borta minst lost_min minuter."""
@@ -71,6 +72,7 @@ class FuseGuard:
                battery_ac_kw: float = 0.0) -> float | None:
         """Mata in en minut. Returnerar taket för nätladdningen i kW (None = inget tak behövs)."""
         room = self.headroom_kw(house_kw=house_kw, phase_amps=phase_amps, battery_ac_kw=battery_ac_kw)
+        self.room_kw = None if room is None else room - max(0.0, battery_ac_kw)   # marginal just nu, utan avrundning
         if room is None:
             # Mätvärdena saknas: behåll det senaste taket (försiktigt) så länge de saknas, men påstå inte att huset
             # är överbelastat. Är de borta en timme säger AXOS till (lost), så att givaren kan lagas.

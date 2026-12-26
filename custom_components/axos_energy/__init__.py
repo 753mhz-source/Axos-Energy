@@ -62,6 +62,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_load_peaks()
     await coordinator.async_config_entry_first_refresh()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    if {**entry.data, **entry.options}.get("dashboard_panel", True):
+        from . import dashboard
+        coordinator.dashboard_panel = await dashboard.async_register(hass, {**entry.data, **entry.options})
     try:
         from .news import async_show_news
         # En installation som gått igenom guiden med effektavgiftens kapitel har redan sett nyheterna.
@@ -131,6 +134,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.model.async_save(_datetime.now().astimezone(), force=True)
         await coordinator.async_save_comparison(force=True)
         await coordinator.async_save_peaks(force=True)
+        try:
+            await coordinator._install_store.async_save(coordinator.install_check.to_dict())
+        except Exception:   # noqa: BLE001
+            pass
         for release in (coordinator.async_set_control, coordinator.async_set_ev_control):
             try:
                 await release(False)             # släpp alltid till normalläge vid avladdning/omladdning
@@ -139,4 +146,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, platforms_for(coordinator) if coordinator else PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        if getattr(coordinator, "dashboard_panel", False):
+            from . import dashboard
+            dashboard.async_remove(hass)
     return ok

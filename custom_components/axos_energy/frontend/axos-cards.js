@@ -51,9 +51,118 @@ const BASE_CSS = `
   .empty { color: ${C.dim}; font-style: italic; }
 `;
 
+
+/* ------------------------------------------------------------------------------------------------ språk */
+// Korten följer språket i din Home Assistant-profil (svenska eller engelska; andra språk visas på engelska).
+// Flaggan i AXOS-huvudet växlar språk i den här webbläsaren. Texter som AXOS själv skriver i sensorerna (till exempel
+// varför AXOS gör något) är på svenska.
+let AXOS_LANG = null;
+function axosLang(hass) {
+  try { const saved = localStorage.getItem("axos_lang"); if (saved === "sv" || saved === "en") return saved; } catch (e) { /* ingen lagring */ }
+  const l = String(hass?.locale?.language || hass?.language || "sv").toLowerCase();
+  return l.startsWith("sv") ? "sv" : "en";
+}
+function setAxosLang(lang) {
+  try { localStorage.setItem("axos_lang", lang); } catch (e) { /* ingen lagring */ }
+  AXOS_LANG = lang;
+  window.dispatchEvent(new CustomEvent("axos-lang"));
+}
+// Hela fraser (byts var de än står i en text) och enstaka ord (byts bara när de är hela texten).
+const EN_PHRASES = [
+  ["AXOS är gratis och byggt på fritiden. Gillar du det? Allt som kommer in går raka vägen till min tandläkarräkning.", "AXOS is free and built in my spare time. Like it? Everything that comes in goes straight to my dentist bill."],
+  ["Öppnar ett färdigt ärende på GitHub. Bara AXOS-versionen följer med, och inget skickas förrän du själv trycker på knappen där.", "Opens a ready-made issue on GitHub. Only the AXOS version is included, and nothing is sent until you press the button there yourself."],
+  ["Lägre är bättre · justerat för batteriets nivå · samma hus och elpris för alla", "Lower is better · adjusted for the battery level · same house and price for all"],
+  ["AXOS planerar men styr inte (Styr batteriet är av).", "AXOS plans but doesn't control (Control the battery is off)."],
+  ["Varje enskild mätning finns på", "Every single measurement is on"],
+  ["Statistiken gick inte att hämta:", "The statistics couldn't be fetched:"],
+  ["Ingen statistik för sensorerna än.", "No statistics for the sensors yet."],
+  ["Ingen statistik för sensorn än.", "No statistics for the sensor yet."],
+  ["AXOS-kortet kunde inte visas:", "The AXOS card couldn't be shown:"],
+  ["startvärde, lärs när AXOS styr", "starting value, learned when AXOS controls"],
+  ["Vilken styrning är billigast?", "Which control is cheapest?"],
+  ["För tidigt för slutsatser:", "Too early for conclusions:"],
+  ["timmar räknade.", "hours counted."],
+  ["Vad AXOS har lärt sig", "What AXOS has learned"],
+  ["Produktion och förbrukning", "Production and consumption"],
+  ["Batteri efter kvarten", "Battery after the quarter"],
+  ["Planen räknar med", "The plan assumes"],
+  ["Hittar inte", "Can't find"],
+  ["Hämtar statistik…", "Fetching statistics…"],
+  ["Samlar data än.", "Still collecting data."],
+  ["Ingen plan än.", "No plan yet."],
+  ["Laddar från nätet", "Charging from the grid"],
+  ["Säljer överskott", "Selling surplus"],
+  ["Håller nivån", "Holding the level"],
+  ["Elpris och plan", "Price and plan"],
+  ["Elpris kr/kWh", "Price kr/kWh"],
+  ["Köp från nätet", "Bought from the grid"],
+  ["Nästa ändring", "Next change"],
+  ["Effekt just nu", "Power right now"],
+  ["Producerat idag", "Produced today"],
+  ["Förbrukat idag", "Consumed today"],
+  ["Egen solandel", "Own solar share"],
+  ["Batteriets kapacitet", "Battery capacity"],
+  ["% tur och retur", "% round trip"],
+  ["% per håll", "% each way"],
+  ["dagars historik", "days of history"],
+  ["prognosen rättas", "forecast corrected"],
+  ["Frågor och idéer", "Questions and ideas"],
+  ["Ställ en fråga", "Ask a question"],
+  ["Föreslå en idé", "Suggest an idea"],
+  ["Rapportera ett fel", "Report a bug"],
+  ["batteri efter", "battery after"],
+  ["Sedan start", "Since start"],
+  ["PAUS – FÖRSÖKER", "PAUSED – RETRYING"],
+  ["AXOS SAKNAS", "AXOS MISSING"],
+  ["SKUGGLÄGE", "SHADOW MODE"],
+  ["STYR LIVE", "CONTROLLING LIVE"],
+  ["AXOS just nu", "AXOS right now"],
+  ["Huset kW", "House kW"],
+  ["Sol kW", "Solar kW"],
+  ["Elpris nu", "Price now"],
+  ["Verkningsgrad", "Efficiency"],
+  ["Förbrukningen", "Consumption"],
+  ["Försäljning", "Sales"],
+  ["Förbrukning", "Consumption"],
+  ["Solproduktion", "Solar production"],
+  ["Batterinivå", "Battery level"],
+  ["mätningar", "measurements"],
+  ["hälsa", "health"],
+  ["lär sig:", "learning:"],
+  ["varv", "cycles"],
+  [" av ", " of "],
+  ["7 dagar", "7 days"],
+  ["30 dagar", "30 days"],
+  ["Köpt", "Bought"],
+  ["Sålt", "Sold"],
+  ["Slitage", "Wear"],
+  ["Laddar ur", "Discharging"],
+  [" kl ", " at "],
+  ["(imorgon)", "(tomorrow)"],
+  ["Nu ", "Now "],
+];
+const EN_WORDS = {
+  "Planen": "The plan", "Huset": "House", "Elnät": "Grid", "Batteri": "Battery", "Solen": "Solar", "Maxeffekt": "Max power",
+  "Laddar": "Charging", "Vilar": "Idle", "Köper": "Buying", "Säljer": "Selling", "Paus": "Paused", "Styr": "Controlling",
+  "Skuggläge": "Shadow mode", "Idag": "Today", "Dag": "Day", "Vecka": "Week", "Månad": "Month", "Nät": "Grid",
+  "uppmätt": "measured", "låg": "low", "medel": "medium", "hög": "high", "SNART": "SOON", "max": "max",
+};
+const EN_SORTED = EN_PHRASES.slice().sort((a, b) => b[0].length - a[0].length);
+function translateHtml(html) {
+  if ((AXOS_LANG || "sv") === "sv") return html;
+  return html.split(/(<[^>]*>)/).map((part) => {
+    if (part.startsWith("<") || !part.trim()) return part;
+    const lead = part.match(/^\s*/)[0], trail = part.match(/\s*$/)[0], core = part.trim();
+    if (EN_WORDS[core]) return lead + EN_WORDS[core] + trail;
+    let out = part;
+    for (const [sv, en] of EN_SORTED) if (out.includes(sv)) out = out.split(sv).join(en);
+    return out;
+  }).join("");
+}
+
 function st(hass, id) { return hass && id ? hass.states[id] : undefined; }
 function num(v) { const n = parseFloat(v); return Number.isFinite(n) ? n : null; }
-function fmt(n, d = 1) { return n === null || n === undefined ? "–" : Number(n).toLocaleString("sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+function fmt(n, d = 1) { return n === null || n === undefined ? "–" : Number(n).toLocaleString(AXOS_LANG === "en" ? "en-GB" : "sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d }); }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function hhmm(iso) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "–" : d.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" }); }
 function dayLabel(iso) {
@@ -94,7 +203,12 @@ const POWER_SVG = (size, color) => `<svg width="${size}" height="${size}" viewBo
   <path d="M12 2.5v8.5" stroke="${color}" stroke-width="3" stroke-linecap="round"/></svg>`;
 
 class AxosBase extends HTMLElement {
-  constructor() { super(); this.attachShadow({ mode: "open" }); this._sig = ""; }
+  constructor() {
+    super(); this.attachShadow({ mode: "open" }); this._sig = "";
+    this._onLang = () => { this._sig = ""; this._update(); };
+  }
+  connectedCallback() { window.addEventListener("axos-lang", this._onLang); }
+  disconnectedCallback() { window.removeEventListener("axos-lang", this._onLang); }
   setConfig(config) { this.config = config || {}; this._sig = ""; if (this._hass) this._update(); }
   set hass(hass) { this._hass = hass; this._update(); }
   get hass() { return this._hass; }
@@ -105,8 +219,9 @@ class AxosBase extends HTMLElement {
       + (this.extraSig ? this.extraSig() : "");
     if (sig === this._sig) return;
     this._sig = sig;
-    try { this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css ? this.css() : ""}</style>${this.render()}`; this.after?.(); }
-    catch (err) { this.shadowRoot.innerHTML = `<style>${BASE_CSS}</style><div class="card empty">AXOS-kortet kunde inte visas: ${esc(err.message)}</div>`; }
+    if (AXOS_LANG === null) AXOS_LANG = axosLang(this._hass);
+    try { this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css ? this.css() : ""}</style>${translateHtml(this.render())}`; this.after?.(); }
+    catch (err) { this.shadowRoot.innerHTML = `<style>${BASE_CSS}</style><div class="card empty">${translateHtml("AXOS-kortet kunde inte visas:")} ${esc(err.message)}</div>`; }
   }
   getCardSize() { return 3; }
 }
@@ -115,8 +230,8 @@ class AxosBase extends HTMLElement {
 class AxosHeaderCard extends AxosBase {
   watched() { return ["switch.axos_styr_batteriet", this.config.weather]; }
   extraSig() { return new Date().getMinutes(); }
-  connectedCallback() { this._timer = setInterval(() => this._update(), 20000); }
-  disconnectedCallback() { clearInterval(this._timer); }
+  connectedCallback() { super.connectedCallback(); this._timer = setInterval(() => this._update(), 20000); }
+  disconnectedCallback() { super.disconnectedCallback(); clearInterval(this._timer); }
   css() {
     return `.head { display:flex; justify-content:space-between; align-items:center; padding: 6px 4px 2px; color:${C.text};
               font-family: Roboto, "Segoe UI", sans-serif; }
@@ -124,7 +239,11 @@ class AxosHeaderCard extends AxosBase {
       .logo svg { margin: 0 1px; filter: drop-shadow(0 0 6px ${C.cyan}); }
       .sub { font-size: 9px; letter-spacing: 2.4px; color:${C.dim}; margin-top: 4px; }
       .right { text-align:right; } .temp { font-size: 20px; font-weight:600; } .time { font-size: 18px; color:${C.dim}; }
-      .chips { margin-top: 8px; display:flex; gap:8px; flex-wrap: wrap; }`;
+      .chips { margin-top: 8px; display:flex; gap:8px; flex-wrap: wrap; }
+      .flag { cursor:pointer; font-size: 18px; display:inline-block; margin-bottom: 4px; user-select:none; }`;
+  }
+  after() {
+    this.shadowRoot.querySelector(".flag")?.addEventListener("click", () => setAxosLang(AXOS_LANG === "en" ? "sv" : "en"));
   }
   render() {
     const sw = st(this.hass, "switch.axos_styr_batteriet");
@@ -140,7 +259,7 @@ class AxosHeaderCard extends AxosBase {
         <div class="sub">ADAPTIVE EXTENDED OPERATING SYSTEM</div>
         <div class="chips">${this.config.title ? `<span class="chip" style="color:${C.cyan}"><span class="dot"></span>${esc(this.config.title)}</span>` : ""}
           <span class="chip" style="color:${mode.c}"><span class="dot"></span>${mode.t}</span></div>
-      </div><div class="right">${temp !== null ? `<div class="temp">${fmt(temp, 0)}°</div>` : ""}
+      </div><div class="right"><span class="flag" title="Svenska / English">${AXOS_LANG === "en" ? "🇬🇧" : "🇸🇪"}</span>${temp !== null ? `<div class="temp">${fmt(temp, 0)}°</div>` : ""}
         <div class="time">${new Date().toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" })}</div></div></div>`;
   }
   getCardSize() { return 2; }
@@ -392,8 +511,8 @@ class AxosFeedbackCard extends AxosBase {
 class AxosNavCard extends AxosBase {
   watched() { return []; }
   extraSig() { return location.pathname; }
-  connectedCallback() { this._onLoc = () => { this._sig = ""; this._update(); }; window.addEventListener("location-changed", this._onLoc); }
-  disconnectedCallback() { window.removeEventListener("location-changed", this._onLoc); }
+  connectedCallback() { super.connectedCallback(); this._onLoc = () => { this._sig = ""; this._update(); }; window.addEventListener("location-changed", this._onLoc); }
+  disconnectedCallback() { super.disconnectedCallback(); window.removeEventListener("location-changed", this._onLoc); }
   css() {
     return `.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display:grid; background: rgba(6,16,24,0.96);
         border-top: 1px solid ${C.line}; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }

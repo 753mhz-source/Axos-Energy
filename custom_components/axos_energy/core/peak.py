@@ -268,10 +268,12 @@ class PeakGuard:
     limit_kw: float | None = None
     _house: float | None = None
     _house_at: datetime | None = None
+    room_kw: float | None = None          # marginal just nu (kan vara negativ), för laddströmmen
 
     def update(self, now: datetime, rules: PeakRules, tracker: PeakTracker, *, house_import_kw: float | None,
                planned_kw: float | None = None) -> float | None:
         self.cap_kw, self.over, self.limit_kw = None, False, None
+        self.room_kw = None
         if house_import_kw is not None:
             self._house, self._house_at = house_import_kw, now
         elif self._house_at is not None and timedelta(0) <= now - self._house_at <= timedelta(minutes=self.hold_min):
@@ -292,6 +294,7 @@ class PeakGuard:
         allowed_energy = (limit - self.margin_kw) / w * length       # kWh från nätet som ryms under gränsen
         rest_avg = (allowed_energy - tracker.energy_kwh) / remaining  # tillåten medeleffekt resten av perioden
         room = rest_avg - max(0.0, house_import_kw)
+        self.room_kw = round(room, 3)
         self.over = room < 0
         self.cap_kw = round(max(0.0, room), 2)
         return self.cap_kw

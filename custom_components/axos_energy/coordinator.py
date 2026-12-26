@@ -38,6 +38,8 @@ from homeassistant.helpers.storage import Store
 from .core.power_learn import resolve_start_kw
 from .core.charge_watch import NOT_CHARGING, OK, ChargeWatch
 from .core.fuse_guard import FuseGuard
+from .core.install_check import InstallCheck
+from .ev_current import EvCurrentControl, target_amps
 from .drivers.brands import BRANDS, make_brand_driver
 from .core.peak import PeakGuard, PeakRules, PeakTracker, plan_input
 from .const import CONF_PEAK_GRID_ENTITY
@@ -107,6 +109,9 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._conflict_alerted = False      # något annat ändrar växelriktaren
         self.fuse_guard = FuseGuard()       # belastningsskydd för huvudsäkringen
         self._fuse_lost_told = False
+        self.install_check = InstallCheck()
+        self.ev_current: EvCurrentControl | None = None
+        self._install_store = Store(hass, 1, f"axos_energy_install_check_{entry.entry_id}")
         self._fuse_partial_told = False
         self._tick_lock = asyncio.Lock()    # en styrrunda i taget, även när belastningsskyddet väcker en extra
         self._fuse_fast_at: datetime | None = None
@@ -140,6 +145,38 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.peak.load(await self._peak_store.async_load())
         except Exception as err:   # noqa: BLE001 - trasig sparfil: börja om
             _LOGGER.warning("Effekttopparnas sparade data gick inte att läsa, börjar om: %s", err)
+        try:
+            self.install_check = InstallCheck.from_dict(await self._install_store.async_load())
+        except Exception:   # noqa: BLE001
+            self.install_check = InstallCheck()
+
+    @property
+    def english(self) -> bool:
+        """Notiserna följer Home Assistants språk: svenska på svenska, annars engelska."""
+        return not str(getattr(self.hass.config, "language", "sv") or "sv").lower().startswith("sv")
+
+    def _tr(self, sv: str, en: str) -> str:
+        return en if self.english else sv
+
+    async def _install_tick(self, now: datetime) -> None:
+        """Kontroll efter installationen: samla ett dygn, säg sedan till om något ser fel ut (en gång)."""
+        chk, conf = self.install_check, self.conf
+        if chk.done:
+            return
+        price = self.hass.states.get(conf.get(CONF_PRICE_ENTITY) or "")
+        now = dt_util.as_local(now)
+        chk.feed(now, soc=_num(self.hass, conf.get(CONF_SOC_ENTITY)), load_kw=_kw(self.hass, conf.get(CONF_LOAD_ENTITY)),
+                 solar_kw=_kw(self.hass, conf.get(CONF_SOLAR_ENTITY)) if conf.get(CONF_SOLAR_ENTITY) else None,
+                 price_ok=price is not None and price.state not in ("unknown", "unavailable"))
+        if chk.due(now):
+            chk.done = True
+            en = self.english
+            persistent_notification.async_create(self.hass, chk.message(en), title="AXOS: " + (
+                                                 "check after installation" if en else "kontroll efter installationen"),
+                                                 notification_id="axos_energy_install_check")
+            await self._install_store.async_save(chk.to_dict())
+        elif chk.samples % 10 == 1:
+            await self._install_store.async_save(chk.to_dict())
 
     async def async_save_peaks(self, force: bool = False) -> None:
         now = datetime.now().astimezone()
@@ -181,10 +218,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._peak_no_meter_told = True
             persistent_notification.async_create(
                 self.hass,
-                "Effektavgiften är på, men AXOS hittar ingen mätning av nätets effekt. Utan den kan AXOS inte hålla koll "
-                "på månadens toppar, bara planera efter prognosen. Välj sensorn för nätets effekt (köp) under AXOS → "
-                "Konfigurera, eller effekten per fas från elmätaren.",
-                title="AXOS: effektavgift", notification_id="axos_energy_peak_no_meter")
+                self._tr("Effektavgiften är på, men AXOS hittar ingen mätning av nätets effekt. Utan den kan AXOS inte "
+                         "hålla koll på månadens toppar, bara planera efter prognosen. Välj sensorn för nätets effekt (köp) "
+                         "under AXOS → Konfigurera, eller effekten per fas från elmätaren.",
+                         "The peak fee is on, but AXOS finds no measurement of grid power. Without it AXOS can't track the "
+                         "month's peaks, only plan from the forecast. Choose the grid power (import) sensor under AXOS → "
+                         "Configure, or the meter's power per phase."),
+                title=self._tr("AXOS: effektavgift", "AXOS: peak fee"), notification_id="axos_energy_peak_no_meter")
         self.peak.record(now, grid)
         await self.async_save_peaks()
         if not ctrl:
@@ -517,6 +557,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_set_ev_control(self, on: bool) -> None:
         if not on:
+            current = getattr(self, "ev_current", None)
+            if current is not None:
+                self.ev_current = None
+                try:
+                    await current.release()
+                except Exception:   # noqa: BLE001 - laddströmmen får inte stoppa att laddboxen släpps
+                    pass
             if self.ev_charger:
                 charger, self.ev_charger = self.ev_charger, None
                 try:
@@ -598,6 +645,8 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.ev_effective_need <= 0.05:
                 self._block_started, self._block_start = False, None
             await charger.release()                      # inget att styra, eller planen är opålitlig: släpp
+            if getattr(self, "ev_current", None) is not None:
+                await self.ev_current.release()
             return
         plan_ok = age is not None and age <= 20 * 60 and plan.get("ev_status") == "planerad"
         wants = float(decision.get("ev_kw") or 0.0) > 0.05
@@ -624,6 +673,11 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await charger.release()
         else:
             await charger.apply(now, action == "on", why)
+        try:
+            if hasattr(self, "ev_current"):
+                await self._ev_current_tick(action == "on", ev_kw)
+        except Exception as err:   # noqa: BLE001 - laddströmmen får aldrig störa resten
+            _LOGGER.warning("Laddströmmen kunde inte ställas in: %s", err)
         # Bilen ska ladda men drar ingen effekt: troligen inte inkopplad. Säg det högt.
         self.ev_not_charging = False
         if action == "on" and ev_kw is not None:
@@ -632,6 +686,57 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.ev_not_charging = True
         else:
             self._ev_on_since = None
+
+    def _ev_current_ctl(self) -> EvCurrentControl | None:
+        conf = self.conf
+        if not conf.get("ev_current_on"):
+            return None
+        want = (conf.get(CONF_EV_SWITCH_ENTITY), conf.get("ev_current_entity") or None,
+                float(conf.get("ev_max_amps", 16)), float(conf.get("ev_min_amps", 6)), int(conf.get("ev_phases", 3)))
+        ctl = self.ev_current
+        if ctl is None or (ctl.switch_entity, ctl.current_entity, ctl.max_a, ctl.min_a, ctl.phases) != want:
+            ctl = self.ev_current = EvCurrentControl(self.hass, switch_entity=want[0], current_entity=want[1],
+                                                     max_a=want[2], min_a=want[3], phases=want[4])
+        return ctl
+
+    async def _ev_current_tick(self, charging: bool, ev_kw: float | None) -> None:
+        """Laddström: följ säkringen, effektgränsen och (om valt) solöverskottet medan bilen laddar."""
+        ctl = self._ev_current_ctl()
+        if ctl is None:
+            if self.ev_current is not None:
+                await self.ev_current.release()
+                self.ev_current = None
+            return
+        if not charging or ctl.mode() is None:
+            await ctl.release()
+            return
+        ctrl, conf = self.controller, self.conf
+        ev = max(0.0, ev_kw or 0.0)
+        # Marginalen just nu (kan vara negativ): huvudsäkringen med batteriets nätladdning inräknad, och det som
+        # ryms i timmens effektgräns. Batteriet får sin del först; bilen tar det som blir över.
+        fuse_room = getattr(self.fuse_guard, "room_kw", None)
+        peak_room = getattr(self.peak_guard, "room_kw", None) if ctrl and ctrl.peak_cap_kw is not None else None
+        if peak_room is not None and ctrl.report.action == "grid_charge":
+            peak_room -= max(0.0, ctrl.peak_cap_kw or 0.0)
+        surplus = None
+        if conf.get("ev_solar_only") and conf.get(CONF_SOLAR_ENTITY) and not self._charge_now_active(dt_util.now()):
+            pv = _kw(self.hass, conf.get(CONF_SOLAR_ENTITY))
+            load = _kw(self.hass, conf.get(CONF_LOAD_ENTITY))
+            if pv is not None and load is not None:
+                s_kw = pv - max(0.0, load - ev)
+                if s_kw >= ctl.min_a * ctl.phases * 0.23:
+                    surplus = s_kw           # räcker inte solen laddar bilen på planens villkor (t.ex. för att bli klar)
+        amps = target_amps(max_a=ctl.max_a, min_a=ctl.min_a, phases=ctl.phases, ev_kw=ev, fuse_room_kw=fuse_room,
+                           fuse_phases=self.fuse_guard.phases, peak_room_kw=peak_room, solar_surplus_kw=surplus)
+        why = []
+        if amps < ctl.max_a:
+            if fuse_room is not None and fuse_room < ctl.max_a * ctl.phases * 0.23 - ev:
+                why.append("huvudsäkringen")
+            if peak_room is not None and peak_room < ctl.max_a * ctl.phases * 0.23 - ev:
+                why.append("effektavgiften")
+            if surplus is not None:
+                why.append("solöverskottet")
+        await ctl.update(amps, ("begränsad av " + " och ".join(why)) if why else "full ström")
 
     async def _stop_at_target(self, now: datetime, plan: dict[str, Any], age: float | None) -> bool:
         """Valfritt: pausa laddningen när bilen nått målet (annars laddar bilen tills den själv är full).
@@ -748,8 +853,11 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.hass.states.is_state(old, "on"):
             # Bara en varning, ingen spärr: den gamla automationen finns bara hos de första användarna.
             persistent_notification.async_create(
-                self.hass, f"Den gamla styrningen ({old}) är fortfarande på. Två system som styr samma växelriktare "
-                "motarbetar varandra. Slå av en av dem.", title="AXOS: två styrningar", notification_id="axos_energy_two")
+                self.hass, self._tr(f"Den gamla styrningen ({old}) är fortfarande på. Två system som styr samma "
+                                    "växelriktare motarbetar varandra. Slå av en av dem.",
+                                    f"The old control ({old}) is still on. Two systems controlling the same inverter "
+                                    "work against each other. Turn one of them off."),
+                title=self._tr("AXOS: två styrningar", "AXOS: two controllers"), notification_id="axos_energy_two")
         if self.model.power is not None and self.conf.get(CONF_POWER_CALIBRATE, True):
             driver.max_power_kw = self.model.power.limit_kw        # växelriktaren får be om provvärdet
         self.controller = AxosController(driver, ev, soc_min_pct=cfg["soc_min_pct"], soc_max_pct=cfg["soc_max_pct"],
@@ -760,10 +868,15 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if days < SHADOW_RECOMMENDED_DAYS:
             persistent_notification.async_create(
                 self.hass,
-                f"AXOS har bara varit installerat i {days} dygn. Vi rekommenderar att du låter AXOS planera utan att "
-                f"styra i ungefär en vecka först: då hinner den lära sig ditt hus, din sol och dina priser, och du kan "
-                "jämföra planen med vad som faktiskt händer. Styrningen är påslagen nu. Vill du vänta slår du av "
-                "Styr batteriet och väntar några dygn.", title="AXOS: rekommendation",
+                self._tr(f"AXOS har bara varit installerat i {days} dygn. Vi rekommenderar att du låter AXOS planera utan "
+                         "att styra i ungefär en vecka först: då hinner den lära sig ditt hus, din sol och dina priser, och "
+                         "du kan jämföra planen med vad som faktiskt händer. Styrningen är påslagen nu. Vill du vänta slår "
+                         "du av Styr batteriet och väntar några dygn.",
+                         f"AXOS has only been installed for {days} days. We recommend letting AXOS plan without controlling "
+                         "for about a week first: it then has time to learn your house, your solar and your prices, and you "
+                         "can compare the plan with what actually happens. Control is on now. If you want to wait, turn off "
+                         "Control the battery and wait a few days."),
+                title=self._tr("AXOS: rekommendation", "AXOS: recommendation"),
                 notification_id="axos_energy_shadow_week")
         await self.async_control_tick()
         self.async_update_listeners()
@@ -806,9 +919,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._fuse_partial_told = True
             persistent_notification.async_create(
                 self.hass,
-                "Säkringsskyddet ser bara en del av fasströmmarna och husets totala effekt saknas. Utan en hel bild "
-                "laddar AXOS inte batteriet från nätet. Kontrollera fassensorerna under AXOS → Konfigurera.",
-                title="AXOS: säkringsskyddet ser inte alla faser", notification_id="axos_energy_fuse_partial")
+                self._tr("Säkringsskyddet ser bara en del av fasströmmarna och husets totala effekt saknas. Utan en hel "
+                         "bild laddar AXOS inte batteriet från nätet. Kontrollera fassensorerna under AXOS → Konfigurera.",
+                         "The fuse protection only sees some of the phase currents and the house's total power is missing. "
+                         "Without the full picture AXOS doesn't charge the battery from the grid. Check the phase sensors "
+                         "under AXOS → Configure."),
+                title=self._tr("AXOS: säkringsskyddet ser inte alla faser", "AXOS: the fuse protection can't see all phases"), notification_id="axos_energy_fuse_partial")
         elif not guard.partial and self._fuse_partial_told:
             self._fuse_partial_told = False
             persistent_notification.async_dismiss(self.hass, "axos_energy_fuse_partial")
@@ -816,9 +932,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._fuse_lost_told = True
             persistent_notification.async_create(
                 self.hass,
-                "Säkringsskyddet har inte fått några mätvärden för husets last eller fasströmmarna på en timme. AXOS "
-                "behåller den senaste gränsen för nätladdningen tills givarna syns igen. Kontrollera givarna under "
-                "AXOS → Konfigurera.", title="AXOS: säkringsskyddet saknar mätvärden",
+                self._tr("Säkringsskyddet har inte fått några mätvärden för husets last eller fasströmmarna på en timme. "
+                         "AXOS behåller den senaste gränsen för nätladdningen tills givarna syns igen. Kontrollera givarna "
+                         "under AXOS → Konfigurera.",
+                         "The fuse protection has had no readings for the house load or the phase currents for an hour. "
+                         "AXOS keeps the last limit for grid charging until the sensors are back. Check the sensors under "
+                         "AXOS → Configure."),
+                title=self._tr("AXOS: säkringsskyddet saknar mätvärden", "AXOS: the fuse protection has no readings"),
                 notification_id="axos_energy_fuse_lost")
         elif not guard.lost(now) and self._fuse_lost_told:
             self._fuse_lost_told = False
@@ -901,6 +1021,11 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._peak_tick(now)
         except Exception as err:   # noqa: BLE001 - effektavgiften får aldrig störa styrningen
             _LOGGER.warning("Effektavgiften misslyckades: %s", err)
+        try:
+            if hasattr(self, "install_check"):
+                await self._install_tick(now)
+        except Exception as err:   # noqa: BLE001 - kontrollen får aldrig störa styrningen
+            _LOGGER.debug("Kontrollen efter installationen: %s", err)
         if not self.controller:
             return
         soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))
@@ -1043,13 +1168,21 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._no_solar_told = True
                 persistent_notification.async_create(
                     self.hass,
-                    "AXOS får sin solprognos från Forecast.Solar, men den integrationen är inte installerad. Utan en "
-                    "solprognos planerar AXOS som om solen aldrig sken, och planen blir sämre. Två sätt att fixa det: "
-                    "lägg till Forecast.Solar under Inställningar → Enheter och tjänster → Lägg till integration "
-                    "(https://www.home-assistant.io/integrations/forecast_solar/) och ange panelernas lutning, riktning och "
-                    "effekt, eller välj Open-Meteo (https://open-meteo.com/) som solkälla under AXOS → Konfigurera och "
-                    "ange panelerna där. AXOS lär sig sedan hur din anläggning faktiskt producerar jämfört med prognosen.",
-                    title="AXOS: solprognos saknas", notification_id="axos_energy_no_solar_forecast")
+                    self._tr("AXOS får sin solprognos från Forecast.Solar, men den integrationen är inte installerad. Utan "
+                             "en solprognos planerar AXOS som om solen aldrig sken, och planen blir sämre. Två sätt att fixa "
+                             "det: lägg till Forecast.Solar under Inställningar → Enheter och tjänster → Lägg till "
+                             "integration (https://www.home-assistant.io/integrations/forecast_solar/) och ange panelernas "
+                             "lutning, riktning och effekt, eller välj Open-Meteo (https://open-meteo.com/) som solkälla "
+                             "under AXOS → Konfigurera och ange panelerna där. AXOS lär sig sedan hur din anläggning "
+                             "faktiskt producerar jämfört med prognosen.",
+                             "AXOS gets its solar forecast from Forecast.Solar, but that integration isn't installed. Without "
+                             "a solar forecast AXOS plans as if the sun never shone, and the plan gets worse. Two ways to fix "
+                             "it: add Forecast.Solar under Settings → Devices & services → Add integration "
+                             "(https://www.home-assistant.io/integrations/forecast_solar/) and enter the panels' tilt, "
+                             "direction and power, or choose Open-Meteo (https://open-meteo.com/) as solar source under "
+                             "AXOS → Configure and enter the panels there. AXOS then learns how your system actually "
+                             "produces compared with the forecast."),
+                    title=self._tr("AXOS: solprognos saknas", "AXOS: solar forecast missing"), notification_id="axos_energy_no_solar_forecast")
             live["solar_forecast"] = {"watts": watts}
             # Första gången (ingen sparad solhistorik) tar vi med äldre AXOS observationer.
             observations = [] if self._solar_state.exists() else list(legacy_solar)

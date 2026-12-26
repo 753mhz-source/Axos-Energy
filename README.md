@@ -107,6 +107,8 @@ AXOS är samma program som HEOS under nytt namn. Lägg till AXOS som vanligt, s�
 
 Brytaren "Styr batteriet" är av när AXOS installeras. Då planerar AXOS och visar planen, och växelriktaren sköter sig som vanligt. Vi rekommenderar ungefär en vecka så: AXOS lär sig ditt hus, din sol och ditt batteri, och du kan jämföra planen med vad som faktiskt händer. Slår du på styrningen tidigare får du en påminnelse om rekommendationen.
 
+Efter ett dygn får du en notis, **Kontroll efter installationen**, som säger vad som ser rätt ut och vad du bör kontrollera: batterinivån som aldrig ändras eller ligger utanför 0–100 %, husets effekt som alltid är 0 eller verkar vara i W fast enheten säger kW, sol mitt i natten och elpris som saknas. Den kommer en gång.
+
 ### Vad AXOS lär sig i skuggläge, och när den styr
 
 Det här är hela listan, och den testas (`tests/test_shadow_learning.py`):
@@ -146,7 +148,11 @@ I praktiken: planen i skuggläge räknar med startvärdet för maxeffekten, så 
 
 ## Dashboard
 
-Färdig dashboard finns i `dashboard/axos-dashboard.yaml`. Den använder Home Assistants egna kort och fungerar direkt efter installationen.
+**AXOS i sidomenyn:** efter installationen finns "AXOS" i Home Assistants sidomeny, med AXOS egna kort och dina sensorer för sol, huset, nätet och batterinivån ifyllda. Inget behöver klistras in. Batteriets effekt fylls inte i (tecknet skiljer mellan märken), så batteriets ruta visar bara nivån. Den dashboarden byggs om vid varje start och kan inte redigeras. Vill du ändra i den gör du en egen enligt nedan. Den stängs av under **Konfigurera → Notiser → Visa AXOS i sidomenyn**.
+
+**Språk:** guiden, Konfigurera och korten följer språket i din Home Assistant-profil: svenska på svenska, annars engelska. Flaggan (🇸🇪/🇬🇧) uppe till höger i AXOS-huvudet växlar språk på korten i den webbläsaren. Texter som AXOS själv skriver i sensorerna och de flesta notiser är på svenska.
+
+Färdig dashboard finns också i `dashboard/axos-dashboard.yaml`. Den använder Home Assistants egna kort och fungerar direkt efter installationen.
 
 1. Gå till **Inställningar → Dashboards → Lägg till dashboard** och skapa en tom dashboard.
 2. Öppna den, tryck **⋮ → Redigera**, sedan **⋮ → Rå konfigurationseditor**.
@@ -336,6 +342,7 @@ Allt nedan ställer du in under AXOS → Konfigurera. Önskemålen är **mjuka**
 - **Flera bilar på en laddbox:** fyll i bil 2–4 (namn, batteri, laddeffekt och nivåsensor). Då finns reglaget "Vilken bil laddas" på AXOS-enheten, och AXOS räknar med den valda bilens batteri, laddeffekt och nivå. Du väljer själv bil när du kopplar in den. Mål, klar-tid och miniminivå är gemensamma.
 - **Ladda helst på solöverskott:** AXOS lägger laddningen på kvartar där solen enligt prognosen ger minst ditt värde i kW över efter husets last. Behöver bilen mer tid för att bli klar laddar AXOS även andra kvartar.
 - **Stoppa laddningen när bilen nått målet:** AXOS stoppar när den sett bilens nivå ändras under en laddning (så att den vet att sensorn lever), nivån är färsk och målet är nått. Det kräver laddboxens effektsensor och bilens batterinivå. Är något osäkert laddar bilen som vanligt tills den själv är full.
+- **Laddström till laddboxen** (Konfigurera → Laddström till laddboxen): AXOS ställer in hur många ampere bilen laddar med. Strömmen sänks direkt när huvudsäkringen eller timmens effektgräns kräver det, höjs högst en gång i minuten och följer solöverskottet om bilen ska ladda på sol. Aldrig över laddboxens största ström och aldrig under bilens minsta (ofta 6 A): räcker inte det pausas laddningen som vanligt. Med Easee används laddboxens dynamiska gräns, som släpper av sig själv efter 15 minuter om AXOS slutar svara. Andra laddboxar: välj talet (number) för laddströmmen. När styrningen stängs av får laddboxen full ström igen. Ännu inte provat mot en riktig laddbox.
 - **Ladda extra när elen är billig:** tillsammans med "stoppa vid målet". När hela elpriset är under din gräns (0 betyder gratis eller negativ el) laddar AXOS vidare upp till din extra-nivå och pausar igen när priset stiger. Det kan ge några fler av och på under natten.
 
 ## Tester, diagnostik och bidrag

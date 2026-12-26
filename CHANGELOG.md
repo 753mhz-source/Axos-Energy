@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.0 (2026-12-26)
+
+- **Engelska.** Guiden, Konfigurera, felmeddelandena och de viktigaste notiserna finns nu på engelska. Home Assistant visar AXOS på svenska om din profil är på svenska och annars på engelska (Home Assistant faller tillbaka på engelska för språk som AXOS inte har översatt). Notiser som AXOS skriver om din anläggning (till exempel varför AXOS gör något, nyheter och batteriets mätningar) är fortfarande på svenska.
+- **Korten följer språket**, och en liten flagga (🇸🇪/🇬🇧) uppe till höger i AXOS-huvudet växlar språk i den webbläsaren. Texter som kommer från AXOS sensorer visas som de skrivits (på svenska).
+- **AXOS i sidomenyn, utan att klistra in något.** AXOS lägger till "AXOS" i sidomenyn med de egna korten och dina sensorer för sol, huset, nätet och batterinivån ifyllda. Batteriets effekt fylls inte i, eftersom tecknet skiljer mellan märken. Dashboarden byggs om vid varje start och kan inte redigeras; vill du ändra i den skapar du en egen med `dashboard/axos-kort.yaml` som förut. Stängs av under Konfigurera → Notiser.
+- **Kontroll efter installationen.** Efter ett dygn säger AXOS en gång vad som ser rätt ut och vad som bör kontrolleras: batterinivån som aldrig ändras eller ligger utanför 0–100 %, husets effekt som alltid är 0 eller ser ut att vara i W fast enheten säger kW, sol mitt i natten och elpris som saknas. Kontrollen körs även i skuggläge.
+- **Laddström till laddboxen (valfritt, Konfigurera → Laddström till laddboxen).** AXOS sänker strömmen direkt när huvudsäkringen eller timmens effektgräns kräver det, höjer den högst en gång i minuten och följer solöverskottet när bilen ska ladda på sol. Aldrig under bilens minsta ström: räcker det inte pausas laddningen som förut. Easee styrs via laddboxens dynamiska gräns (släpper av sig själv efter 15 minuter om AXOS slutar svara); andra laddboxar via ett tal i ampere. Otestat mot riktig laddbox.
+
 ## 3.5.2 (2026-12-26)
 
 - **Solpanelerna läses ur Forecast.Solar och frågas inte efter igen.** Sidan Solprognos visar vad AXOS hittat (effekt, lutning och riktning per panelyta). Lutning och riktning frågas bara efter om du anger panelernas effekt själv, och förlusterna bara när Open-Meteo används. Annars hoppas sidan över.

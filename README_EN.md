@@ -28,6 +28,7 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 - Charges on the cheapest slots to be ready by your deadline, with margin. Targets in percent, weekend deadlines, one-off targets, minimum level, max price, solar-only and more.
 - Freezes the home battery while the car charges, so it is not emptied into the car.
 - If anything is uncertain, AXOS releases the charger and it charges as usual.
+- **Charging current (optional):** AXOS sets the charger's current in amperes: lowered at once when the main fuse or the hour's peak limit requires it, raised at most once a minute, and following the solar surplus when the car should charge on solar. Never below the car's minimum current. Easee through its dynamic limit (released by itself after 15 minutes if AXOS stops answering), other chargers through a number entity in amperes. *New in 3.6.0; not yet tried with a real charger.*
 
 **Safety**
 - Starts in **shadow mode**: AXOS plans and shows the plan, and only controls the inverter when you turn on *Styr batteriet* (Control battery).
@@ -37,6 +38,12 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 - Your own inverter settings that AXOS changes are saved first and restored when control is turned off, also after a restart.
 - Writes to the inverter only when something must change (about 18 writes per day in simulation), to protect the inverter's memory.
 - Resumes control by itself after a Home Assistant restart, if control was on before (confirmed on real hardware).
+
+**Easy to set up**
+- A guide with at most five questions per page; every field says whether it must be filled in or may be left empty.
+- After the first day AXOS checks the sensors once and tells you what looks right and what to check (battery level that never changes, house power that looks like W in a kW sensor, solar at night, missing prices).
+- An **AXOS dashboard appears in the sidebar** by itself, with your own sensors filled in.
+- **English and Swedish:** the guide, Configure and the cards follow your Home Assistant profile language (Swedish for Swedish, English otherwise). A flag on the cards switches language. Texts AXOS writes about your system (reasons, news, battery measurements) are still in Swedish.
 
 **Compare with other systems**
 - Every minute AXOS calculates what your house would have cost with AXOS, with another system such as EMHASS, with the inverter's Self Use mode, and without a battery, all with the same house, prices and battery. See [AXOS vs EMHASS](docs/AXOS-vs-EMHASS.md).

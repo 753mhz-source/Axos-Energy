@@ -122,6 +122,7 @@ def clean_peak(values: dict[str, Any]) -> dict[str, Any]:
 
 
 SENSOR = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
+AMP_NUMBER = sel.EntitySelector(sel.EntitySelectorConfig(domain=["number", "input_number"]))
 
 
 def _number(minimum: float, maximum: float, step: float = 0.01, unit: str | None = None):
@@ -473,7 +474,7 @@ def _car_fields(cur: dict[str, Any], n: int) -> dict:
 
 
 OPTION_MENU = ["fees", "sell", "battery", "fuse", "peak", "solar", "ev", "ev_car", "ev_rules", "ev_window",
-               "ev_extra", "ev_cars", "compare", "notify", "save"]
+               "ev_extra", "ev_current", "ev_cars", "compare", "notify", "save"]
 
 
 class AxosOptionsFlow(OptionsFlow):
@@ -709,6 +710,17 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Required("ev_bonus_target_pct", default=cur.get("ev_bonus_target_pct", 100)): _number(50, 100, 1, "%"),
         }, checks=self._ev_checks())
 
+    async def async_step_ev_current(self, user_input=None):
+        cur = self._cur()
+        return await self._section("ev_current", user_input, {
+            vol.Required("ev_current_on", default=cur.get("ev_current_on", False)): bool,
+            vol.Optional("ev_current_entity", description={"suggested_value": cur.get("ev_current_entity")}): AMP_NUMBER,
+            vol.Required("ev_max_amps", default=cur.get("ev_max_amps", 16)): _number(6, 63, 1, "A"),
+            vol.Required("ev_min_amps", default=cur.get("ev_min_amps", 6)): _number(6, 32, 1, "A"),
+            vol.Required("ev_phases", default=str(cur.get("ev_phases", "3"))): sel.SelectSelector(
+                sel.SelectSelectorConfig(options=["1", "3"], mode=sel.SelectSelectorMode.LIST)),
+        })
+
     async def async_step_ev_cars(self, user_input=None):
         return await self._section("ev_cars", user_input, _car_fields(self._cur(), 2), checks=self._ev_checks(),
                                    next_step=self.async_step_ev_car3)
@@ -739,4 +751,5 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Required(CONF_QUIET_HOURS, default=cur.get(CONF_QUIET_HOURS, False)): bool,
             vol.Required(CONF_QUIET_START, default=cur.get(CONF_QUIET_START, 22)): _number(0, 23, 1, "h"),
             vol.Required(CONF_QUIET_END, default=cur.get(CONF_QUIET_END, 6)): _number(0, 23, 1, "h"),
+            vol.Required("dashboard_panel", default=cur.get("dashboard_panel", True)): bool,
         })

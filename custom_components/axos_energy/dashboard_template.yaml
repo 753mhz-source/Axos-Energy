@@ -1,0 +1,141 @@
+# AXOS med egna kort. Korten följer med integrationen: inget behöver installeras från HACS.
+# Klistra in i en tom dashboard: Inställningar → Dashboards → Lägg till dashboard → ⋮ → Redigera → ⋮ → Rå konfigurationseditor.
+#
+# Korten för huset och historiken behöver dina egna sensorer. Byt namnen nedan (sök och ersätt) mot dina:
+#   sensor.solproduktion   solproduktion (W eller kW)
+#   sensor.husets_effekt   husets förbrukning (W eller kW)
+#   sensor.batteriets_effekt  batteriets effekt (+ = urladdning)
+#   sensor.batteriniva     batterinivå (%)
+#   sensor.nateffekt       näteffekt (+ = köp från nätet)
+#   weather.forecast_home  valfri väderentitet för temperaturen uppe till höger
+# Historiken (nyckeltal, staplar och kurvor) läses ur Home Assistants egen statistik för samma sensorer.
+#
+# Fungerar korten inte i din Home Assistant finns dashboard/axos-dashboard.yaml med Home Assistants egna kort.
+title: AXOS
+views:
+  - title: Live
+    path: live
+    icon: mdi:flash
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: custom:axos-header-card
+            title: LIVE
+            weather: weather.forecast_home
+          - type: custom:axos-kpi-card
+            solar: sensor.solproduktion
+            load: sensor.husets_effekt
+            grid: sensor.nateffekt
+            battery_soc: sensor.batteriniva
+          - type: custom:axos-flow-card
+            solar: sensor.solproduktion
+            load: sensor.husets_effekt
+            battery: sensor.batteriets_effekt
+            battery_soc: sensor.batteriniva
+            grid: sensor.nateffekt
+          - type: custom:axos-power-card
+            load: sensor.husets_effekt
+            solar: sensor.solproduktion
+          - type: custom:axos-nav-card
+            items: &nav
+              - { path: live, label: LIVE, icon: "mdi:flash" }
+              - { path: energi, label: ENERGI, icon: "mdi:chart-bar" }
+              - { path: axos, label: AXOS, icon: "mdi:power" }
+              - { path: styrning, label: STYRNING, icon: "mdi:tune-vertical" }
+              - { path: mer, label: MER, icon: "mdi:menu" }
+  - title: Energi
+    path: energi
+    icon: mdi:chart-bar
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: custom:axos-header-card
+            title: ENERGI
+            weather: weather.forecast_home
+          - type: custom:axos-energy-card
+            solar: sensor.solproduktion
+            load: sensor.husets_effekt
+          - type: custom:axos-soc-card
+            battery_soc: sensor.batteriniva
+          - type: custom:axos-nav-card
+            items: *nav
+  - title: AXOS
+    path: axos
+    icon: mdi:power
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: custom:axos-header-card
+            title: AXOS
+            weather: weather.forecast_home
+          - type: custom:axos-chart-card
+          - type: custom:axos-plan-card
+            max_rows: 14
+          - type: custom:axos-comparison-card
+          - type: markdown
+            title: Effektavgift
+            content: >-
+              {% set s = 'sensor.axos_effekttoppar' %}
+              {% if state_attr(s, 'på') %}
+              **Snitt av topparna: {{ states(s) }} kW** · avgift hittills {{ state_attr(s, 'avgift_hittills_kr') }} kr
+              · tröskel {{ state_attr(s, 'tröskel_kw') }} kW · gräns nu {{ state_attr(s, 'gräns_nu_kw') or '–' }} kW
+              {% for p in state_attr(s, 'toppar') or [] %}
+              - {{ p['kw'] }} kW, {{ as_timestamp(p['när']) | timestamp_custom('%d/%m kl %H') }}
+              {% endfor %}
+              {{ state_attr(s, 'regler') }}
+              {% else %}
+              Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar? Då kan AXOS kapa
+              topparna. Slå på det under **Inställningar → Enheter och tjänster → AXOS Energy → Konfigurera** och fyll i
+              nätbolagets regler. Har du ingen effektavgift kan du strunta i det här.
+              {% endif %}
+          - type: custom:axos-nav-card
+            items: *nav
+  - title: Styrning
+    path: styrning
+    icon: mdi:tune-vertical
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: custom:axos-header-card
+            title: STYRNING
+            weather: weather.forecast_home
+          - type: custom:axos-now-card
+          - type: entities
+            title: Styrning
+            entities:
+              - entity: switch.axos_styr_batteriet
+              - entity: switch.axos_styr_billaddning
+              - entity: switch.axos_ladda_bilen_direkt
+              - entity: number.axos_bilens_standardmal
+              - entity: time.axos_bilen_ska_vara_klar
+              - entity: number.axos_bilens_miniminiva_laddas_direkt
+          - type: custom:axos-nav-card
+            items: *nav
+  - title: Mer
+    path: mer
+    icon: mdi:menu
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: custom:axos-header-card
+            title: MER
+            weather: weather.forecast_home
+          - type: custom:axos-learned-card
+          - type: entities
+            title: System
+            entities:
+              - entity: sensor.axos_batteriplan
+                name: Plan
+              - entity: sensor.axos_inlarda_varden
+                name: Inlärda värden
+              - entity: sensor.axos_jamforelse
+                name: Jämförelse
+          - type: custom:axos-feedback-card
+          - type: custom:axos-nav-card
+            coffee: true
+            items: *nav
