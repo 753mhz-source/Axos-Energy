@@ -174,3 +174,15 @@ async def test_without_fuse_readings_the_car_gets_only_the_minimum():
     co._charge_now_active = lambda now: False
     await co._ev_current_tick(True, 4.0)
     assert hass.services.calls[-1][2]["value"] == 6 and "saknas" in co.ev_current.reason
+
+
+async def test_assumed_current_is_what_the_charger_shows_not_what_axos_sent():
+    hass = FakeHass()
+    c = EvCurrentControl(hass, switch_entity=None, current_entity="number.box", max_a=16)
+    hass.services.shown["number.box"] = "16"
+    c.sent = 6                                          # skickat men inte gått fram
+    assert c.assumed_a() == 16
+    del hass.services.shown["number.box"]               # går inte att läsa: räkna försiktigt med största
+    assert c.assumed_a() == 16
+    hass.services.shown["number.box"] = "6"
+    assert c.assumed_a() == 6

@@ -8,6 +8,16 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.4 (2026-12-27)
+
+Rättningar efter ett fristående test av övergångar där laddboxen inte gör som AXOS säger (6 nya tester: 0 godkända före, 6 efter). Grundregeln nu: AXOS skiljer på vad den vill, vad den skickat och vad laddboxen bevisat visar. När det är okänt räknar AXOS aldrig med att någon effekt har frigjorts.
+
+- **Budgeten räknar med strömmen laddboxen visar**, inte den AXOS skickat. Visar laddboxen mer gäller det. Går den inte att läsa räknas laddboxens största ström. Ignorerar laddboxen en sänkning flera gånger och visar mer än som ryms pausas laddningen.
+- **Ett stopp räknas som klart först när brytaren visar av och mätaren inte visar laddning.** Är brytaren på, okänd eller otillgänglig hålls strömmen nere och bilens del reserveras innan batteriet får laddas.
+- **Innan AXOS slår på laddboxen igen** (efter en prispaus, en säkringspaus eller när laddboxen släpps) ska minsta ström vara inskriven och synas i laddboxen. Annars väntar påslaget och minsta ström skrivs igen.
+- **Pausen räknas i ampere på den mest belastade fasen.** En bil på en fas får inte räkna med marginalen på de andra två, och pausen släpps först med 1 A marginal i tre minuter.
+- **Efter en omstart** startar AXOS en säkringspaus direkt om AXOS äger en avslagen laddbox och minsta ström inte ryms, även om planen är gammal. Laddboxen slås aldrig på och av igen.
+
 ## 3.6.3 (2026-12-27)
 
 Rättningar efter ett fristående test av faser och återstarter (8 nya tester: 3 godkända före, 7 efter; det åttonde förutsätter den gamla, en minut senare tidpunkten, se nedan). 1 000 slumpade fall med enfasladdning: 468 över gränsen på värsta fasen före, 0 efter.

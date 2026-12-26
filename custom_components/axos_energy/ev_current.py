@@ -102,6 +102,16 @@ class EvCurrentControl:
         except (TypeError, ValueError):
             return None
 
+    def assumed_a(self) -> float:
+        """Den ström budgeten ska räkna med: det laddboxen bevisat visar, aldrig bara det AXOS skickat. Visar den mer
+        än AXOS skrev gäller det den visar. Går den inte att läsa räknas laddboxens största ström (försiktigt)."""
+        actual = self.actual()
+        if self.mode() == "entity":
+            if actual is None:
+                return max(self.max_a, float(self.sent or 0))
+            return max(actual, float(self.sent or 0))
+        return float(self.sent) if self.sent is not None else self.max_a
+
     async def update(self, amps: int, reason: str) -> None:
         self.reason = reason
         now = dt_util.utcnow()
