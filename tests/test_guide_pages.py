@@ -170,3 +170,25 @@ async def test_setup_guide_fields_say_if_they_may_be_left_empty(hass: HomeAssist
                 assert text.startswith("Valfritt: lämna tomt" if optional else ("Måste", "Välj på eller av")), (key, text)
             result = await hass.config_entries.flow.async_configure(
                 result["flow_id"], _clicks_confirm(result, given.get(result["step_id"])))
+
+
+async def test_panels_are_read_from_forecast_solar_and_not_asked_again(hass: HomeAssistant):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from tests.test_integration import DATA
+    hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": [], "raw_tomorrow": []})
+    MockConfigEntry(domain="forecast_solar", options={"declination": 27, "azimuth": 200, "modules power": 10400}).add_to_hass(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data=DATA)
+    entry.add_to_hass(hass)
+    flow = hass.config_entries.options
+    r = await flow.async_init(entry.entry_id)
+    r = await flow.async_configure(r["flow_id"], {"next_step_id": "solar"})
+    assert "10.4 kWp, lutning 27°, riktning 200°" in r["description_placeholders"]["found"]
+    done = await flow.async_configure(r["flow_id"], {"solar_source": "forecast_solar", "solar_kwp": 0, "solar_inverter_kw": 0})
+    assert done["type"] is FlowResultType.MENU                         # inga panelfrågor: Forecast.Solar har dem
+    r = await flow.async_configure(done["flow_id"], {"next_step_id": "solar"})
+    meteo = await flow.async_configure(r["flow_id"], {"solar_source": "open_meteo", "solar_kwp": 0, "solar_inverter_kw": 0})
+    assert meteo["step_id"] == "solar_panels" and [str(k) for k in meteo["data_schema"].schema] == ["solar_losses_pct"]
+    done = await flow.async_configure(meteo["flow_id"], {"solar_losses_pct": 14})
+    r = await flow.async_configure(done["flow_id"], {"next_step_id": "solar"})
+    own = await flow.async_configure(r["flow_id"], {"solar_source": "forecast_solar", "solar_kwp": 6, "solar_inverter_kw": 0})
+    assert [str(k) for k in own["data_schema"].schema] == ["solar_tilt", "solar_azimuth", "solar_losses_pct"]

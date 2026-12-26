@@ -8,6 +8,10 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.5.2 (2026-12-26)
+
+- **Solpanelerna läses ur Forecast.Solar och frågas inte efter igen.** Sidan Solprognos visar vad AXOS hittat (effekt, lutning och riktning per panelyta). Lutning och riktning frågas bara efter om du anger panelernas effekt själv, och förlusterna bara när Open-Meteo används. Annars hoppas sidan över.
+
 ## 3.5.1 (2026-12-26)
 
 - **Det syns alltid om ett fält får lämnas tomt.** Varje fält som får vara tomt heter "(valfritt: lämna tomt så väljer AXOS själv)" eller "(valfritt: lämna tomt om du inte har det)". Under varje fält står en förklaring som börjar med "Måste fyllas i.", "Välj på eller av." eller "Valfritt: lämna tomt …". Testerna kontrollerar att det stämmer för varje fält i guiden och i Konfigurera.

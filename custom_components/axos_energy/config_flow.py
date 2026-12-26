@@ -619,6 +619,18 @@ class AxosOptionsFlow(OptionsFlow):
                                     data_schema=vol.Schema(peak_page(cur, self.hass, page)))
 
     # --- sol ---
+    def _solar_found(self) -> str:
+        """Vad AXOS läser ur Forecast.Solar, så att man ser att panelvärdena inte behöver skrivas in igen."""
+        from .solar import panel_setup
+        planes, inverter = panel_setup(self.hass, {})
+        if not planes:
+            return ("AXOS hittar ingen Forecast.Solar med panelvärden. Använd Open-Meteo och fyll i panelernas effekt i kWp, "
+                    "så frågar nästa sida efter lutning och riktning.")
+        rows = [f"• {p.kwp:g} kWp, lutning {p.tilt:g}°, riktning {p.azimuth:g}°" for p in planes]
+        extra = f" Växelriktarens gräns: {inverter:g} kW." if inverter else ""
+        return ("AXOS läser panelerna ur Forecast.Solar:\n" + "\n".join(rows) + extra +
+                "\n\nLåt kWp stå på 0 så används de värdena, även av Open-Meteo. Fyll bara i kWp om du vill ange panelerna själv.")
+
     async def async_step_solar(self, user_input=None):
         cur = self._cur()
         return await self._section("solar", user_input, {
@@ -627,15 +639,23 @@ class AxosOptionsFlow(OptionsFlow):
                                          translation_key="solar_source", mode=sel.SelectSelectorMode.DROPDOWN)),
             vol.Required("solar_kwp", default=cur.get("solar_kwp", 0)): _number(0, 500, 0.1, "kWp"),
             vol.Required("solar_inverter_kw", default=cur.get("solar_inverter_kw", 0)): _number(0, 500, 0.1, "kW"),
-        }, next_step=self.async_step_solar_panels)
+        }, next_step=self.async_step_solar_panels, placeholders={"found": self._solar_found()})
 
     async def async_step_solar_panels(self, user_input=None):
+        """Bara det som faktiskt används: lutning och riktning om panelerna anges själv (kWp över 0), och förlusterna
+        om Open-Meteo används. Annars hoppas sidan över."""
         cur = self._cur()
-        return await self._section("solar_panels", user_input, {
-            vol.Required("solar_tilt", default=cur.get("solar_tilt", 30)): _number(0, 90, 1, "°"),
-            vol.Required("solar_azimuth", default=cur.get("solar_azimuth", 180)): _number(0, 360, 1, "°"),
-            vol.Required("solar_losses_pct", default=cur.get("solar_losses_pct", 14)): _number(0, 60, 1, "%"),
-        })
+        own = float(cur.get("solar_kwp") or 0) > 0
+        meteo = cur.get("solar_source", "forecast_solar") in ("open_meteo", "average")
+        fields: dict = {}
+        if own:
+            fields[vol.Required("solar_tilt", default=cur.get("solar_tilt", 30))] = _number(0, 90, 1, "°")
+            fields[vol.Required("solar_azimuth", default=cur.get("solar_azimuth", 180))] = _number(0, 360, 1, "°")
+        if own or meteo:
+            fields[vol.Required("solar_losses_pct", default=cur.get("solar_losses_pct", 14))] = _number(0, 60, 1, "%")
+        if not fields:
+            return await self.async_step_init()        # Forecast.Solar sköter allt: inget att fråga om
+        return await self._section("solar_panels", user_input, fields)
 
     # --- billaddning ---
     def _ev_checks(self):

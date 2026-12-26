@@ -371,21 +371,21 @@
       },
       "solar": {
         "title": "Solprognos",
-        "description": "Var prognosen kommer ifrån, och anläggningens effekt. Forecast.Solar: {url_forecast_solar}. Open-Meteo: {url_open_meteo}.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
+        "description": "Var solprognosen kommer ifrån. Forecast.Solar: {url_forecast_solar}. Open-Meteo: {url_open_meteo}.\n\n{found}\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "solar_source": "Solprognos från",
-          "solar_kwp": "Paneler: total toppeffekt i kWp (0 = hämta ur Forecast.Solar)",
+          "solar_kwp": "Paneler: total toppeffekt i kWp (0 = läs panelerna ur Forecast.Solar)",
           "solar_inverter_kw": "Växelriktarens maxeffekt i kW (0 = ingen begränsning)"
         },
         "data_description": {
           "solar_source": "Måste väljas. Forecast.Solar är vanligast. Open-Meteo använder panelvärdena på nästa sida. Snitt använder båda.",
-          "solar_kwp": "Måste fyllas i. Panelernas sammanlagda toppeffekt i kWp. 0 betyder att AXOS hämtar den ur Forecast.Solar.",
+          "solar_kwp": "Måste fyllas i. Låt stå på 0 så läser AXOS effekt, lutning och riktning ur Forecast.Solar. Skriv ett värde bara om du vill ange panelerna själv; då frågar nästa sida efter lutning och riktning.",
           "solar_inverter_kw": "Måste fyllas i. Växelriktarens största effekt för sol i kW. 0 betyder ingen begränsning."
         }
       },
       "solar_panels": {
         "title": "Panelerna",
-        "description": "Lutning, riktning (180 = rakt söderut) och förluster. Används av Open-Meteo.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
+        "description": "Visas bara när värdena används: lutning och riktning om du angett panelernas effekt själv, och förlusterna när Open-Meteo används.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
           "solar_tilt": "Paneler: lutning i grader (0 = platt, 90 = lodrätt)",
           "solar_azimuth": "Paneler: riktning (0 = norr, 90 = öst, 180 = syd, 270 = väst)",
