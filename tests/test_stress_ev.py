@@ -122,4 +122,5 @@ def test_random_sequences_never_break_the_invariants():
             if a.kind == "hold":
                 assert a.soc_target is not None and 0 <= a.soc_target <= 100
             if a.kind == "limit":
-                assert a.discharge_a is not None and a.discharge_a >= 1.0
+                # 0 A när huset inte drar något utöver bilen (3.8.4: batteriet laddar aldrig bilen), annars minst 1 A
+                assert a.discharge_a is not None and (a.discharge_a == 0.0 or a.discharge_a >= 1.0)

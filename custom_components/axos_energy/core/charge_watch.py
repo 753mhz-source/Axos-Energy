@@ -28,14 +28,14 @@ class ChargeWatch:
     level_pct: float | None = None   # nivån när "laddar inte" upptäcktes
     _start: datetime | None = None
     _prev: tuple[datetime, float] | None = None   # förra laddminuten (tid, nivå)
-    _minutes: int = 0
+    _minutes: float = 0.0         # verklig tid med nätladdning (minuter), inte antal anrop
     _rise: float = 0.0
-    _max_kw: float = 0.0
+    _kwh: float = 0.0             # levererad energi under de minuterna (inte en enstaka topp)
     _cmd_kw: float = 0.0
 
     def _reset(self) -> None:
-        self._start, self._prev, self._minutes, self._rise = None, None, 0, 0.0
-        self._max_kw = self._cmd_kw = 0.0
+        self._start, self._prev, self._minutes, self._rise = None, None, 0.0, 0.0
+        self._kwh = self._cmd_kw = 0.0
 
     def observe(self, now: datetime, charging: bool, commanded_kw: float, actual_kw: float | None,
                 soc_pct: float | None) -> str | None:
@@ -50,16 +50,18 @@ class ChargeWatch:
             return None
         if self._start is None:
             self._start = now
-        if self._prev is not None and now - self._prev[0] <= timedelta(minutes=2):
+        if self._prev is not None and timedelta(0) < now - self._prev[0] <= timedelta(minutes=2):
+            dt_min = (now - self._prev[0]).total_seconds() / 60
             self._rise += soc_pct - self._prev[1]            # bara hur nivån ändras medan AXOS laddar
-            self._minutes += 1
+            self._minutes += dt_min                          # verklig tid, hur ofta vakten än anropas
+            if actual_kw is not None:
+                self._kwh += abs(actual_kw) * dt_min / 60
         self._prev = (now, soc_pct)
         self._cmd_kw = max(self._cmd_kw, commanded_kw)
-        if actual_kw is not None:
-            self._max_kw = max(self._max_kw, abs(actual_kw))
-        if self._minutes < self.need_min:
+        if self._minutes < self.need_min - 1e-9:
             return None
         expected = self._cmd_kw * self.deliver_ratio
+        avg_kw = self._kwh / (self._minutes / 60) if self._minutes > 0 else 0.0
         new = None
         if self._rise >= self.soc_rise_pct:
             new = OK
@@ -67,7 +69,7 @@ class ChargeWatch:
             # Nivån sjunker trots att AXOS laddar: batteriet laddas ur (effekten kan ha fel tecken, nivån ljuger inte).
             new = NOT_CHARGING
             self.level_pct = soc_pct
-        elif self._rise < self.still_pct and self._max_kw < expected:
+        elif self._rise < self.still_pct and avg_kw < expected:
             new = NOT_CHARGING
             self.level_pct = soc_pct
         if new is None and self._minutes < 3 * self.need_min:

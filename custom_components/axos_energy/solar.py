@@ -30,17 +30,25 @@ def parse_forecast_response(response: Any) -> dict[str, float]:
 
 
 async def _forecast_solar_watts(hass: HomeAssistant) -> dict[str, float]:
+    """Summan av alla Forecast.Solar-poster (varje post är en panelyta, till exempel öst och väst).
+
+    En yta som inte svarar hoppas över; de andra används ändå.
+    """
     entries = hass.config_entries.async_entries(FORECAST_SOLAR)
     if not entries:
         return {}
-    try:
-        response = await hass.services.async_call(
-            FORECAST_SOLAR, "get_forecast", {"config_entry": entries[0].entry_id},
-            blocking=True, return_response=True)
-    except Exception as err:  # noqa: BLE001 - solprognosen får aldrig stoppa planen
-        _LOGGER.warning("Kunde inte hämta solprognosen från Forecast.Solar: %s", err)
-        return {}
-    return parse_forecast_response(response)
+    total: dict[str, float] = {}
+    for entry in entries:
+        try:
+            response = await hass.services.async_call(
+                FORECAST_SOLAR, "get_forecast", {"config_entry": entry.entry_id},
+                blocking=True, return_response=True)
+        except Exception as err:  # noqa: BLE001 - solprognosen får aldrig stoppa planen
+            _LOGGER.warning("Kunde inte hämta solprognosen från Forecast.Solar (%s): %s", entry.entry_id, err)
+            continue
+        for stamp, watts in parse_forecast_response(response).items():
+            total[stamp] = total.get(stamp, 0.0) + float(watts)
+    return total
 
 
 def observation(now: datetime, watts: dict[str, float], actual_kw: float | None) -> dict[str, Any] | None:
@@ -167,14 +175,42 @@ class OpenMeteoSource:
         return total
 
 
+def _clean(forecast: dict[str, float] | None) -> dict[str, float]:
+    out = {}
+    for stamp, watts in (forecast or {}).items():
+        try:
+            planner._time(stamp)
+            value = float(watts)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value):
+            out[stamp] = value
+    return out
+
+
 def blend(first: dict[str, float], second: dict[str, float]) -> dict[str, float]:
-    """Medelvärde av två prognoser i första prognosens tidpunkter. Saknas den ena används den andra."""
+    """Medelvärde av två prognoser där båda täcker tiden; där bara den ena täcker gäller den. Trasiga rader bort."""
+    first, second = _clean(first), _clean(second)
     if not first or not second:
         return dict(first or second)
+
+    def span(forecast: dict[str, float]) -> tuple:
+        times = [planner._time(s) for s in forecast]
+        return min(times), max(times) + timedelta(hours=1)
+
+    f_span, s_span = span(first), span(second)
     out = {}
-    for stamp, watts in first.items():
-        other = planner._solar_kw_at(planner._time(stamp), second) * 1000.0
-        out[stamp] = (float(watts) + other) / 2.0
+    for stamp in sorted(set(first) | set(second), key=planner._time):
+        t = planner._time(stamp)
+        in_f, in_s = f_span[0] <= t < f_span[1], s_span[0] <= t < s_span[1]
+        a = first[stamp] if stamp in first else planner._solar_kw_at(t, first) * 1000.0
+        b = second[stamp] if stamp in second else planner._solar_kw_at(t, second) * 1000.0
+        if in_f and in_s:
+            out[stamp] = (a + b) / 2.0
+        elif in_f:
+            out[stamp] = a
+        else:
+            out[stamp] = b
     return out
 
 

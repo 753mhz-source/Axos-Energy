@@ -15,6 +15,9 @@ def check_fees(values: dict[str, Any]) -> str | None:
         per_kwh = [float(values.get(key, 0.0)) for key in PER_KWH_KEYS]
     except (TypeError, ValueError):
         return "implausible_fee"
+    import math
+    if not math.isfinite(vat) or not all(math.isfinite(v) for v in per_kwh):
+        return "implausible_fee"
     if not 1.0 <= vat <= 1.3:
         return "implausible_vat"
     if any(value < 0 or value > MAX_PER_KWH for value in per_kwh):

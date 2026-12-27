@@ -114,8 +114,9 @@ def classify(slot: dict[str, Any], cfg: dict[str, float]) -> tuple[str, float]:
     """
     action = str(slot.get("action", "idle"))
     power = float(slot.get("battery_power_kw", 0.0) or 0.0)
-    # Bilen drar också från nätet; det är inte batteriladdning och ska inte tolkas som nätladdning av batteriet.
-    grid_import = max(0.0, float(slot.get("grid_import_kw", 0.0) or 0.0) - float(slot.get("ev_kw", 0.0) or 0.0))
+    # Köper huset el samtidigt som batteriet laddas är laddningen (till den delen) betald av nätet, även när bilen
+    # laddar: i Self Use skulle växelriktaren annars se bilen som last och ladda ur batteriet i bilen.
+    grid_import = max(0.0, float(slot.get("grid_import_kw", 0.0) or 0.0))
     if action == "charge":
         if grid_import > 0.1:
             if power >= cfg["min_grid_charge_kw"]:
@@ -322,6 +323,15 @@ def build_simulation(
         if _time(row["start"]) >= first_slot:
             price_rows.append({"start": row["start"], "value": value})
     price_rows.sort(key=lambda row: _time(row["start"]))
+    # Samma kvart två gånger (samma ögonblick, även i olika tidszoner): den sista raden gäller, resten av raderna
+    # finns kvar. Annars skulle dubbletten se ut som en lucka och klippa bort hela resten av planen.
+    unique: dict[float, dict[str, Any]] = {}
+    for row in price_rows:
+        unique[_time(row["start"]).timestamp()] = row
+    price_rows = [unique[k] for k in sorted(unique)]
+    if price_rows and _time(price_rows[0]["start"]) > first_slot:
+        # Utan pris för kvarten som pågår går det inte att säga vad som ska göras nu.
+        raise ValueError("priset för den pågående kvarten saknas")
     # Planen måste vara sammanhängande. Klipp vid första luckan.
     contiguous = []
     for row in price_rows:
@@ -367,7 +377,7 @@ def build_simulation(
             "sell_price_sek_kwh": round(sell_price(row["value"], cfg), 4),
             "load_kw": loads[start],
             "solar_kw": corrected_solar[_time(start)],
-            "no_discharge": in_night_lock(_time(start).astimezone(), cfg),
+            "no_discharge": in_night_lock(_time(start).astimezone(now.tzinfo) if now.tzinfo else _time(start).astimezone(), cfg),
             "ev_avoid": slot_avoided(_time(start).astimezone(ev_tz), round(buy_price(row["value"], cfg), 4), ev_rules,
                                      corrected_solar[_time(start)] - loads[start]),
         })

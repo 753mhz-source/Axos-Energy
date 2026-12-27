@@ -40,7 +40,8 @@ class WriteGuard:
 
     def _roll(self, now: datetime) -> None:
         day = now.date().isoformat()
-        if day != self._day:
+        # Bara framåt: går klockan bakåt (till exempel en felaktig tidssynk) börjar ingen ny dagsbudget.
+        if day > self._day:
             self._day, self._count = day, 0
 
     @property

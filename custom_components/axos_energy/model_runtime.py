@@ -33,9 +33,22 @@ def _text(state: Any) -> str:
     return f"{state.entity_id} {state.attributes.get('friendly_name', '')}".lower()
 
 
+def _device(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Enheten (växelriktaren) en sensor hör till, om registret vet det."""
+    try:
+        from homeassistant.helpers import entity_registry as er
+        entry = er.async_get(hass).entities.get(entity_id)
+    except Exception:   # noqa: BLE001 - utan register gissar AXOS som förut
+        return None
+    return getattr(entry, "device_id", None) if entry is not None else None
+
+
 def find_energy_counters(hass: HomeAssistant) -> tuple[str | None, str | None]:
-    """Batteriets totala energiräknare (laddat, urladdat) i kWh. Räknare per dygn eller månad duger inte."""
-    charged = discharged = None
+    """Batteriets totala energiräknare (laddat, urladdat) i kWh. Räknare per dygn eller månad duger inte.
+
+    Båda räknarna måste höra till samma enhet: laddat från en växelriktare och urladdat från en annan ger ingen
+    kapacitet. Finns inget par på samma enhet används inga räknare (kunden kan peka ut dem själv)."""
+    found: dict[Any, dict[str, tuple]] = {}
     for st in hass.states.async_all("sensor"):
         if st.attributes.get("unit_of_measurement", "").lower() not in ("kwh", "wh") or _number(st) is None:
             continue
@@ -47,13 +60,20 @@ def find_energy_counters(hass: HomeAssistant) -> tuple[str | None, str | None]:
         if any(w in text for w in ("grid", "ev_", "charger", "emhass")):
             continue
         key = (0 if "foxess" in text else 1, len(st.entity_id), st.entity_id)
-        if "discharge" in text:
-            if discharged is None or key < discharged[0]:
-                discharged = (key, st.entity_id)
-        elif "charge" in text:
-            if charged is None or key < charged[0]:
-                charged = (key, st.entity_id)
-    return (charged[1] if charged else None, discharged[1] if discharged else None)
+        kind = "d" if "discharge" in text else "c" if "charge" in text else None
+        if kind is None:
+            continue
+        group = found.setdefault(_device(hass, st.entity_id), {})
+        if kind not in group or key < group[kind][0]:
+            group[kind] = (key, st.entity_id)
+    pairs = [(min(g["c"][0], g["d"][0]), g["c"][1], g["d"][1]) for g in found.values() if "c" in g and "d" in g]
+    if pairs:
+        _, c, d = min(pairs)
+        return c, d
+    if len(found) == 1:                          # en enda enhet (eller okänd): det som finns
+        g = next(iter(found.values()))
+        return (g["c"][1] if "c" in g else None, g["d"][1] if "d" in g else None)
+    return None, None
 
 
 def counter_kwh(hass: HomeAssistant, entity_id: str | None) -> float | None:
@@ -72,6 +92,7 @@ def find_battery_power(hass: HomeAssistant) -> str | None:
     energi används aldrig.
     """
     best = None
+    devices: set = set()
     for st in hass.states.async_all("sensor"):
         unit = str(st.attributes.get("unit_of_measurement", "")).lower()
         if unit not in ("w", "kw") or _number(st) is None:
@@ -80,8 +101,13 @@ def find_battery_power(hass: HomeAssistant) -> str | None:
         if "batter" not in text or any(w in text for w in _PERIOD_WORDS + ("discharge", "grid", "ev_", "emhass", "limit", "max")):
             continue
         key = (0 if "charge" in text else 1, 0 if "foxess" in text else 1, len(st.entity_id), st.entity_id)
+        dev = _device(hass, st.entity_id)
+        devices.add(dev)
         if best is None or key < best[0]:
             best = (key, st.entity_id)
+    # Batterisensorer från flera enheter (två växelriktare): AXOS kan inte veta vilken som styrs. Kunden pekar ut den.
+    if len(devices - {None}) > 1:
+        return None
     return best[1] if best else None
 
 
@@ -152,15 +178,30 @@ class ModelRuntime:
             saved = {}
         if not isinstance(saved, dict):
             saved = {}
-        self.capacity.restore(saved.get("capacity"))
-        self.efficiency.restore(saved.get("efficiency"))
+        def part(key: str) -> dict | None:
+            value = saved.get(key)
+            return value if isinstance(value, dict) else None      # fel form (till exempel en lista): lär om
+        for obj, key in ((self.capacity, "capacity"), (self.efficiency, "efficiency"), (self.ev, "ev"),
+                         (self.zones, "charge_zones"), (self.standby, "standby")):
+            try:
+                obj.restore(part(key))
+            except Exception as err:   # noqa: BLE001 - en trasig del får aldrig stoppa resten
+                _LOGGER.warning("Sparad inlärning (%s) gick inte att läsa, AXOS lär om den: %s", key, err)
+                try:
+                    obj.restore(None)
+                except Exception:   # noqa: BLE001
+                    pass
         self._sync_efficiency()
-        self.ev.restore(saved.get("ev"))
-        self.warnings = WarningPolicy.from_state(saved.get("warnings") or {})
-        self.missing_idx, self.thanked = int(saved.get("missing_idx", -1)), bool(saved.get("thanked"))
+        try:
+            self.warnings = WarningPolicy.from_state(part("warnings") or {})
+        except Exception:   # noqa: BLE001
+            self.warnings = WarningPolicy.from_state({})
+        try:
+            self.missing_idx = int(saved.get("missing_idx", -1))
+        except (TypeError, ValueError, OverflowError):
+            self.missing_idx = -1
+        self.thanked = bool(saved.get("thanked"))
         self.type_noted = bool(saved.get("type_noted"))
-        self.zones.restore(saved.get("charge_zones"))
-        self.standby.restore(saved.get("standby"))
         try:
             # Före 2.3.5 räknade inlärningen inte med växelriktarens omvandlingsförlust, och före 2.3.10 kunde batteriets
             # inbromsning mot fullt tas för ett tak. Båda kunde spara en för låg gräns. De gamla nycklarna
@@ -190,6 +231,20 @@ class ModelRuntime:
         if value is not None:
             return (value - 32) * 5 / 9 if "f" in str(st.attributes.get("unit_of_measurement", "")).lower() else value
         return find_temperature(self.hass)
+
+    def _idle_power_kw(self, battery_kw: float | None) -> float | None:
+        """Batteriets effekt för vilomätningen. En sensor som bara visar laddning visar noll även när batteriet laddar
+        ur, så då behövs urladdningssensorn (eller en sensor med tecken) också; annars mäts ingen vila."""
+        entity = self.battery_power_entity() or ""
+        name = entity.lower()
+        if battery_kw is None or "charge" not in name or "discharge" in name:
+            return battery_kw
+        others = [power_kw(self.hass, entity.replace("_charge", "_discharge")),
+                  power_kw(self.hass, entity.replace("_charge_power", "_power"))]
+        others = [o for o in others if o is not None]
+        if not others:
+            return None
+        return max([battery_kw, *others])
 
     def battery_power_entity(self) -> str | None:
         return self.overrides.get("power") or find_battery_power(self.hass)
@@ -257,10 +312,11 @@ class ModelRuntime:
         auto = find_energy_counters(self.hass)
         self.counters = (self.overrides.get("charged") or auto[0], self.overrides.get("discharged") or auto[1])
         charged, discharged = (counter_kwh(self.hass, e) for e in self.counters)
+        battery_kw = power_kw(self.hass, self.battery_power_entity())
+        # Egen förbrukning i vila behöver bara nivån och effekten (vila = ingen effekt), inte energiräknarna.
+        self.standby.observe(now, soc_pct, self._idle_power_kw(battery_kw), self.capacity.effective_kwh)
         if soc_pct is None or charged is None or discharged is None:
             return []
-        battery_kw = power_kw(self.hass, self.battery_power_entity())
-        self.standby.observe(now, soc_pct, battery_kw, self.capacity.effective_kwh)
         got = self.capacity.update(soc_pct, charged, discharged, now, self.temperature(), battery_kw)
         if got is not None:
             self._dirty = True

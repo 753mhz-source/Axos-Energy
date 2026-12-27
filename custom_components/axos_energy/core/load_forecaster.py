@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -60,10 +60,26 @@ def forecast(payload: dict[str, Any]) -> dict[str, Any]:
             load_kw = float(item["load_kw"])
             temperature = (None if item.get("temperature_c") is None
                            else float(item["temperature_c"]))
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError(f"Ogiltigt historikvärde på index {index}") from exc
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue                       # en trasig rad hoppas över; resten av historiken används
+        if moment.tzinfo is None:
+            continue                       # tid utan tidszon går inte att jämföra med resten
+        if temperature is not None and not math.isfinite(temperature):
+            temperature = None
         if load_kw >= 0 and math.isfinite(load_kw):
             rows.append((moment, load_kw, temperature))
+    # Historik efter prognosens början (fel klocka) får inte bli "senast" och tränga undan allt annat.
+    starts = []
+    for item in future:
+        try:
+            st = parse_time(str(item["start"]))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if st.tzinfo is not None:
+            starts.append(st)
+    if starts:
+        limit = min(starts) + timedelta(days=1)    # nuvarande mätning får ligga i prognosens början
+        rows = [row for row in rows if row[0] <= limit]
     if not rows:
         raise ValueError("Ingen användbar historik")
 

@@ -8,6 +8,57 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.9.0 (2026-12-27)
+
+Rättningar efter ett fristående extremtest (489 fall: 319 godkända, 170 underkända på 3.8.2). Efter rättningarna kördes de berörda delarna av testet om var för sig (inte hela paketet på en gång). Det som återstår står längst ner.
+
+**Säkerhet**
+- **Laddboxen:** AXOS sparar att den pausar laddningen innan pausen skickas. Startar Home Assistant om mitt i, eller stängs styrningen av medan pausen skickas, slås laddningen på igen. En paus som laddboxen aldrig visade räknas inte som AXOS: slår du av laddboxen själv rör AXOS den inte. En trasig sparfil stoppar inte längre elbilsstyrningen.
+- **Laddströmmen:** en sänkning som pågår när styrningen stängs av ställs tillbaka. Två sänkningar tätt efter varandra reserverar båda de tidigare strömmarna i två minuter.
+- **Växelriktarens minsta effekt:** ligger planens laddning under det växelriktaren klarar avrundas den aldrig uppåt. Laddningen avstår i stället. Hålls batteriet inte på rätt nivå (golvet går inte att sätta) syns det i rapporten.
+- **Huvudsäkringen:** fasströmmar som inte uppdaterats på en halvtimme används inte. Saknas husets mätning längre än tio minuter laddar AXOS inte från nätet förrän den syns igen. Med bara en del av faserna gäller det minsta av fasernas och husets utrymme. Ett ogiltigt säkringsvärde ger ingen nätladdning. Skyddsnätet vid låg nivå följer säkringen.
+- **Avstängning:** urladdningsgränsen och läget släpps innan något sparas. Går släppet inte igenom stannar AXOS kvar, med en notis, och försöker igen.
+- **Elbilsskyddet:** urladdningsgränsen ligger kvar medan bilen laddar, även när planen är gammal. Ändras huslasten skickas den nya gränsen. Utan husförbrukning utöver bilen tillåts ingen urladdning (0 A).
+- **Lägsta nivån:** planen laddar aldrig ur batteriet under lägsta nivån med flit, hur dyrt elen än är.
+
+**Priser och mätningar**
+- **Nord Pool (officiella integrationen):** ett tomt eller ofullständigt dygn hämtas om var femtonde minut tills det är komplett. Priserna minns per område och valuta. En trasig rad hoppas över. Området hittas även när sensorn har bytt namn. Valutan följer Home Assistant.
+- **Enheter:** MW räknas om rätt, en energiräknare (kWh) tas inte för en effekt och en batterinivå i kWh tas inte för procent. Priser i öre/kWh delas med 100. Husets effekt som inte rapporterats på en och en halv timme räknas som stoppad.
+- **Inställningar:** NaN, tal skrivna som text och moms 0 hanteras. Antalet toppar måste vara ett heltal.
+
+**Energiräkning och jämförelse**
+- Ett intervall som slutar exakt på ett kvartsskifte kostar förra kvartens pris. Var det priset okänt räknas intervallet som okänt, inte till det nya priset. Ett NaN-pris räknas som okänt. Månaden visar hur stor del av köpet som hade känt pris.
+- Saknas planen används kvartens kända pris ändå.
+- Jämförelsen använder kvarten som faktiskt gäller och förra kvartens pris vid skiftet. En minut räknas till det dygn den förflöt i, och sommartidsskiftet ger rätt tid. Saknar solsensorn värde räknas minuten inte. En vald dag visar samma siffror som "Idag", med det andra systemet.
+- Ett orimligt solvärde (över 150 kW) gör att nätet inte räknas ut ur balansen.
+
+**Inlärning och sparat**
+- En sparfil med fel form (listor, NaN, negativa eller orimliga värden) får inte längre starten att krascha. Den delen lärs om.
+- Batteriets tecken fortsätter att kontrolleras. En sensor som byts mot en med omvänt tecken rättas.
+- Laddeffekt lärs inte av en urladdning. Laddzonerna gäller i 14 dagar, även efter en omstart.
+- Egen förbrukning i vila lärs utan energiräknare. Ett glapp i mätningen räknas inte som vila, och mätningar äldre än 30 dagar visas inte.
+- Sensorer som hör till två olika växelriktare paras inte ihop.
+
+**Planen**
+- Dubbla priskvartar kortar inte planen. Saknas priset för kvarten som pågår vägrar planen i stället för att börja senare.
+- Nattlåset följer hemmets tidszon. Försäljning begränsas av säkringen.
+- Underskott som inget täcker syns i planen.
+- Laddning när huset köper el räknas som nätladdning även när bilen laddar.
+- Elbilens laddblock väljs i verklig tidsordning, även när klockan ställs tillbaka. En kvart som redan börjat räknas bara med den tid som är kvar.
+
+**Dashboarden**
+- **Menyn blinkade** när sidan laddades om (dra nedåt för att uppdatera). Den visas nu först när den har fått sin plats.
+- Korten hittar planen och styrningen även om sensorerna har bytt namn.
+- Trasiga prisrader stoppar inte diagrammen. Historiken för ett dygn med tidsomställning blir 23 eller 25 timmar.
+- En effekt som saknas visas som "–", inte 0. Planen visar effektintervallet när laddeffekten varierar.
+
+**Kvar (medvetna val eller utanför vad AXOS kan veta)**
+- Tester från olika omgångar säger emot varandra i två fall. Ett intervall som slutar på ett kvartsskifte kostar nu förra kvartens pris (inte det nya). Egen förbrukning lärs inte över fyra timmars glapp.
+- Planen räknar med ett glidande laddtak, en topp per dag i effekttaxan och laddboxar utan lägsta ström. Det är förenklingar.
+- En separat mätt laddbox kan inte skiljas från en som ingår i husets mätning utan en inställning.
+- En batterinivå som inte uppdaterats på dagar används fortfarande, eftersom en parkerad bil eller ett vilande batteri kan ha samma nivå länge.
+- Moln- och märkesgränser som tidigare (FoxESS-molnet kan inte styra effekten, och vissa märken bekräftar inte sina lägen).
+
 ## 3.8.3 (2026-12-27)
 
 - **Dashboarden i mobilappen:** korten visade "Konfigurationsfel" i Home Assistant-appen (i datorn fungerade de). Appen hade en sparad sida som inte laddade de nya dashboardkorten. Nu laddas de också från AXOS vanliga kort, så de finns även med en gammal sparad sida.

@@ -74,9 +74,10 @@ class PeakRules:
     def from_conf(cls, conf: dict[str, Any]) -> "PeakRules":
         def num(key: str, default: float) -> float:
             try:
-                return float(conf.get(key, default))
+                value = float(conf.get(key, default))
             except (TypeError, ValueError):
                 return default
+            return value if math.isfinite(value) else default
         months = conf.get("peak_months", ["1", "2", "3", "11", "12"])
         try:
             high = tuple(sorted({int(m) for m in months if 1 <= int(m) <= 12}))
@@ -84,7 +85,7 @@ class PeakRules:
             high = (1, 2, 3, 11, 12)
         return cls(enabled=bool(conf.get("peak_enabled", False)),
                    price_high_kw=num("peak_price_kw", 0.0), price_low_kw=num("peak_price_low_kw", 0.0),
-                   high_months=high, count=max(1, int(num("peak_count", 3))),
+                   high_months=high, count=min(10, max(1, int(num("peak_count", 3)))),
                    one_per_day=bool(conf.get("peak_one_per_day", True)),
                    start_h=int(num("peak_start_h", 0)), end_h=int(num("peak_end_h", 24)),
                    weekdays_only=bool(conf.get("peak_weekdays_only", False)),
@@ -123,8 +124,10 @@ class PeakTracker:
         key = start.isoformat()
         if not _same_moment(key, self.period):
             # Den del av minuten som hör till förra perioden räknas dit, även vid ett månadsskifte.
-            if self.period and self._last is not None and self._last_kw is not None and self._last < start_utc:
-                gap = min((start_utc - self._last).total_seconds() / 3600, 5 / 60)
+            if (self.period and self._last is not None and self._last_kw is not None and self._last < start_utc
+                    and (utc - self._last).total_seconds() <= 300):
+                # Bara om mätningen fortsatte (högst fem minuter mellan): efter ett avbrott gissas inget.
+                gap = (start_utc - self._last).total_seconds() / 3600
                 self.energy_kwh += self._last_kw * gap
                 self.covered_h += gap
                 self._last = start_utc
@@ -206,12 +209,15 @@ class PeakTracker:
         try:
             self.month = str(data.get("month", ""))
             self.peaks = [{"key": str(p["key"]), "kw": float(p["kw"]), "at": str(p["at"])}
-                          for p in data.get("peaks", []) if float(p["kw"]) >= 0]
+                          for p in data.get("peaks", [])
+                          if isinstance(p, dict) and math.isfinite(float(p["kw"])) and 0 <= float(p["kw"]) <= 1000]
             self.peaks.sort(key=lambda p: -p["kw"])
             self.period = str(data.get("period", ""))
             self.energy_kwh = float(data.get("energy_kwh", 0.0))
             self.covered_h = float(data.get("covered_h", 0.0))
-        except (KeyError, TypeError, ValueError):
+            if not (math.isfinite(self.energy_kwh) and math.isfinite(self.covered_h)):
+                self.energy_kwh, self.covered_h = 0.0, 0.0
+        except (KeyError, TypeError, ValueError, AttributeError):
             self.month, self.peaks, self.period, self.energy_kwh, self.covered_h = "", [], "", 0.0, 0.0
 
 

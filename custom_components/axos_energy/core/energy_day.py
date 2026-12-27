@@ -10,6 +10,8 @@ Har kunden en egen mätare för nätet används den i stället. Allt är ren Pyt
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -18,7 +20,8 @@ FIELDS = ("solar_kwh", "load_kwh", "import_kwh", "export_kwh", "charge_kwh", "di
           "buy_sek", "sell_sek", "import_priced_kwh", "export_priced_kwh")
 MAX_GAP_S = 300          # längre uppehåll (omstart, avbrott) räknas inte som energi
 MAX_KW = 150.0           # effekter över det här är mätfel (samma gräns som AXOS övriga mätningar)
-VOTES_NEEDED = 3         # samstämmiga observationer innan batteriets tecken används
+VOTES_NEEDED = 3
+MAX_VOTES = 6            # tak, så att en bytt sensor med omvänt tecken rättas efter några timmar
 MAX_SIGN_GAP_S = 120     # en observation kräver mätningar minst varannan minut
 QUARTER_S = 900          # elpriset byts varje kvart
 
@@ -35,8 +38,8 @@ class BatterySign:
     _window: list[tuple[float, float, float]] = field(default_factory=list)   # (tid, effekt, nivå)
 
     def feed(self, t: float, raw_kw: float | None, soc: float | None) -> None:
-        if self.charge_positive is not None and self.votes >= VOTES_NEEDED:
-            return
+        # Fortsätter att titta även när tecknet är bekräftat: byts sensorn mot en med omvänt tecken ska det rättas
+        # (varje motsägande tiominutersfönster tar bort en röst; vid noll börjar inlärningen om).
         if raw_kw is None or soc is None or abs(raw_kw) < 0.5:
             self._window.clear()
             return
@@ -51,7 +54,7 @@ class BatterySign:
             if abs(dsoc) >= 1.0:
                 vote = (raw_kw > 0) == (dsoc > 0)
                 if self.charge_positive is None or self.charge_positive == vote:
-                    self.charge_positive, self.votes = vote, self.votes + 1
+                    self.charge_positive, self.votes = vote, min(MAX_VOTES, self.votes + 1)
                 else:
                     self.votes -= 1
                     if self.votes <= 0:
@@ -73,7 +76,13 @@ class BatterySign:
         if not isinstance(data, dict):
             return cls()
         cp = data.get("charge_positive")
-        return cls(charge_positive=cp if isinstance(cp, bool) else None, votes=int(data.get("votes", 0) or 0))
+        try:
+            votes = int(data.get("votes", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return cls()
+        if not isinstance(cp, bool) or votes < 0:
+            return cls()
+        return cls(charge_positive=cp, votes=votes)
 
 
 @dataclass
@@ -104,6 +113,14 @@ class EnergyDay:
         def ok(v: float | None) -> float | None:
             return v if v is not None and v == v and abs(v) <= MAX_KW else None     # NaN och mätfel räknas inte
         solar_kw, load_kw, battery_kw, grid_kw = ok(solar_kw), ok(load_kw), ok(battery_kw), ok(grid_kw)
+
+        def price(v: float | None) -> float | None:
+            try:
+                v = float(v) if v is not None else None
+            except (TypeError, ValueError):
+                return None
+            return v if v is not None and math.isfinite(v) else None       # NaN-pris: okänt, inte gratis
+        buy_price, sell_price = price(buy_price), price(sell_price)
         solar = max(0.0, solar_kw) if solar_kw is not None else None
         load = max(0.0, load_kw) if load_kw is not None else None
         if grid_kw is None and infer_grid and load is not None and battery_kw is not None:
@@ -125,15 +142,16 @@ class EnergyDay:
         if last < midnight < t:
             cuts.add(midnight)
         q = (int(last // QUARTER_S) + 1) * QUARTER_S
-        first_quarter = q if q < t else None
+        first_quarter = q if q <= t else None     # slutar intervallet precis på skiftet hör allt till förra kvarten
         while q < t:
             cuts.add(float(q))
             q += QUARTER_S
         bounds = [last, *sorted(cuts), t]
         for a, b in zip(bounds, bounds[1:]):
+            # Delen före kvartsskiftet hör till förra kvarten: dess pris, eller inget pris om det var okänt.
             early = first_quarter is not None and b <= first_quarter
-            buy = prev_buy if early and prev_buy is not None else buy_price
-            sell = prev_sell if early and prev_sell is not None else sell_price
+            buy = prev_buy if early else buy_price
+            sell = prev_sell if early else sell_price
             self._roll(datetime.fromtimestamp((a + b) / 2, now.tzinfo))       # delen efter midnatt: nytt dygn
             self._add((b - a) / 3600, solar, load, battery_kw, grid_kw, buy, sell)
         self._roll(now)
@@ -171,7 +189,7 @@ class EnergyDay:
             self.day, self.today = day, dict.fromkeys(FIELDS, 0.0)
         if month != self.month:
             if self.month and any(self.this_month.values()):
-                self.months[self.month] = {**{k: round(v, 3) for k, v in self.this_month.items()},
+                self.months[self.month] = {**dict(self.this_month),
                                            "hours": round(self.hours_month, 2)}
                 for old in sorted(self.months)[:-24]:
                     del self.months[old]
@@ -189,13 +207,14 @@ class EnergyDay:
 
     def to_dict(self) -> dict[str, Any]:
         return {"day": self.day, "month": self.month, "today": self.today, "this_month": self.this_month,
-                "last_t": self.last_t, "months": self.months, "hours_month": self.hours_month}
+                "last_t": self.last_t, "months": self.months, "hours_month": self.hours_month,
+                "buy": self._buy, "sell": self._sell}
 
     def all_months(self) -> dict[str, dict[str, float]]:
         """Alla månader inklusive den pågående."""
         out = dict(self.months)
         if self.month:
-            out[self.month] = {**{k: round(v, 3) for k, v in self.this_month.items()}, "hours": round(self.hours_month, 2)}
+            out[self.month] = {**dict(self.this_month), "hours": round(self.hours_month, 2)}
         return out
 
     @classmethod
@@ -206,18 +225,33 @@ class EnergyDay:
             obj = cls(day=str(data.get("day", "")), month=str(data.get("month", "")),
                       last_t=float(data["last_t"]) if data.get("last_t") is not None else None,
                       hours_month=float(data.get("hours_month", 0.0) or 0.0))
+            def fin(v: Any) -> float:
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    return 0.0
+                return v if math.isfinite(v) else 0.0       # NaN eller oändligt sparat: räknas som noll
+            if obj.last_t is not None and not math.isfinite(obj.last_t):
+                obj.last_t = None
+            for attr, key in (("_buy", "buy"), ("_sell", "sell")):
+                raw = data.get(key)
+                ok_price = isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw)
+                setattr(obj, attr, float(raw) if ok_price else None)
+            obj.hours_month = fin(obj.hours_month)
             months = data.get("months") or {}
             if isinstance(months, dict):
-                obj.months = {str(k): {kk: float(vv) for kk, vv in v.items()} for k, v in months.items()
+                obj.months = {str(k): {kk: fin(vv) for kk, vv in v.items()} for k, v in months.items()
                               if isinstance(v, dict)}
             for name in ("today", "this_month"):
-                src = data.get(name) or {}
-                getattr(obj, name).update({k: float(src.get(k, 0.0)) for k in FIELDS})
+                src = data.get(name)
+                if not isinstance(src, dict):
+                    src = {}
+                getattr(obj, name).update({k: fin(src.get(k, 0.0)) for k in FIELDS})
                 # Sparat av en äldre version: allt köpt hade pris (så räknade AXOS då).
                 if "import_priced_kwh" not in src:
                     getattr(obj, name)["import_priced_kwh"] = getattr(obj, name)["import_kwh"]
                 if "export_priced_kwh" not in src:
                     getattr(obj, name)["export_priced_kwh"] = getattr(obj, name)["export_kwh"]
             return obj
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError, OverflowError):
             return cls()

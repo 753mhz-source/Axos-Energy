@@ -45,17 +45,17 @@ def test_cap_goes_down_at_once_and_up_slowly():
     assert caps[-1] > low
 
 
-def test_no_measurements_keeps_the_cap_until_they_return():
+def test_no_measurements_keeps_the_cap_a_while_then_stops_grid_charging():
     g = FuseGuard(main_fuse_a=20)
     g.update(T0, house_kw=10.0)
     cap = g.cap_kw
-    assert g.update(T0 + timedelta(minutes=5), house_kw=None) == cap        # behåller
-    assert g.update(T0 + timedelta(minutes=11), house_kw=None) == cap       # fortfarande försiktigt (stresstest 3.2.1)
+    assert g.update(T0 + timedelta(minutes=5), house_kw=None) == cap        # behåller en stund
+    # 3.8.4: borta längre än tio minuter: ingen nätladdning förrän huset syns igen (det gamla taket gäller inte)
+    assert g.update(T0 + timedelta(minutes=11), house_kw=None) == 0.0
     assert not g.house_over
     assert not g.lost(T0 + timedelta(minutes=59))
-    assert g.update(T0 + timedelta(minutes=61), house_kw=None) == cap       # 3.2.3: taket ligger kvar (notis)
-    assert g.lost(T0 + timedelta(minutes=61))
-    assert g.update(T0 + timedelta(hours=30), house_kw=None) == cap         # även efter ett dygn
+    assert g.update(T0 + timedelta(minutes=61), house_kw=None) == 0.0
+    assert g.lost(T0 + timedelta(minutes=61))                                # notis efter en timme
     g.update(T0 + timedelta(hours=30, minutes=1), house_kw=1.0)
     assert not g.lost(T0 + timedelta(hours=30, minutes=1))                  # givarna tillbaka: allt som vanligt
 

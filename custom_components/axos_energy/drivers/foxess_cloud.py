@@ -151,7 +151,14 @@ class FoxessCloudDriver(Driver):
         await self.client.call("POST", "/op/v0/device/setting/set",
                                body={"sn": self.client.sn, "key": "MinSocOnGrid", "value": str(level)})
         self.guard.record("min_soc", now)
-        self._min_soc = level
+        # Läs tillbaka: molnet kan svara ja utan att ändra något. Det som står där är det som gäller.
+        try:
+            res = await self.client.call("POST", "/op/v0/device/setting/get",
+                                         body={"sn": self.client.sn, "key": "MinSocOnGrid"})
+            raw = res.get("value") if isinstance(res, dict) else res
+            self._min_soc = float(raw)
+        except (TypeError, ValueError, Exception):   # noqa: BLE001 - utan svar vet vi inte: läs igen nästa gång
+            self._min_soc = None
 
     async def grid_charge(self, power_kw: float) -> None:
         await self._set_min_soc(self.min_soc_pct, 0.5)           # inget hold ska stå kvar och blockera
@@ -161,6 +168,10 @@ class FoxessCloudDriver(Driver):
         level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
         await self._write_windows(OFF, force=True)               # säkerhet går före skrivintervallet
         await self._set_min_soc(level, 3.0, force=True)          # molnet är långsamt: stor tolerans mot omskrivning
+        floor = self._min_soc
+        self.hold_shortfall = None if floor is not None and floor >= level - 3 else (
+            f"molnet visar lägsta nivå {floor:.0f} %, inte {level:.0f} %: batteriet hålls inte säkert" if floor is not None
+            else "molnet bekräftade inte lägsta nivån: batteriet hålls inte säkert")
 
     async def normal(self) -> None:
         await self._write_windows(OFF, force=True)

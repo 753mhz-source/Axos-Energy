@@ -11,6 +11,8 @@ Planen får punkterna (nivå %, kW) och låter laddningen sjunka längs dem när
 """
 from __future__ import annotations
 
+import math
+
 import statistics
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -74,7 +76,14 @@ class ChargeZones:
 
     def restore(self, data: dict | None) -> None:
         try:
-            self._samples = {i: [(datetime.fromisoformat(t), float(v)) for t, v in (data or {}).get(str(i), [])]
+            self._samples = {i: [(datetime.fromisoformat(t), float(v)) for t, v in (data or {}).get(str(i), [])
+                                 if math.isfinite(float(v)) and 0 <= float(v) <= 1000]
                              for i in range(len(ZONES))}
+            # Mätningar äldre än keep_days gäller inte längre, även om ingen ny laddning har skett sedan omstarten.
+            from datetime import timezone
+            cutoff = datetime.now(timezone.utc) - timedelta(days=self.keep_days)
+            self._samples = {i: [(t, v) for t, v in vals
+                                 if (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= cutoff]
+                             for i, vals in self._samples.items()}
         except (TypeError, ValueError, AttributeError):
             self._samples = {i: [] for i in range(len(ZONES))}

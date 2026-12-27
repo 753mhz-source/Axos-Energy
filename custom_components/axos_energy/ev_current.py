@@ -64,6 +64,7 @@ class EvCurrentControl:
         self.sent_at: datetime | None = None
         self.reason = ""
         self.release_pending = False       # full ström kunde inte sättas tillbaka: försök igen
+        self._gen = 0                      # räknas upp vid varje släpp (en skrivning som pågår vet då att den är sen)
         self.unconfirmed = 0               # skrivningar laddboxen inte visat (försöks igen)
         self.paused_switch = False         # AXOS slog av laddboxen själv för att säkringen inte räckte
         self.lowered_from: float | None = None   # strömmen före senaste sänkningen (reserveras en stund)
@@ -89,6 +90,12 @@ class EvCurrentControl:
         now = dt_util.utcnow()
         held = self.lowered_from if self.lowered_at is not None and self.lowered_from is not None and \
             (now - self.lowered_at).total_seconds() < self.LOWER_HOLD_S else None
+        if amps < before:
+            # Varje sänkning reserverar strömmen före den i två minuter, så att en andra sänkning strax innan den
+            # första löper ut ändå räknar med mellanströmmen (laddboxen kan fortfarande ligga på den).
+            holds = [h for h in (getattr(self, "_holds", None) or []) if (now - h[0]).total_seconds() < self.LOWER_HOLD_S]
+            holds.append((now, before))
+            self._holds = holds
         if held is not None and held >= before:
             pass        # flera sänkningar i rad: den första, högre strömmen reserveras tills dess tid gått ut
         elif amps < before:
@@ -97,7 +104,7 @@ class EvCurrentControl:
             self.lowered_from, self.lowered_at = before, now
         await self._write_now(amps)
 
-    async def _write_now(self, amps: int) -> None:
+    async def _send(self, amps: int) -> None:
         mode = self.mode()
         if mode == "easee":
             device = er.async_get(self.hass).async_get(self.switch_entity).device_id
@@ -108,10 +115,25 @@ class EvCurrentControl:
             domain = self.current_entity.split(".")[0]
             await self.hass.services.async_call(domain, "set_value", {"entity_id": self.current_entity, "value": amps},
                                                 blocking=True)
-        else:
+
+    async def _write_now(self, amps: int) -> None:
+        if self.mode() not in ("easee", "entity"):
             return
+        # Avsikten antecknas före skrivningen: avbryts anropet (eller stängs styrningen av medan det pågår) vet AXOS
+        # ändå att strömmen kan vara ändrad och ställer tillbaka den vid släppet.
+        gen = self._gen
+        before = (self.sent, self.sent_at)
         self.sent, self.sent_at = amps, dt_util.utcnow()
+        try:
+            await self._send(amps)
+        except Exception:
+            self.sent, self.sent_at = before      # anropet misslyckades: inget skrevs (ett avbrott behåller avsikten)
+            raise
         _LOGGER.info("Laddström %s A (%s)", amps, self.reason)
+        if self._gen != gen and amps < self.max_a:
+            # Styrningen släpptes medan skrivningen pågick: den sena sänkningen får inte bli kvar.
+            await self._send(int(self.max_a))
+            self.sent, self.sent_at = int(self.max_a), dt_util.utcnow()
 
     def actual(self) -> float | None:
         """Laddboxens ström som den själv visar den (bara när strömmen styrs via ett tal)."""
@@ -132,11 +154,16 @@ class EvCurrentControl:
             base = max(self.max_a, float(self.sent or 0)) if actual is None else max(actual, float(self.sent or 0))
         else:
             base = float(self.sent) if self.sent is not None else self.max_a
+        now = dt_util.utcnow()
         if self.lowered_at is not None and self.lowered_from is not None:
-            if (dt_util.utcnow() - self.lowered_at).total_seconds() < self.LOWER_HOLD_S:
+            if (now - self.lowered_at).total_seconds() < self.LOWER_HOLD_S:
                 base = max(base, self.lowered_from)
             else:
                 self.lowered_from = self.lowered_at = None
+        holds = [h for h in (getattr(self, "_holds", None) or []) if (now - h[0]).total_seconds() < self.LOWER_HOLD_S]
+        self._holds = holds
+        for _, amps in holds:
+            base = max(base, amps)
         return base
 
     async def update(self, amps: int, reason: str) -> None:
@@ -163,6 +190,7 @@ class EvCurrentControl:
 
     async def release(self) -> None:
         """Ge laddboxen full ström igen. Går det inte kommer AXOS ihåg det och försöker igen vid nästa anrop."""
+        self._gen += 1
         if self.sent is not None and (self.sent < self.max_a or self.release_pending):
             self.reason = "styrningen av laddströmmen är av"
             try:

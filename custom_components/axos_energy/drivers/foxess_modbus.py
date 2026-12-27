@@ -152,8 +152,28 @@ class FoxessModbusDriver(Driver):
                                  st.state, value, tolerance, force)
 
     # --- Driver-gränssnittet -------------------------------------------
+    def _register_min_kw(self, entity_id: str, factor: float = 1.0) -> float:
+        """Registrets lägsta värde (kW). AXOS avrundar aldrig upp till det: ryms det inte laddar AXOS inte."""
+        try:
+            lo = float(self._state(entity_id).attributes.get("min", 0) or 0) / factor
+        except (DriverError, TypeError, ValueError):
+            return 0.0
+        return lo if lo == lo and lo > 0 else 0.0
+
+    @property
+    def min_power_kw(self) -> float:
+        try:
+            return self._register_min_kw(self.e.force_charge_power)
+        except AttributeError:
+            return 0.0
+
     async def grid_charge(self, power_kw: float) -> None:
         power = min(max(power_kw, 0.0), self.max_power_kw)
+        if power < self._register_min_kw(self.e.force_charge_power) - 1e-6:
+            # Registret tar inte så låg effekt: att skriva skulle avrundas upp förbi taket. Ladda inte alls.
+            await self.normal()
+            raise DriverError(f"laddeffekten {power:.2f} kW är lägre än vad växelriktaren tar emot "
+                              f"({self._register_min_kw(self.e.force_charge_power):.2f} kW): laddar inte")
         try:
             lower = power < self._number(self.e.force_charge_power) - 0.1
         except DriverError:
@@ -162,8 +182,19 @@ class FoxessModbusDriver(Driver):
         await self._set_number("force_charge_power", self.e.force_charge_power, power, tolerance=0.1, force=lower)
         await self._set_mode(FORCE_CHARGE)
 
+    def _floor_shortfall(self, entity_id: str, level: float) -> str | None:
+        """Kan växelriktaren ställa golvet så högt? Annars kan batteriet inte hållas på nivån (och det sägs)."""
+        try:
+            hi = float(self._state(entity_id).attributes.get("max", 100) or 100)
+        except (DriverError, TypeError, ValueError):
+            return None
+        if hi == hi and hi < level - 1:
+            return f"växelriktarens lägsta nivå går bara att ställa till {hi:.0f} %, så batteriet kan inte hållas på {level:.0f} %"
+        return None
+
     async def hold(self, soc_pct: int) -> None:
         level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
+        self.hold_shortfall = self._floor_shortfall(self.e.min_soc_on_grid, level)
         await self._set_mode(SELF_USE)
         await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
                                force=self._raises_floor(level))
@@ -211,10 +242,17 @@ class FoxessModbusDriver(Driver):
         if amps is None:
             if self._original_current is None:
                 return
+            # Originalet glöms först när växelriktaren visar det igen. Struntar den i återställningen ligger
+            # originalet kvar (även över en omstart) och skrivs igen nästa gång.
+            try:
+                if _close(self._number(self.e.max_discharge_current), self._original_current, 0.5):
+                    self._original_current = None
+                    await self._store.async_save({"original_current": None})
+                    return
+            except DriverError:
+                pass
             await self._set_number("max_discharge_current", self.e.max_discharge_current,
                                    self._original_current, tolerance=0.0, force=True)
-            self._original_current = None
-            await self._store.async_save({"original_current": None})
             return
         if self._original_current is None:
             self._original_current = self._number(self.e.max_discharge_current)

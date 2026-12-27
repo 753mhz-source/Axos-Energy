@@ -204,8 +204,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         found.append((eid, other))
             if wanted:
                 # Bara den valda växelriktarens sensorer (aldrig en annans).
-                mine = [p for p in found if device(p[0]) == wanted]
+                mine = [p for p in found if device(p[0]) == wanted and device(p[1]) == wanted]
                 return mine[0] if mine else None
+            if len(found) == 1 and device(found[0][0]) != device(found[0][1]):
+                return None                                    # paret hör till två olika enheter: inget par
             return found[0] if len(found) == 1 else None      # flera växelriktare och ingen vald: gissa inte
         return {"battery": pair("battery_charge", "battery_discharge"), "grid": pair("grid_consumption", "feed_in")}
 
@@ -229,6 +231,8 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 saving = round(net("self_use") - net("axos"), 2)
             out[month] = {
                 "measured_hours": m.get("hours", 0.0), "avg_paid_sek_kwh": round(buy / priced, 3) if priced > 0.05 else None,
+                # Hur stor del av köpt el som hade ett känt pris (1 = allt). Under 1 är kostnaden en underskattning.
+                "price_coverage": round(min(1.0, priced / imp), 3) if imp > 0.001 else None,
                 "net_cost_sek": round(buy - sell, 2), "saving_vs_self_use_sek": saving,
                 "import_kwh": round(imp, 2), "export_kwh": round(m.get("export_kwh", 0.0), 2),
                 "sell_revenue_sek": round(sell, 2), "solar_kwh": round(m.get("solar_kwh", 0.0), 2),
@@ -303,12 +307,20 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if g is not None and (self._grid_signed or battery is None or g > 0.05):
                 grid = g
         # Saknar den inställda solsensorn värde går nätet inte att räkna ut ur balansen (solen kan vara vad som helst).
-        solar_missing = bool(conf.get(CONF_SOLAR_ENTITY)) and solar is None
+        # Ett orimligt värde (över 150 kW för ett hus) räknas som saknat.
+        solar_missing = bool(conf.get(CONF_SOLAR_ENTITY)) and (solar is None or not abs(solar) <= 150.0)
         ev = _kw(hass, conf.get(CONF_EV_ENTITY)) if conf.get(CONF_EV_ENTITY) else None
         self.energy.ev_kw = max(0.0, ev) if ev is not None else None
         from .controller import current_decision
         decision = current_decision(self.data, now) or {}               # kvarten som pågår just nu
         buy, sell = decision.get("buy_price_sek_kwh"), decision.get("sell_price_sek_kwh")
+        if buy is None:
+            # Ingen plan just nu (till exempel ett fel i planeraren): priset för kvarten är ändå känt sedan förut.
+            try:
+                q = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+                buy = (getattr(self, "price_history", None) or {}).get(int(q.timestamp() * 1000))
+            except (TypeError, ValueError, AttributeError):
+                buy = None
         self.energy.feed(dt_util.as_local(now), solar_kw=solar, load_kw=load, battery_kw=battery, grid_kw=grid,
                          buy_price=float(buy) if buy is not None else None,
                          sell_price=float(sell) if sell is not None else None, infer_grid=not solar_missing)
@@ -510,12 +522,25 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _comparison_tick(self, now: datetime) -> None:
         conf = self.conf
-        decision = ((self.data or {}).get("optimizer") or {}).get("current_decision") or {}
+        # Samma kvart som styrningen faktiskt använder just nu (inte planens första kvart, som kan ha passerat).
+        opt = (self.data or {}).get("optimizer") or {}
+        decision = opt.get("current_decision") or {}
+        for slot in opt.get("plan") or []:
+            try:
+                start = type(now).fromisoformat(str(slot["start"])).timestamp()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if start <= now.timestamp() < start + 900:
+                decision = slot
+                break
+        solar_now = _kw(self.hass, conf.get(CONF_SOLAR_ENTITY)) if conf.get(CONF_SOLAR_ENTITY) else None
+        if conf.get(CONF_SOLAR_ENTITY) and (solar_now is None or not abs(solar_now) <= 150.0):
+            return              # solsensorn saknar värde: minuten går inte att jämföra (solen kan vara vad som helst)
         buy, sell = self._current_prices(now)
         other_on = self.comparison_other_on
         other_kw = self._other_power_kw(now) if other_on else None
         counted = self.comparison.tick(
-            now, load_kw=_kw(self.hass, conf.get(CONF_LOAD_ENTITY)), solar_kw=_kw(self.hass, conf.get(CONF_SOLAR_ENTITY)),
+            now, load_kw=_kw(self.hass, conf.get(CONF_LOAD_ENTITY)), solar_kw=solar_now,
             buy=buy, sell=sell, mode=str(decision.get("axos_mode") or ""), power_kw=decision.get("axos_power_kw") or 0.0,
             plan_age_s=plan_age_s((self.data or {}).get("generated_at"), now), real_soc=_num(self.hass, conf.get(CONF_SOC_ENTITY)),
             p=self.comparison_params(), other_kw=other_kw, other_on=other_on)
@@ -1200,16 +1225,35 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _phase_amps(self) -> list[float]:
         """Ström per fas från elmätaren (A). Finns bara effekt per fas (t.ex. FoxESS grid_consumption_r/s/t) räknas
         den om till ström vid 230 V."""
-        conf, amps = self.conf, []
-        for entity_id in conf.get(CONF_PHASE_CURRENTS) or []:
-            value = _num(self.hass, entity_id)
-            if value is not None and 0 <= abs(value) <= 400:
-                amps.append(value)
-        if not amps:
-            for entity_id in conf.get(CONF_PHASE_POWERS) or []:
-                kw = _kw(self.hass, entity_id)
+        from homeassistant.util import dt as dt_util
+        conf, hass = self.conf, self.hass
+        now = dt_util.utcnow()
+
+        def fresh(entity_id):
+            # Ett värde som inte rapporterats på en halvtimme är fruset (givaren eller integrationen har hängt sig).
+            st = hass.states.get(entity_id)
+            seen = getattr(st, "last_reported", None) or getattr(st, "last_updated", None) if st is not None else None
+            try:
+                return seen is None or (now - seen).total_seconds() <= 1800
+            except TypeError:
+                return True
+
+        currents = list(conf.get(CONF_PHASE_CURRENTS) or [])
+        powers = list(conf.get(CONF_PHASE_POWERS) or [])
+        amps = []
+        # Fas för fas: strömmen i första hand, effekten på samma fas om strömmen saknas (alla kända faser räknas).
+        for i in range(max(len(currents), len(powers))):
+            value = None
+            if i < len(currents) and fresh(currents[i]):
+                v = _num(hass, currents[i])
+                if v is not None and 0 <= abs(v) <= 400:
+                    value = abs(v)
+            if value is None and i < len(powers) and fresh(powers[i]):
+                kw = _kw(hass, powers[i])
                 if kw is not None and abs(kw) <= 100:
-                    amps.append(abs(kw) * 1000 / 230.0)
+                    value = abs(kw) * 1000 / 230.0
+            if value is not None:
+                amps.append(value)
         return amps
 
     def _update_fuse_guard(self, now, load_kw=None) -> None:
@@ -1224,12 +1268,15 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             pass
         amps = self._phase_amps()
         pv = _kw(self.hass, conf.get(CONF_SOLAR_ENTITY)) if conf.get(CONF_SOLAR_ENTITY) else None
-        house = None if load_kw is None else max(0.0, load_kw - max(0.0, pv or 0.0))
+        # En negativ förbrukning är ett mätfel: då finns ingen husmätning (inte noll last).
+        house = None if load_kw is None or load_kw < -0.5 else max(0.0, load_kw - max(0.0, pv or 0.0))
         battery_ac = 0.0
         if ctrl is not None and ctrl.report.action == "grid_charge":
             dc = power_kw(self.hass, self.model.battery_power_entity())
             eff = self.model.power.efficiency if self.model.power else 0.95
-            battery_ac = (dc / eff) if dc is not None else ctrl.driver.max_power_kw
+            # Utan mätning av batteriets effekt dras ingen laddning bort (annars kunde en laddning som växelriktaren
+            # aldrig gjorde ge påhittad marginal).
+            battery_ac = max(0.0, dc / eff) if dc is not None else 0.0
         cap = guard.update(now, house_kw=house, phase_amps=amps or None, battery_ac_kw=battery_ac)
         if ctrl is not None:
             ctrl.fuse_cap_kw = cap
@@ -1277,6 +1324,17 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         actual = power_kw(self.hass, self.model.battery_power_entity())
         if actual is None:
             return
+        # Effektsensorn ger storleken. Är batteriets tecken känt och visar det att batteriet laddar UR, är det ingen
+        # laddning att lära av (annars kunde AXOS "lära sig" en högre laddeffekt av en urladdning).
+        sign = getattr(self, "battery_sign", None)
+        if sign is not None and sign.signed_discharge(1.0) is not None:
+            st = self.hass.states.get(self.model.battery_power_entity() or "")
+            try:
+                raw = float(st.state) if st is not None else None
+            except (TypeError, ValueError):
+                raw = None
+            if raw is not None and (sign.signed_discharge(raw) or 0.0) > 0.05:
+                return
         commanded = min(learner.command_kw(float(decision.get("axos_power_kw") or 0.0)), controller.driver.max_power_kw)
         self.model.zones.observe(now, commanded, actual, soc, learner.efficiency)
         if learner.observe(commanded, actual, soc, now):
@@ -1324,12 +1382,6 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._ev_tick(now, ev)
         except Exception as err:   # noqa: BLE001 - laddboxen får aldrig fälla resten av styrningen
             _LOGGER.warning("Billaddningsstyrningen misslyckades: %s", err)
-        await self._ev_alert(now)
-        try:
-            self._comparison_tick(now)
-            await self.async_save_comparison()
-        except Exception as err:   # noqa: BLE001 - jämförelsen får aldrig störa styrningen
-            _LOGGER.warning("Jämförelsen misslyckades: %s", err)
         if self._ev_release_retry is not None:
             try:
                 await self._ev_release_retry.release()
@@ -1346,16 +1398,6 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._peak_tick(now)
         except Exception as err:   # noqa: BLE001 - effektavgiften får aldrig störa styrningen
             _LOGGER.warning("Effektavgiften misslyckades: %s", err)
-        try:
-            if hasattr(self, "energy"):
-                await self._energy_tick(now)
-        except Exception as err:   # noqa: BLE001 - energiräkningen får aldrig störa styrningen
-            _LOGGER.debug("Energiräkningen: %s", err)
-        try:
-            if hasattr(self, "install_check"):
-                await self._install_tick(now)
-        except Exception as err:   # noqa: BLE001 - kontrollen får aldrig störa styrningen
-            _LOGGER.debug("Kontrollen efter installationen: %s", err)
         req = getattr(self, "_ev_current_req", None)
         if req is not None and hasattr(self, "ev_current"):
             try:
@@ -1405,20 +1447,44 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ctrl.fuse_cap_kw = round(cap if ctrl.fuse_cap_kw is None else min(ctrl.fuse_cap_kw, cap), 2)
                 if ctrl.peak_cap_kw is not None:                   # effektgränsen räknas på total effekt
                     ctrl.peak_cap_kw = round(max(0.0, ctrl.peak_cap_kw - extra_a * ctl.phases * 0.23), 2)
-        if not self.controller:
-            return
-        soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))
-        load = _kw(self.hass, conf.get(CONF_LOAD_ENTITY))
-        decision = (self.data or {}).get("optimizer", {}).get("current_decision") or {}
-        if self.model.ev._sessions:
-            self.controller.ev.cfg.threshold_kw = self.model.ev.threshold_kw    # lärd tröskel från bilens verkliga laddning
-        await self.controller.tick(
-            now, self.data, soc_pct=soc, load_kw=load if load is not None else 0.0,
-            ev_kw=ev, buy_price=decision.get("buy_price_sek_kwh"))
+        # Batteriet styrs innan något som inte är bråttom (notiser, jämförelsen, energiräkningen): en sänkning från
+        # säkringsskyddet får aldrig vänta på att något annat sparas eller skickas.
+        ctrl_now = self.controller
+        if ctrl_now:
+            soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))
+            load = _kw(self.hass, conf.get(CONF_LOAD_ENTITY))
+            decision = (self.data or {}).get("optimizer", {}).get("current_decision") or {}
+            if self.model.ev._sessions:
+                ctrl_now.ev.cfg.threshold_kw = self.model.ev.threshold_kw    # lärd tröskel från bilens verkliga laddning
+            await ctrl_now.tick(
+                now, self.data, soc_pct=soc, load_kw=load if load is not None else 0.0,
+                ev_kw=ev, buy_price=decision.get("buy_price_sek_kwh"))
+        # Det som inte är bråttom, efter styrningen.
+        try:
+            await self._ev_alert(now)
+        except Exception as err:   # noqa: BLE001 - en notis får aldrig störa styrningen
+            _LOGGER.debug("Billarmet: %s", err)
+        try:
+            self._comparison_tick(now)
+            await self.async_save_comparison()
+        except Exception as err:   # noqa: BLE001 - jämförelsen får aldrig störa styrningen
+            _LOGGER.warning("Jämförelsen misslyckades: %s", err)
+        try:
+            if hasattr(self, "energy"):
+                await self._energy_tick(now)
+        except Exception as err:   # noqa: BLE001 - energiräkningen får aldrig störa styrningen
+            _LOGGER.debug("Energiräkningen: %s", err)
+        try:
+            if hasattr(self, "install_check"):
+                await self._install_tick(now)
+        except Exception as err:   # noqa: BLE001 - kontrollen får aldrig störa styrningen
+            _LOGGER.debug("Kontrollen efter installationen: %s", err)
+        if not ctrl_now or self.controller is not ctrl_now:
+            return          # styrningen var av, eller stängdes av medan växelriktaren svarade
         self._learn_power(now, soc, decision)
         await self._watch_charging(now, soc, decision)
         await self._watch_conflict(now)
-        report = self.controller.report
+        report = ctrl_now.report
         if report.gave_up and not self._gave_up_alerted:
             # Styrningen behålls: den försöker själv släppa växelriktaren och tar tillbaka styrningen när den svarar igen.
             self._gave_up_alerted = True

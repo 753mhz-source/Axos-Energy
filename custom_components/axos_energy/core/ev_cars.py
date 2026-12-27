@@ -32,12 +32,14 @@ def cars(conf: dict[str, Any]) -> list[dict[str, Any]]:
         if name or kwh > 0 or soc:
             found.append({"index": n - 1, "name": name or f"Bil {n}", "battery_kwh": kwh,
                           "max_kw": _num(conf.get(f"ev{n}_max_kw"), 0, 50), "soc_entity": soc})
-    seen: dict[str, int] = {}
+    used: set[str] = set()
     for car in found:                                    # samma namn två gånger: gör dem skilda så att de kan väljas
-        key = car["name"].casefold()
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] > 1:
-            car["name"] = f"{car['name']} ({car['index'] + 1})"
+        name, n = car["name"], car["index"] + 1
+        while name.casefold() in used:
+            name = f"{car['name']} ({n})"
+            n += 1
+        car["name"] = name
+        used.add(name.casefold())
     return found
 
 

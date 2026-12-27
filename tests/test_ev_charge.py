@@ -1,3 +1,4 @@
+from homeassistant.util import dt as dt_util
 """Laddboxstyrningen i Home Assistant: rör ingenting utan beställning, släpper alltid tillbaka, krånglar inte."""
 from datetime import datetime, time, timedelta, timezone
 
@@ -30,6 +31,7 @@ async def test_charger_is_only_released_if_axos_turned_it_off(hass: HomeAssistan
     await c.apply(NOW, False, "väntar")
     assert len(calls_off) == 1 and c.we_turned_off
     hass.states.async_set(CHARGER, "off")
+    await c.apply(NOW + timedelta(minutes=1), False, "väntar")   # pausen syns nästa minut: AXOS äger den
     await c.release()
     assert len(calls_on) == 1 and c.we_turned_off        # ägarskapet släpps först när laddboxen syns vara på
     hass.states.async_set(CHARGER, "on")
@@ -107,6 +109,7 @@ async def test_full_flow_charger_off_when_waiting_on_when_planned_and_released_o
     if plan.get("ev_status") == "planerad" and now_kw <= 0.05:
         assert off, "planen väntar på billigare kvartar: laddboxen ska ha slagits av"
         hass.states.async_set(CHARGER, "off")
+        await coordinator.ev_charger.apply(dt_util.utcnow(), False)   # AXOS ser sin paus (nästa minuts koll)
     await coordinator.async_set_ev_control(False)
     if off:
         assert on, "släpp: laddboxen ska slås på igen"
@@ -169,6 +172,7 @@ async def test_deterministic_wait_charge_stale_and_zero_need_cases(hass: HomeAss
     await c._ev_tick(t + timedelta(seconds=800), None)
     assert len(off) == 2
     hass.states.async_set(CHARGER, "off")
+    await c.ev_charger.apply(t + timedelta(seconds=800), False)   # AXOS ser sin paus (nästa minuts koll)
 
     c.data = fake_plan(0.0, age_s=3000)  # gammal plan: släpp, ladda
     await c._ev_tick(t + timedelta(seconds=801), None)
@@ -179,6 +183,7 @@ async def test_deterministic_wait_charge_stale_and_zero_need_cases(hass: HomeAss
     await c._ev_tick(t + timedelta(seconds=1300), None)        # av igen
     assert len(off) == 3
     hass.states.async_set(CHARGER, "off")
+    await c.ev_charger.apply(t + timedelta(seconds=1300), False)  # AXOS ser sin paus
     c.ev_need_kwh = 0.0                                        # behovet slut: släpp
     await c._ev_tick(t + timedelta(seconds=1301), None)
     assert len(on) == 3

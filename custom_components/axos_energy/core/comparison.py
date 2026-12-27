@@ -123,6 +123,7 @@ class ComparisonEngine:
         self.state.setdefault("soc", {})
         self.state.setdefault("days", {})
         self.last_tick: datetime | None = None
+        self._last_price: tuple | None = None    # (köp, sälj) vid förra mätningen: delen före ett kvartsskifte
         self.dirty = False
 
     # --- insamling -----------------------------------------------------------------------------------------
@@ -145,6 +146,7 @@ class ComparisonEngine:
         värde just nu. Då räknas minuten inte för det systemet, och inte heller i den parade jämförelsen.
         """
         last, self.last_tick = self.last_tick, now
+        prev_price, self._last_price = self._last_price, (buy, sell)
         if load_kw is None or buy is None or sell is None or real_soc is None:
             return False
         if not all(math.isfinite(_finite(x, math.nan)) for x in (load_kw, buy, sell)):
@@ -154,8 +156,19 @@ class ComparisonEngine:
         if last is None:
             hours = 0.0
         else:
-            seconds = (now - last).total_seconds()
+            seconds = now.timestamp() - last.timestamp()        # verklig tid, även över sommartidsskiftet
             hours = seconds / 3600 if 0 < seconds <= MAX_STEP_S else 0.0
+        # Intervallet hör till det dygn och den kvart där det förflöt (mitten), inte där mätningen kom.
+        when = now
+        if last is not None and hours > 0:
+            mid = last.timestamp() + seconds / 2
+            when = datetime.fromtimestamp(mid, now.tzinfo)
+            q_now = now.timestamp() // 900
+            if mid // 900 < q_now:
+                # Hela minuten låg i förra kvarten: förra kvartens pris (eller inget om det var okänt).
+                if prev_price is None or prev_price[0] is None or prev_price[1] is None:
+                    return False
+                buy, sell = prev_price
         soc = self.state["soc"]
         other_live = bool(other_on and other_kw is not None and math.isfinite(_finite(other_kw, math.nan)))
         start = float(min(p["soc_max_pct"], max(p["soc_min_pct"], real_soc)))
@@ -165,7 +178,7 @@ class ComparisonEngine:
             self.state["started_at"] = now.isoformat(timespec="seconds")
         if hours <= 0:
             return False
-        day = self._day(now)
+        day = self._day(when)
         net_load = load - solar
         top = p["max_power_kw"]
         requests: dict[str, tuple[float, float | None]] = {
@@ -252,8 +265,13 @@ class ComparisonEngine:
         for k in sorted(days)[-RECENT_DAYS:]:
             row = {}
             d = days[k]
-            stored = (d.get("buy_h", 0.0) / d["h"] if d.get("h") else 0.0) * p["discharge_eff"] * STORED_FACTOR
-            for name, tot in d.get("t", {}).items():
+            # Samma urval som perioderna: med det andra systemet påslaget och parade minuter används bara de minuterna,
+            # så att en vald dag och "Idag" visar samma siffror och det andra systemet finns med.
+            paired = bool(other_on and d.get("hp", 0.0) > 0)
+            hours_k, buy_k, src = (d.get("hp", 0.0), d.get("buy_hp", 0.0), "tp") if paired else \
+                (d.get("h", 0.0), d.get("buy_h", 0.0), "t")
+            stored = (buy_k / hours_k if hours_k else 0.0) * p["discharge_eff"] * STORED_FACTOR
+            for name, tot in d.get(src, {}).items():
                 buy, sell, deg = (tot.get("buy_sek", 0.0), tot.get("sell_sek", 0.0), tot.get("deg_sek", 0.0))
                 adjusted = buy - sell + deg - tot.get("dsoc_pct", 0.0) / 100 * p["capacity_kwh"] * stored
                 row[name] = [round(buy, 2), round(sell, 2), round(deg, 2), round(adjusted, 2)]

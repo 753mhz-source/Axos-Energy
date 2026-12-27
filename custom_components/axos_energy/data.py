@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
+from datetime import datetime as _dt     # för typkollen, även när datetime byts ut i tester
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -24,23 +25,58 @@ def _num(hass: HomeAssistant, entity_id: str | None) -> float | None:
         return None
     if not math.isfinite(value):          # NaN och oändligheter är aldrig riktiga mätvärden
         return None
-    unit = str(state.attributes.get("unit_of_measurement", "")).lower()
-    return value * 1000 if unit == "mw" else value
+    return value
+
+
+ENERGY_UNITS = {"wh", "kwh", "mwh", "gwh", "j", "kj", "mj", "gj"}
+STALE_S = 90 * 60     # ett husmätvärde som inte rapporterats på 1,5 timme räknas som stoppat
+
+
+def _unit(hass: HomeAssistant, entity_id: str | None) -> str:
+    state = hass.states.get(entity_id) if entity_id else None
+    return str(state.attributes.get("unit_of_measurement") or "").strip().lower() if state is not None else ""
+
+
+def _soc(hass: HomeAssistant, entity_id: str | None) -> float | None:
+    """Batterinivå i procent. En sensor med en annan enhet (till exempel kWh) är inte en procentsats."""
+    if _unit(hass, entity_id) not in ("", "%"):
+        return None
+    value = _num(hass, entity_id)
+    return value if value is not None and 0 <= value <= 100 else None
 
 
 def _kw(hass: HomeAssistant, entity_id: str | None) -> float | None:
-    """Effekt i kW oavsett om sensorn anger W eller kW."""
+    """Effekt i kW oavsett om sensorn anger W, kW eller MW. En energiräknare (kWh) är ingen effekt."""
     value = _num(hass, entity_id)
     if value is None:
         return None
-    state = hass.states.get(entity_id)
-    unit = str(state.attributes.get("unit_of_measurement") or "").strip().lower()
+    unit = _unit(hass, entity_id)
     if unit == "w":
         return value / 1000
     if unit == "kw":
         return value
+    if unit == "mw":
+        return value * 1000
+    if unit in ENERGY_UNITS:
+        return None
     # Ingen eller okänd enhet: ett hushåll ligger på högst några tiotal kW, så ett större tal är watt.
     return value / 1000 if abs(value) > 100 else value
+
+
+def _stale(hass: HomeAssistant, entity_id: str | None) -> bool:
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None:
+        return False
+    seen = [t for t in (getattr(state, "last_reported", None), getattr(state, "last_updated", None))
+            if isinstance(t, _dt) and t.tzinfo is not None]
+    if not seen:
+        return False
+    try:
+        from homeassistant.util import dt as dt_util
+        age = (dt_util.utcnow() - max(seen)).total_seconds()
+    except (TypeError, ValueError):
+        return False
+    return age > STALE_S
 
 
 MAX_POWER_KW = 150.0   # allt över detta är ett trasigt mätvärde för ett hushåll
@@ -53,17 +89,31 @@ def _sane_kw(value: float | None) -> float | None:
     return value
 
 
+def _scaled_prices(attrs: dict) -> dict[str, list]:
+    """Priserna i kronor (eller euro) per kWh. En sensor i öre eller cent per kWh delas med 100."""
+    unit = str(attrs.get("unit_of_measurement") or "").strip().lower()
+    per_100 = unit.startswith(("öre", "ore", "cent", "c/", "ct")) or "öre" in unit or "cent" in unit
+    out = {}
+    for key, name in (("today", "raw_today"), ("tomorrow", "raw_tomorrow")):
+        rows = to_quarters(attrs.get(name))
+        if per_100:
+            rows = [{**r, "value": r["value"] / 100.0} for r in rows]
+        out[key] = rows
+    return out
+
+
 def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
                      prices: dict[str, list] | None = None) -> dict[str, Any]:
     """Samma format som planeraren (core.planner.build_simulation) vill ha."""
     price = hass.states.get(conf[CONF_PRICE_ENTITY])
     attrs = price.attributes if price else {}
-    soc = _num(hass, conf[CONF_SOC_ENTITY])
-    if soc is not None and not 0 <= soc <= 100:
-        soc = None                         # batterinivå utanför 0 till 100 är inte trovärdig
+    soc = _soc(hass, conf[CONF_SOC_ENTITY])   # utanför 0 till 100, eller fel enhet, är inte trovärdigt
     load = _sane_kw(_kw(hass, conf[CONF_LOAD_ENTITY]))
     if soc is None or load is None:
         raise ValueError("batterinivå eller husets effekt saknas just nu")
+    if _stale(hass, conf[CONF_LOAD_ENTITY]):
+        # Husets effekt ändras hela tiden; har sensorn inte rapporterat på länge har den stannat.
+        raise ValueError("husets effekt har inte uppdaterats på länge")
     ev = _sane_kw(_kw(hass, conf.get(CONF_EV_ENTITY))) or 0.0
     # Mäts laddboxen utanför husets lastsensor kan bilen vara större än hela "lasten". Då ingår den inte,
     # och ska inte dras bort (annars blir husets last 0).
@@ -75,8 +125,7 @@ def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
         # Husets last utan bilen, så att laddningen inte räknas som normal förbrukning.
         "measurements": {"soc_pct": soc, "load_kw": max(0.0, base_load),
                          "ev_kw": ev},
-        "prices": prices if prices is not None else {
-            "today": to_quarters(attrs.get("raw_today")), "tomorrow": to_quarters(attrs.get("raw_tomorrow"))},
+        "prices": prices if prices is not None else _scaled_prices(attrs),
         # TODO etapp 2b: solprognos (Forecast.Solar), hämtas från datainsamlingen.
         "solar_forecast": {"watts": {}},
     }

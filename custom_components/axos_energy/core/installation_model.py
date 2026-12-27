@@ -252,13 +252,16 @@ class CapacityEstimator:
         """Läs tillbaka sparat tillstånd. Trasig data ignoreras (AXOS lär om) i stället för att krascha."""
         try:
             raw = (data or {}).get("estimates", [])
+            # Bara rimliga mätningar: noll, negativt, NaN eller orimligt stort kan inte vara en kapacitet.
+            raw = [e for e in raw if isinstance(e, (list, tuple)) and len(e) >= 3
+                   and math.isfinite(float(e[1])) and 0 < float(e[1]) <= 1000]
             self._estimates = [(datetime.fromisoformat(e[0]), float(e[1]), bool(e[2])) for e in raw]
             self._direction = {datetime.fromisoformat(e[0]): e[3] for e in raw if len(e) > 3 and e[3] in ("c", "d")}
             # Mätfönstret börjar om efter en omstart: energiräknare och batterinivå kan ha hoppat medan AXOS var nere.
             self._anchor = None
             self._held = []
             self._drop_old_outliers()
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError, IndexError, ZeroDivisionError, statistics.StatisticsError):
             self._estimates, self._anchor = [], None
 
     def _drop_old_outliers(self) -> None:
@@ -386,10 +389,11 @@ class EfficiencyEstimator:
     def restore(self, data: dict | None) -> None:
         """Läs tillbaka sparat tillstånd. Trasig data ignoreras (AXOS lär om) i stället för att krascha."""
         try:
-            self._estimates = [(datetime.fromisoformat(t), float(v)) for t, v in (data or {}).get("estimates", [])]
+            self._estimates = [(datetime.fromisoformat(t), float(v)) for t, v in (data or {}).get("estimates", [])
+                               if math.isfinite(float(v)) and 0 < float(v) <= 1.0]
             anchor = (data or {}).get("anchor")
             self._anchor = (datetime.fromisoformat(anchor[0]), float(anchor[1]), float(anchor[2]), float(anchor[3])) if anchor else None
-        except (TypeError, ValueError, IndexError):
+        except (TypeError, ValueError, IndexError, AttributeError):
             self._estimates, self._anchor = [], None
 
 
@@ -428,8 +432,10 @@ class EvProfile:
         try:
             self._sessions.clear()
             for v in (data or {}).get("sessions", []):
-                self._sessions.append(float(v))
-        except (TypeError, ValueError):
+                v = float(v)
+                if math.isfinite(v) and 0 < v <= 400:      # en laddning är alltid positiv
+                    self._sessions.append(v)
+        except (TypeError, ValueError, AttributeError):
             self._sessions.clear()
 
     @property

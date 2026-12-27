@@ -14,6 +14,7 @@ eller tar huset redan mer än säkringen klarar, säger skyddet till att batteri
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -42,36 +43,53 @@ class FuseGuard:
         """Givarna har synts men varit borta minst lost_min minuter."""
         return self._seen is not None and now - self._seen > timedelta(minutes=self.lost_min)
 
+    def fuse_a(self) -> float:
+        """Huvudsäkringen i A. Ett trasigt värde (NaN, noll, negativt) ger aldrig ett obegränsat tak: då finns
+        inget utrymme för nätladdning alls förrän säkringen är rätt inställd."""
+        try:
+            value = float(self.main_fuse_a)
+        except (TypeError, ValueError):
+            return 0.0
+        return value if math.isfinite(value) and 1.0 <= value <= 1000.0 else 0.0
+
     @property
     def limit_kw(self) -> float:
-        return self.phases * self.voltage * self.main_fuse_a * self.margin / 1000
+        return self.phases * self.voltage * self.fuse_a() * self.margin / 1000
 
     def headroom_kw(self, *, house_kw: float | None, phase_amps: list[float] | None,
                     battery_ac_kw: float) -> float | None:
         """Hur mycket laddeffekt som ryms just nu (kan vara negativt), eller None utan mätvärden."""
-        charge = max(0.0, battery_ac_kw)
+        charge = max(0.0, battery_ac_kw) if math.isfinite(battery_ac_kw) else 0.0
         self.partial = False
-        amps = [a for a in (phase_amps or []) if a is not None]
+        if house_kw is not None and (not math.isfinite(house_kw) or house_kw < -0.5):
+            house_kw = None            # en negativ förbrukning är ett mätfel, inte ett tomt hus
+        amps = [a for a in (phase_amps or []) if a is not None and math.isfinite(a)]
+        rooms = []
+        if amps:
+            # Varje fas som syns räknas, också när några saknas: en känd överlast får aldrig ignoreras.
+            per_phase_a = charge * 1000 / (self.phases * self.voltage)
+            base = max(abs(a) for a in amps) - per_phase_a          # huset på den värsta kända fasen, utan batteriet
+            self.worst_phase_a = base
+            rooms.append((self.fuse_a() * self.margin - base) * self.phases * self.voltage / 1000)
+        else:
+            self.worst_phase_a = None
         if amps and len(amps) < self.phases:
             if house_kw is None:
                 # Bara en del av faserna och ingen total: de faser som inte syns kan vara fullt lastade.
-                # Ingen nätladdning förrän mätningen är hel (huset påstås inte vara överbelastat).
+                # Ingen nätladdning förrän mätningen är hel (huset påstås inte vara överbelastat av det som saknas).
                 self.partial = True
-                return 0.0
-            amps = []          # bara en del av faserna syns: husets totala effekt är säkrare än en ofullständig bild
-        if amps:
-            per_phase_a = charge * 1000 / (self.phases * self.voltage)
-            base = max(abs(a) for a in amps) - per_phase_a          # huset på den värsta fasen, utan batteriet
-            self.worst_phase_a = base
-            return (self.main_fuse_a * self.margin - base) * self.phases * self.voltage / 1000
+                return min(0.0, rooms[0])
         if house_kw is not None:
-            self.worst_phase_a = None
-            return self.limit_kw - max(0.0, house_kw)
-        return None
+            rooms.append(self.limit_kw - max(0.0, house_kw))
+        return min(rooms) if rooms else None
 
     def update(self, now: datetime, *, house_kw: float | None, phase_amps: list[float] | None = None,
                battery_ac_kw: float = 0.0) -> float | None:
         """Mata in en minut. Returnerar taket för nätladdningen i kW (None = inget tak behövs)."""
+        if self.fuse_a() <= 0:
+            # Säkringen är inte rimligt inställd (trasigt värde): ingen nätladdning, och inget påstående om huset.
+            self.cap_kw, self.room_kw, self.charge_room_kw, self.house_over = 0.0, None, 0.0, False
+            return self.cap_kw
         room = self.headroom_kw(house_kw=house_kw, phase_amps=phase_amps, battery_ac_kw=battery_ac_kw)
         self.room_kw = None if room is None else room - max(0.0, battery_ac_kw)   # marginal just nu, utan avrundning
         self.charge_room_kw = room                # det batteriet får ladda med just nu (för den gemensamma budgeten)
@@ -80,8 +98,9 @@ class FuseGuard:
             # är överbelastat. Är de borta en timme säger AXOS till (lost), så att givaren kan lagas.
             if self._seen is None or now - self._seen > timedelta(minutes=self.stale_min):
                 self.house_over, self._calm_since = False, None
-            if self._seen is None:
-                self.cap_kw = 0.0          # inga mätvärden alls ännu (t.ex. vid uppstart): ingen nätladdning förrän huset syns
+                # Inga mätvärden alls ännu (uppstart) eller borta längre än stale_min: ingen nätladdning förrän
+                # huset syns igen. Det gamla taket gäller inte längre (huset kan ha ändrats sedan).
+                self.cap_kw = 0.0
             return self.cap_kw
         self._seen = now
         self.house_over = room < 0

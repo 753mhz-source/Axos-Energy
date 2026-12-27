@@ -108,8 +108,9 @@ class EvProtector:
             self.target = min(100, math.ceil(soc_pct))
             return Action("hold", soc_target=self.target, reason="höjer frysnivån")
         if mode == "limit":
+            before = self._last_limit
             action = self._engage(load_kw, ev_kw, "")
-            if action.discharge_a != self._last_limit:
+            if action.discharge_a != before:
                 return action
         return Action("none")
 
@@ -117,7 +118,9 @@ class EvProtector:
         cfg = self.cfg
         if cfg.mode == "limit" and cfg.battery_voltage_v:
             base_kw = max(0.0, load_kw - (ev_kw or 0.0))
-            amps = round(min(cfg.max_discharge_a, max(1.0, base_kw * 1000 / cfg.battery_voltage_v * 1.1)), 1)
+            # Ingen husförbrukning utöver bilen: ingen urladdning alls (annars går den ström som tillåts till bilen).
+            amps = 0.0 if base_kw <= 0.05 else round(min(cfg.max_discharge_a,
+                                                          max(1.0, base_kw * 1000 / cfg.battery_voltage_v * 1.1)), 1)
             self._last_limit = amps
             return Action("limit", discharge_a=amps, reason=reason or "följer husets last")
         return Action("hold", soc_target=self.target, reason=reason)

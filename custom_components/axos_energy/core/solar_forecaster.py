@@ -18,7 +18,7 @@ import math
 import os
 import sys
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -104,7 +104,16 @@ def merge_and_prune(
             normalized = normalize_observation(item, index)
         except (ValueError, TypeError):
             continue
-        merged[normalized["start"]] = normalized
+        try:
+            key = parse_time(normalized["start"]).astimezone(timezone.utc).isoformat()
+        except (ValueError, TypeError, AttributeError):
+            continue
+        merged[key] = normalized              # samma ögonblick i olika tidszoner är samma kvart: den senaste gäller
+    if not merged:
+        return []
+    # En punkt långt fram i tiden (fel klocka) får varken styra gallringen eller sparas.
+    limit = datetime.now(timezone.utc) + timedelta(days=2)
+    merged = {k: v for k, v in merged.items() if parse_time(v["start"]) <= limit}
     if not merged:
         return []
     newest = max(parse_time(item["start"]) for item in merged.values())

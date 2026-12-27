@@ -43,12 +43,22 @@ class EvChargerControl:
         # sker (planen, släpp, stopp vid målet, extra laddning, avstängd styrning). Returnerar det False väntar
         # påslaget (till exempel tills laddboxen visar minsta ström, eller säkringen räcker).
         self.before_on = None
+        self._gen = 0           # räknas upp vid varje släpp
+        # AXOS skickade en paus men laddboxen syntes fortfarande vara på direkt efteråt. Pausen räknas som AXOS först
+        # när den syns (nästa minut); slår kunden av laddboxen innan dess kan AXOS inte veta vem som gjorde det.
+        self._unconfirmed = False
 
     async def async_load(self) -> None:
         """Efter en omstart: kom ihåg att det var AXOS som pausade, så att laddningen kan slås på igen."""
         if not self._store:
             return
-        saved = await self._store.async_load() or {}
+        try:
+            saved = await self._store.async_load() or {}
+        except Exception as err:   # noqa: BLE001 - en trasig eller oläsbar fil får aldrig stoppa styrningen
+            _LOGGER.warning("Laddboxens sparade läge gick inte att läsa: %s", err)
+            saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
         try:
             self.last_unavailable = datetime.fromisoformat(saved["last_unavailable"]) if saved.get("last_unavailable") else None
         except ValueError:
@@ -84,6 +94,8 @@ class EvChargerControl:
             return
         self.vanished_while_paused = False
         is_on = st.state == "on"
+        if self._unconfirmed and not is_on:
+            self._unconfirmed = False       # pausen syns nu: den sena bekräftelsen kom
         self.last_reason = reason
         if is_on and want_on and self.we_turned_off:
             # Laddningen är på igen (AXOS slog på den och det syns nu): AXOS äger inte längre pausen.
@@ -100,28 +112,54 @@ class EvChargerControl:
             return              # laddboxen var avstängd av kunden, inte av AXOS: rör den inte
         if want_on and self.before_on is not None and not await self.before_on(reason):
             return              # säkerhetslagret säger vänta
+        gen = self._gen
+        if not want_on:
+            # Avsikten sparas FÖRE skrivningen: avbryts anropet, eller startar Home Assistant om innan svaret kommer,
+            # vet AXOS ändå att det var AXOS som pausade och slår på laddningen igen.
+            was = (self.we_turned_off, self.paused_since)
+            self.we_turned_off, self.paused_since = True, now
+            try:
+                await self._save()
+            except Exception as err:   # noqa: BLE001
+                if not force:
+                    # Kan AXOS inte komma ihåg pausen pausas inte (en vanlig paus för priset är inte bråttom).
+                    self.we_turned_off, self.paused_since = was
+                    _LOGGER.warning("Laddboxen pausas inte: AXOS kan inte spara att den pausade (%s)", err)
+                    return
+                _LOGGER.warning("Laddboxen pausas för säkringen trots att det inte gick att spara: %s", err)
         await self._call(want_on)
         self._last_write = now
+        after = self.hass.states.get(self.entity_id)
         if want_on:
             # Släpp bara ägarskapet när laddboxen faktiskt är på. Annars försöker AXOS igen nästa minut, i stället för
             # att glömma att det var AXOS som pausade och lämna bilen oladdad.
-            after = self.hass.states.get(self.entity_id)
             if after is not None and after.state == "on":
                 self.we_turned_off, self.paused_since = False, None
         else:
-            self.we_turned_off = True
-            self.paused_since = now
-        await self._save()
+            if self._gen != gen:
+                # Styrningen släpptes medan pausen skickades: kunden har sista ordet, laddningen slås på igen.
+                await self._call(True)
+                self.we_turned_off, self.paused_since = False, None
+            else:
+                self._unconfirmed = after is not None and after.state == "on"
+        try:
+            await self._save()
+        except Exception as err:   # noqa: BLE001
+            _LOGGER.warning("Laddboxens läge gick inte att spara: %s", err)
         _LOGGER.info("Laddboxen %s: %s", "på" if want_on else "av", reason)
 
     async def release(self) -> None:
         """Släpp: om AXOS slog av laddningen slås den på igen direkt (ingen minimitid)."""
+        self._gen += 1          # en paus som skickas just nu vet då att den är sen
         if not self.we_turned_off:
             return
         st = self.hass.states.get(self.entity_id)
         if st is None or st.state in ("unknown", "unavailable"):
             return              # brytaren syns inte: behåll ägarskapet (sparat) och slå på när den kommer tillbaka
-        if st.state == "off":
+        if st.state == "off" and self._unconfirmed:
+            # AXOS såg aldrig sin egen paus ta: att laddboxen är av nu kan lika gärna vara kunden. Rör den inte.
+            self._unconfirmed = False
+        elif st.state == "off":
             if self.before_on is not None and not await self.before_on("släpper laddboxen"):
                 return          # säkerhetslagret säger vänta: behåll ägarskapet och försök igen
             await self._call(True)
@@ -195,6 +233,9 @@ def decide(now: datetime, *, need_kwh: float, max_kw: float, ready_by: datetime 
         return "on", "planen vill ladda nu (billig tid)"
     if slack < min_slack_h:
         return "on", "för lite tid över för att vänta längre"
+    if paused_since is not None and (now - paused_since).total_seconds() < -60:
+        # Pausen sägs ha börjat i framtiden: klockan har gått bakåt. Vi vet inte hur länge bilen väntat: ladda.
+        return "on", "klockan har ändrats: väntar inte längre"
     if paused_since is not None and (now - paused_since).total_seconds() / 3600 >= MAX_PAUSE_H:
         return "on", "har väntat länge nog"
     return "pause", f"väntar på billigare tid (tid över: {slack:.1f} h)"
@@ -208,14 +249,18 @@ def best_block_start(rows: list[dict[str, Any]], now: datetime, ready_by: dateti
     """
     needed = max(1, int(-(-hours * 4 // 1)))               # antal kvartar, avrundat uppåt
     usable: list[tuple[datetime, float]] = []
-    for row in sorted(rows, key=lambda r: r.get("start", "")):
+    parsed = []
+    for row in rows:
         try:
             start = datetime.fromisoformat(row["start"])
             price = float(row["buy_price_sek_kwh"]) + (AVOID_PENALTY_SEK_KWH if row.get("ev_avoid") else 0.0)
         except (KeyError, TypeError, ValueError):
             continue
-        if price != price or start.tzinfo is None:
+        if not math.isfinite(price) or start.tzinfo is None:
             continue
+        parsed.append((start, price))
+    # Sorteras på verklig tid (inte text): när klockan ställs tillbaka kommer 02:00+01:00 efter 02:45+02:00.
+    for start, price in sorted(parsed, key=lambda x: x[0].timestamp()):
         if start + timedelta(minutes=15) <= now or start + timedelta(minutes=15) > ready_by:
             continue
         usable.append((start, price))
@@ -228,6 +273,10 @@ def best_block_start(rows: list[dict[str, Any]], now: datetime, ready_by: dateti
     best: tuple[float, datetime] | None = None
     for run in runs:
         for i in range(0, len(run) - needed + 1):
+            # En kvart som redan har börjat räknas bara med den tid som är kvar av den.
+            block_end = run[i + needed - 1][0] + timedelta(minutes=15)
+            if (block_end - max(run[i][0], now)).total_seconds() < hours * 3600 - 1:
+                continue
             cost = sum(p for _, p in run[i:i + needed])
             if best is None or cost < best[0] - 1e-9:
                 best = (cost, run[i][0])

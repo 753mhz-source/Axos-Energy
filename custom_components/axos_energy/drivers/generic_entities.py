@@ -57,10 +57,27 @@ class GenericEntitiesDriver(FoxessModbusDriver):
         if self.cfg.min_soc_entity:
             await self._set_number("min_soc", self.cfg.min_soc_entity, level, tolerance=tolerance, force=force)
 
+    @property
+    def power_control(self) -> bool:
+        """Utan en entitet för laddeffekten laddar växelriktaren med full effekt: den kan inte sänkas."""
+        return bool(self.cfg.power_entity)
+
+    @property
+    def min_power_kw(self) -> float:
+        if not self.cfg.power_entity:
+            return 0.0
+        try:
+            return self._register_min_kw(self.cfg.power_entity, self._unit_factor(self.cfg.power_entity))
+        except DriverError:
+            return 0.0
+
     async def grid_charge(self, power_kw: float) -> None:
         power = min(max(power_kw, 0.0), self.max_power_kw)
         if self.cfg.power_entity:
             factor = self._unit_factor(self.cfg.power_entity)
+            if power < self._register_min_kw(self.cfg.power_entity, factor) - 1e-6:
+                await self.normal()
+                raise DriverError(f"laddeffekten {power:.2f} kW är lägre än vad växelriktaren tar emot: laddar inte")
             try:
                 lower = power * factor < self._number(self.cfg.power_entity) - 0.1 * factor
             except DriverError:
@@ -71,6 +88,8 @@ class GenericEntitiesDriver(FoxessModbusDriver):
 
     async def hold(self, soc_pct: int) -> None:
         level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
+        self.hold_shortfall = None if self.cfg.hold_option or not self.cfg.min_soc_entity else \
+            self._floor_shortfall(self.cfg.min_soc_entity, level)
         if self.cfg.hold_option:
             await self._set_mode_entity(self.cfg.hold_option)
             return

@@ -52,10 +52,17 @@ class GridConnection:
     main_fuse_a: float = 20.0
     phases: int = 3
     phase_voltage_v: float = 230.0
+    max_export_kw: float | None = None     # None: samma gräns som köpet (säkringen); 0 = ingen försäljning tillåten
 
     @property
     def max_import_kw(self) -> float:
         return self.phases * self.phase_voltage_v * self.main_fuse_a / 1000
+
+    @property
+    def export_limit_kw(self) -> float:
+        if self.max_export_kw is None or not self.max_export_kw == self.max_export_kw or self.max_export_kw < 0:
+            return self.max_import_kw
+        return min(self.max_import_kw, self.max_export_kw)
 
 
 def pick_solver(time_limit_s: float = 30.0) -> tuple[Any, str]:
@@ -152,6 +159,12 @@ def validate(
         raise ValueError("SOC-gränserna är ogiltiga")
     if not (0 < b.charge_efficiency <= 1 and 0 < b.discharge_efficiency <= 1):
         raise ValueError("verkningsgrader måste ligga i intervallet (0, 1]")
+    if b.capacity_kwh <= 0:
+        raise ValueError("batteriets kapacitet måste vara större än noll")
+    if b.max_charge_kw < 0 or b.max_discharge_kw < 0:
+        raise ValueError("batteriets effekt får inte vara negativ")
+    if b.standby_kw < 0 or b.degradation_sek_per_kwh < 0:
+        raise ValueError("egen förbrukning och slitagekostnad får inte vara negativa")
 
     grid_data = dict(data.get("grid", {}))
     if "phases" in grid_data:
@@ -213,6 +226,9 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
     # Lägsta nivån är ett mjukt golv: varje kvart under det kostar mycket (50 kr per kWh och timme), så planen laddar
     # upp så fort det går. Ett hårt golv gjorde planen omöjlig att lösa när batteriet redan låg under det.
     below = [pulp.LpVariable(f"below_min_{i}", lowBound=0) for i in range(n)]
+    # Solel som varken ryms i huset, batteriet eller nätet (exportgränsen): växelriktaren stryper den.
+    curtail = [pulp.LpVariable(f"curtail_{i}", lowBound=0, upBound=max(0.0, float(slots[i]["solar_kw"])))
+               for i in range(n)]
     floor_kwh = b.capacity_kwh*b.soc_min_pct/100
     battery_charging = [pulp.LpVariable(f"battery_mode_{i}", cat="Binary") for i in range(n)]
     importing = [pulp.LpVariable(f"grid_mode_{i}", cat="Binary") for i in range(n)]
@@ -244,9 +260,14 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
         model += soc[i] == prev + charge[i]*b.charge_efficiency*dt \
             - discharge[i]*(dt/b.discharge_efficiency) - b.standby_kw*dt
         model += soc[i] + below[i] >= floor_kwh
-        model += grid_import[i] + float(s["solar_kw"]) + discharge[i] + shortfall[i] == \
+        # Under lägsta nivån får batteriet aldrig laddas ur med flit, hur dyrt elen än är: underskottet får bara
+        # växa med batteriets egen förbrukning (ligger det redan under nivån laddar planen upp det).
+        prev_below = max(0.0, floor_kwh - b.capacity_kwh*soc_pct/100) if i == 0 else below[i-1]
+        model += below[i] <= prev_below + b.standby_kw*dt + 1e-6
+        model += grid_import[i] + float(s["solar_kw"]) - curtail[i] + discharge[i] + shortfall[i] == \
             float(s["load_kw"]) + charge[i] + export[i] + ev_kw[i]
         if ev_active:
+            # Batteriet täcker högst huset (inte bilen), samma regel som styrningens elbilsskydd använder.
             model += discharge[i] <= float(s["load_kw"])
         model += export[i] <= max(0.0, float(s["solar_kw"]) - float(s["load_kw"]))
         model += charge[i] <= b.max_charge_kw * battery_charging[i]
@@ -262,7 +283,10 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
         # maximala nätuttag. Standard är 3 * 230 V * 20 A = 13,8 kW.
         model += grid_import[i] <= grid.max_import_kw * importing[i]
         model += export[i] <= grid_m * (1-importing[i])
+        # Säljet går genom samma säkring (och en eventuell exportgräns): solel därutöver stryps av växelriktaren.
+        model += export[i] <= grid.export_limit_kw
         cost.append(dt * 1000.0 * shortfall[i])
+        cost.append(dt * 100.0 * curtail[i])     # bara när inget annat går (AXOS kan inte strypa solen själv)
         cost.append(dt * 50.0 * below[i])
         cost.append(dt * (grid_import[i]*float(s["buy_price_sek_kwh"])
                           - export[i]*float(s["sell_price_sek_kwh"])
@@ -321,6 +345,8 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
             "soc_end_pct": round(100*pulp.value(soc[i])/b.capacity_kwh, 2),
             "ev_kw": round(max(0.0, pulp.value(ev_kw[i]) or 0.0), 3),
             "ev_avoid": bool(s.get("ev_avoid")),
+            # Effekt huset behöver men som varken nätet (säkringen), solen eller batteriet räcker till.
+            "shortfall_kw": round(max(0.0, pulp.value(shortfall[i]) or 0.0), 3),
             "buy_price_sek_kwh": float(s["buy_price_sek_kwh"]),
             "sell_price_sek_kwh": float(s["sell_price_sek_kwh"]),
             **({"spot_price_sek_kwh_ex_vat": float(s["spot_price_sek_kwh_ex_vat"])}

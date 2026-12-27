@@ -53,7 +53,7 @@ def check_peak(values: dict[str, Any]) -> str | None:
         return "peak_price"
     count = _finite(values.get("peak_count"))
     start, end = _finite(values.get("peak_start_h")), _finite(values.get("peak_end_h"))
-    if count is None or not 1 <= count <= 10 or start is None or end is None or not 0 <= start <= 23 or not 1 <= end <= 24:
+    if count is None or not 1 <= count <= 10 or count != int(count) or start is None or end is None or not 0 <= start <= 23 or not 1 <= end <= 24:
         return "peak_rules"
     factor = _finite(values.get("peak_night_factor", 1))
     if factor is None or not 0 <= factor <= 1:
@@ -82,7 +82,19 @@ def check_battery(values: dict[str, Any]) -> str | None:
 
 def sanitize_cfg(cfg: dict[str, float]) -> dict[str, float]:
     """Gör planerarens inställningar säkra vad de än innehåller. Ändrar aldrig ett rimligt värde."""
-    out = {k: v for k, v in cfg.items() if _finite(v) is not None}   # NaN och text bort: standardvärdet gäller
+    # NaN och text bort (standardvärdet gäller); tal skrivna som text ("16") räknas som tal.
+    out = {}
+    for k, v in cfg.items():
+        if isinstance(v, bool):
+            out[k] = v
+            continue
+        if isinstance(v, str):
+            try:
+                v = float(v.strip().replace(",", "."))
+            except ValueError:
+                continue
+        if _finite(v) is not None:
+            out[k] = v
     capacity = out.get("battery_capacity_kwh")
     if capacity is not None:
         out["battery_capacity_kwh"] = min(MAX_CAPACITY_KWH, max(MIN_CAPACITY_KWH, capacity))
@@ -102,6 +114,8 @@ def sanitize_cfg(cfg: dict[str, float]) -> dict[str, float]:
         out["grid_phases"] = 1.0 if out["grid_phases"] < 2 else 3.0
     if "main_fuse_a" in out:
         out["main_fuse_a"] = min(400.0, max(6.0, out["main_fuse_a"]))
+    if "vat_multiplier" in out and not 1.0 <= out["vat_multiplier"] <= 1.5:
+        del out["vat_multiplier"]              # 0 eller orimligt: standardmomsen gäller (annars division med noll)
     if "degradation_sek_per_kwh" in out:
         out["degradation_sek_per_kwh"] = min(5.0, max(0.0, out["degradation_sek_per_kwh"]))
     return out

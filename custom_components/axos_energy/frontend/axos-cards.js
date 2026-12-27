@@ -180,8 +180,12 @@ function periods(list) {
   const out = [];
   for (const s of list) {
     const last = out[out.length - 1];
-    if (last && last.mode === s.mode) { last.soc = s.soc; last.end = s.start; last.n += 1; continue; }
-    out.push({ mode: s.mode, start: s.start, end: s.start, kw: s.kw, soc: s.soc, n: 1 });
+    if (last && last.mode === s.mode) {
+      last.soc = s.soc; last.end = s.start; last.n += 1;
+      if (s.kw !== null) { last.kwMin = Math.min(last.kwMin ?? s.kw, s.kw); last.kwMax = Math.max(last.kwMax ?? s.kw, s.kw); }
+      continue;
+    }
+    out.push({ mode: s.mode, start: s.start, end: s.start, kw: s.kw, kwMin: s.kw, kwMax: s.kw, soc: s.soc, n: 1 });
   }
   for (const p of out) p.until = new Date(new Date(p.end).getTime() + 15 * 60000).toISOString();
   return out;
@@ -202,6 +206,17 @@ class AxosBase extends HTMLElement {
   set hass(hass) { this._hass = hass; this._update(); }
   get hass() { return this._hass; }
   watched() { return []; }
+  // Sensorerna kan ha fått nya namn i Home Assistant: dashboarden skickar med de verkliga id:na.
+  planId() {
+    if (this.config && this.config.plan_entity) return this.config.plan_entity;
+    const states = (this._hass && this._hass.states) || {};
+    if (states["sensor.axos_batteriplan"]) return "sensor.axos_batteriplan";
+    // Omdöpt i Home Assistant och inte angivet i kortet: planen är sensorn med AXOS-kvartarna.
+    const found = Object.keys(states).find((id) => id.startsWith("sensor.") && Array.isArray(states[id]?.attributes?.slots)
+      && states[id].attributes.slots.some((x) => typeof x === "string" && x.split("|").length >= 6));
+    return found || "sensor.axos_batteriplan";
+  }
+  controlId() { return (this.config && this.config.control_entity) || "switch.axos_styr_batteriet"; }
   _update() {
     if (!this._hass || !this.config) return;
     const sig = this.watched().map((id) => { const s = st(this._hass, id); return s ? s.last_updated + s.state : "-"; }).join(";")
@@ -217,7 +232,7 @@ class AxosBase extends HTMLElement {
 
 /* ------------------------------------------------------------------------------------------------ header */
 class AxosHeaderCard extends AxosBase {
-  watched() { return ["switch.axos_styr_batteriet", this.config.weather]; }
+  watched() { return [this.controlId(), this.config.weather]; }
   extraSig() { return new Date().getMinutes(); }
   connectedCallback() { super.connectedCallback(); this._timer = setInterval(() => this._update(), 20000); }
   disconnectedCallback() { super.disconnectedCallback(); clearInterval(this._timer); }
@@ -237,7 +252,7 @@ class AxosHeaderCard extends AxosBase {
     });
   }
   render() {
-    const sw = st(this.hass, "switch.axos_styr_batteriet");
+    const sw = st(this.hass, this.controlId());
     const a = sw?.attributes || {};
     let mode = { t: "SKUGGLÄGE", c: C.yellow };
     if (!sw || sw.state === "unavailable") mode = { t: "AXOS SAKNAS", c: C.red };
@@ -304,13 +319,13 @@ class AxosFlowCard extends AxosBase {
 
 /* ------------------------------------------------------------------------------------------------ AXOS just nu */
 class AxosNowCard extends AxosBase {
-  watched() { return ["sensor.axos_batteriplan", "switch.axos_styr_batteriet"]; }
+  watched() { return [this.planId(), this.controlId()]; }
   render() {
-    const p = st(this.hass, "sensor.axos_batteriplan"), sw = st(this.hass, "switch.axos_styr_batteriet");
-    if (!p) return `<div class="card"><h2>AXOS just nu</h2><div class="empty">Hittar inte sensor.axos_batteriplan.</div></div>`;
+    const p = st(this.hass, this.planId()), sw = st(this.hass, this.controlId());
+    if (!p) return `<div class="card"><h2>AXOS just nu</h2><div class="empty">Hittar inte ${esc(this.planId())}.</div></div>`;
     const a = p.attributes || {}, swa = sw?.attributes || {};
     const m = MODES[p.state] || { label: p.state, color: C.dim };
-    const list = slots(this.hass);
+    const list = slots(this.hass, this.planId());
     const now = Date.now();
     const cur = list.findIndex((s) => new Date(s.start).getTime() + 15 * 60000 > now);
     let next = null;
@@ -333,16 +348,18 @@ class AxosNowCard extends AxosBase {
 
 /* ------------------------------------------------------------------------------------------------ planen */
 class AxosPlanCard extends AxosBase {
-  watched() { return ["sensor.axos_batteriplan"]; }
+  watched() { return [this.planId()]; }
   css() { return `.dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px; box-shadow:0 0 6px currentColor; background: currentColor; }`; }
   render() {
-    const rows = periods(slots(this.hass)).filter((p) => new Date(p.until).getTime() > Date.now());
+    const rows = periods(slots(this.hass, this.planId())).filter((p) => new Date(p.until).getTime() > Date.now());
     const max = this.config.max_rows || 12;
     if (!rows.length) return `<div class="card"><h2>Planen</h2><div class="empty">Ingen plan än.</div></div>`;
     const body = rows.slice(0, max).map((r) => {
       const m = MODES[r.mode] || { label: r.mode, color: C.dim };
       return `<tr><td style="white-space:nowrap">${hhmm(r.start)}–${hhmm(r.until)}${dayLabel(r.start)}</td>
-        <td><span class="dot" style="color:${m.color}"></span>${esc(m.label)}${r.mode === "grid_charge" && r.kw ? ` <span class="dim">${fmt(r.kw)} kW</span>` : ""}</td>
+        <td><span class="dot" style="color:${m.color}"></span>${esc(m.label)}${r.mode === "grid_charge" && r.kwMax ? ` <span class="dim">${
+          r.kwMin !== null && Math.abs(r.kwMax - r.kwMin) >= 0.05
+            ? `${fmt(r.kwMin, Number.isInteger(r.kwMin) ? 0 : 1)}–${fmt(r.kwMax)}` : fmt(r.kwMax)} kW</span>` : ""}</td>
         <td style="text-align:right">${fmt(r.soc, 0)} %</td></tr>`;
     }).join("");
     return `<div class="card"><div class="row"><h2>Planen</h2><span class="dim">batteri efter</span></div><table>${body}</table>
@@ -353,9 +370,9 @@ class AxosPlanCard extends AxosBase {
 
 /* ------------------------------------------------------------------------------------------------ diagram */
 class AxosChartCard extends AxosBase {
-  watched() { return ["sensor.axos_batteriplan"]; }
+  watched() { return [this.planId()]; }
   render() {
-    const list = slots(this.hass).filter((s) => new Date(s.start).getTime() + 15 * 60000 > Date.now()).slice(0, this.config.slots || 96);
+    const list = slots(this.hass, this.planId()).filter((s) => new Date(s.start).getTime() + 15 * 60000 > Date.now()).slice(0, this.config.slots || 96);
     if (list.length < 2) return `<div class="card"><h2>Elpris och plan</h2><div class="empty">Ingen plan än.</div></div>`;
     const W = 340, H = 170, L = 30, R = 30, T = 10, B = 24, w = W - L - R, h = H - T - B;
     const prices = list.map((s) => s.price).filter((v) => v !== null);
@@ -482,7 +499,7 @@ function feedbackUrl(item, hass) {
   return `${AXOS_REPO_URL}/issues/new?${q.toString()}`;
 }
 class AxosFeedbackCard extends AxosBase {
-  watched() { return ["sensor.axos_batteriplan"]; }
+  watched() { return [this.planId()]; }
   css() {
     return `.row { display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
       a.b { display:flex; flex-direction:column; align-items:center; gap:6px; padding: 12px 6px; border-radius: 14px;
@@ -715,7 +732,8 @@ class AxosPowerCard extends AxosLineCard {
   watched() { return [this.config.load]; }
   render() {
     const c = this.config;
-    const s = st(this.hass, c.load), now = s ? num(s.state) * kwFactor(this.hass, c.load) : null;
+    const s = st(this.hass, c.load), raw = s ? num(s.state) : null;
+    const now = raw === null || raw === undefined ? null : raw * kwFactor(this.hass, c.load);   // saknas: visa –, inte 0
     const head = `<div class="row"><h2>Effekt just nu</h2><span class="big" style="font-size:18px; color:${C.cyan}">${fmt(now, 2)} kW</span></div>`;
     if (!this._data) return `<div class="card">${head}<div class="empty">${this._err ? "Statistiken gick inte att hämta: " + esc(this._err) : "Hämtar statistik…"}</div></div>`;
     const lines = [{ pts: this._data[c.load] || [], color: C.cyan }];
@@ -750,4 +768,9 @@ console.info(`%c AXOS-kort ${AXOS_VERSION} `, `background:${C.bg}; color:${C.cya
 
 /* Korten som den fullständiga dashboarden byggs av ligger i axos-dash.js. De laddas också härifrån, så att de finns
    även när Home Assistant-appen har en gammal sida sparad som inte känner till axos-dash.js. */
-import(new URL(`./axos-dash.js?v=${AXOS_VERSION}`, import.meta.url).href).catch((e) => console.error("AXOS: kunde inte ladda dashboardkorten", e));
+try {
+  import(new URL(`./axos-dash.js?v=${AXOS_VERSION}`, import.meta.url).href)
+    .catch((e) => console.error("AXOS: kunde inte ladda dashboardkorten", e));
+} catch (e) {
+  console.error("AXOS: kunde inte ladda dashboardkorten", e);    // filen laddades utan adress (till exempel i ett test)
+}

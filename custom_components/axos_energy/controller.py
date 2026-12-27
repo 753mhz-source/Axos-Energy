@@ -278,11 +278,15 @@ class AxosController:
         if soc_pct <= self.soc_min - self.rescue_below or (self._rescuing and soc_pct < self.soc_min + self.rescue_margin):
             target = self.soc_min + self.rescue_margin
             power = float(getattr(self.driver, "max_power_kw", None) or 3.0)
-            if self.fuse_cap_kw is not None:
-                if not getattr(self.driver, "power_control", True) and self.fuse_cap_kw < power:
+            rescue_cap = self.fuse_cap_kw
+            if rescue_cap is not None and not math.isfinite(rescue_cap):
+                rescue_cap = 0.0
+            # Effekttaxan är ekonomi och får ge vika för skyddsnätet; säkringen är säkerhet och gäller alltid.
+            if rescue_cap is not None:
+                if not getattr(self.driver, "power_control", True) and rescue_cap < power:
                     power = 0.0                  # full effekt ryms inte och effekten går inte att sänka
                 else:
-                    power = min(power, self.fuse_cap_kw)
+                    power = min(power, rescue_cap)
             if power >= max(self.min_grid_charge_kw, float(getattr(self.driver, "min_power_kw", 0.0) or 0.0)):
                 self._rescuing = r.rescue = True
                 await self.driver.limit_discharge(None)
@@ -305,8 +309,14 @@ class AxosController:
                 await self.driver.hold(int(level))
                 r.action, r.reason = "hold", f"planen saknas eller är gammal, men bilen laddar: batteriet hålls på {int(level)} %"
                 return
-            await self.driver.limit_discharge(None)
             await self.driver.normal()
+            if self.ev.active and self.ev.cfg.mode == "limit" and self.ev._last_limit is not None:
+                # Bilen laddar fortfarande: urladdningsgränsen ligger kvar även när planen är gammal.
+                await self.driver.limit_discharge(self.ev._last_limit)
+                r.action, r.reason = "normal", ("planen saknas eller är för gammal: växelriktaren går på egen automatik, "
+                                                "men urladdningen begränsas medan bilen laddar")
+                return
+            await self.driver.limit_discharge(None)
             r.action, r.reason = "normal", "planen saknas eller är för gammal, växelriktaren går på egen automatik"
             return
 
@@ -320,7 +330,7 @@ class AxosController:
 
         if ev_action.kind == "release":
             await self.driver.limit_discharge(None)
-        elif ev_action.kind == "limit" and ev_action.discharge_a:
+        elif ev_action.kind == "limit" and ev_action.discharge_a is not None:
             await self.driver.limit_discharge(ev_action.discharge_a)
 
         # Bilen laddar och skyddet är aktivt: batteriet får inte urladdas, men en planerad nätladdning
@@ -354,6 +364,11 @@ class AxosController:
                 # att laddningen inte ryms alls.
                 power = float(getattr(self.driver, "max_power_kw", power) or power)
             fuse_cap, peak_cap = self.fuse_cap_kw, self.peak_cap_kw
+            # Ett trasigt tak (NaN, oändligt) betyder att vi inte vet: ingen laddning, aldrig obegränsad.
+            if fuse_cap is not None and not math.isfinite(fuse_cap):
+                fuse_cap = 0.0
+            if peak_cap is not None and not math.isfinite(peak_cap):
+                peak_cap = 0.0
             by_peak = peak_cap is not None and peak_cap < power and (fuse_cap is None or peak_cap < fuse_cap)
             cap = peak_cap if by_peak else fuse_cap
             if cap is not None and cap < power:
@@ -409,12 +424,16 @@ class AxosController:
             await self.driver.normal()
             r.action, r.reason = "self_use", "batteriet täcker huset enligt planen"
         else:
+            self.driver.hold_shortfall = None
             await self.driver.hold(level)
-            if getattr(self.driver, "can_hold", True):
+            if getattr(self.driver, "hold_shortfall", None):
+                # Golvet gick inte att ställa så högt (eller bekräftades inte): säg inte att batteriet hålls.
+                r.action, r.reason = "self_use", f"planen ville spara batteriet, men {self.driver.hold_shortfall}"
+            elif getattr(self.driver, "can_hold", True):
                 r.action, r.reason = "hold", "batteriet sparas enligt planen"
             else:
                 r.action, r.reason = "self_use", ("planen ville spara batteriet, men växelriktaren saknar håll-läge och "
                                                   "lägsta nivå: den går på egen automatik")
         # normal() släpper urladdningsgränsen; i limit-läge ska den ligga kvar medan bilen laddar.
-        if self.ev.active and self.ev.cfg.mode == "limit" and self.ev._last_limit:
+        if self.ev.active and self.ev.cfg.mode == "limit" and self.ev._last_limit is not None:
             await self.driver.limit_discharge(self.ev._last_limit)

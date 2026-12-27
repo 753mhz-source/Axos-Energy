@@ -52,8 +52,15 @@ def guess_soc(candidates: list[Candidate]) -> str | None:
             return False
         if any(w in text for w in ("min_soc", "max_soc", "minsoc", "maxsoc", "target", "limit")):
             return False
+        if any(w in text for w in CAR_WORDS):
+            return False                      # bilens batterinivå är inte husbatteriets
         return "soc" in text or "battery" in text and "level" in text
     return _pick(candidates, accept, lambda t: 5 if "battery" in t else 0)
+
+
+CAR_WORDS = ("tesla", "volvo", "polestar", "kia", "hyundai", "volkswagen", "vw_", "skoda", "audi", "bmw", "mercedes",
+             "renault", "nissan", "leaf", "ford", "mg_", "byd", "peugeot", "cupra", "toyota", "ev_", "_ev", "car_",
+             "_car", "vehicle", "bil_", "_bil")
 
 
 def guess_load(candidates: list[Candidate]) -> str | None:

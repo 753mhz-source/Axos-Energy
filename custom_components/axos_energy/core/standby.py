@@ -7,6 +7,8 @@ senaste mätningarna (30 dygn) används i planen, så att den följer årstiden 
 """
 from __future__ import annotations
 
+import math
+
 import statistics
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -19,6 +21,7 @@ class StandbyLearner:
     min_hours: float = 1.0
     max_kw: float = 0.5           # mer än så är inte egen förbrukning (sensorfel eller dold urladdning)
     keep_days: int = 30
+    max_gap_min: float = 90.0     # glapp i mätningen längre än så: ingen bevisad vila, börja om
     _start: tuple[datetime, float] | None = None      # (tid, nivå) när batteriet började stå still
     _values: list = field(default_factory=list)       # [(tid, kW)]
 
@@ -31,6 +34,12 @@ class StandbyLearner:
             return
         if self._start is None:
             self._start = (now, soc_pct)
+            self._seen = now
+            return
+        seen = getattr(self, "_seen", None)
+        self._seen = now
+        if seen is not None and (now - seen).total_seconds() > self.max_gap_min * 60:
+            self._start = (now, soc_pct)      # vi vet inte vad batteriet gjorde under glappet
             return
         t0, soc0 = self._start
         if soc_pct > soc0:                             # nivån steg utan laddning: börja om
@@ -48,15 +57,22 @@ class StandbyLearner:
     @property
     def kw(self) -> float | None:
         """Uppmätt egen förbrukning (kW), eller None innan det finns minst två mätningar."""
-        if len(self._values) < 2:
-            return None
-        return round(statistics.median(v for _, v in self._values), 3)
+        from datetime import timezone
+        ref = getattr(self, "_seen", None) or datetime.now(timezone.utc)     # senaste mätningen, annars nu
+        if ref.tzinfo is None:
+            ref = ref.replace(tzinfo=timezone.utc)
+        cutoff = ref - timedelta(days=self.keep_days)
+        fresh = [v for t, v in self._values if (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= cutoff]
+        if len(fresh) < 2:
+            return None                   # gamla mätningar (från en tidigare säsong) visas inte som nuvarande
+        return round(statistics.median(fresh), 3)
 
     def to_state(self) -> dict:
         return {"values": [[t.isoformat(), v] for t, v in self._values]}
 
     def restore(self, data: dict | None) -> None:
         try:
-            self._values = [(datetime.fromisoformat(t), float(v)) for t, v in (data or {}).get("values", [])]
+            self._values = [(datetime.fromisoformat(t), float(v)) for t, v in (data or {}).get("values", [])
+                            if math.isfinite(float(v)) and 0 <= float(v) <= 50]
         except (TypeError, ValueError, AttributeError):
             self._values = []

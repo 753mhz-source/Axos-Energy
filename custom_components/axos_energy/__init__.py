@@ -138,19 +138,34 @@ async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = hass.data[DOMAIN].get(entry.entry_id)
     if coordinator:
-        await coordinator.model.async_save(_datetime.now().astimezone(), force=True)
-        await coordinator.async_save_comparison(force=True)
-        await coordinator.async_save_peaks(force=True)
-        try:
-            await coordinator.async_save_energy(force=True)
-            await coordinator._install_store.async_save(coordinator.install_check.to_dict())
-        except Exception:   # noqa: BLE001
-            pass
+        # Hårdvaran släpps först, oavsett om något annat går att spara: ett sparfel får aldrig lämna en order kvar.
         for release in (coordinator.async_set_control, coordinator.async_set_ev_control):
             try:
                 await release(False)             # släpp alltid till normalläge vid avladdning/omladdning
             except Exception:   # noqa: BLE001 - ett fel i den ena släppningen får inte stoppa den andra
                 pass
+        for save in (lambda: coordinator.model.async_save(_datetime.now().astimezone(), force=True),
+                     lambda: coordinator.async_save_comparison(force=True),
+                     lambda: coordinator.async_save_peaks(force=True),
+                     lambda: coordinator.async_save_energy(force=True),
+                     lambda: coordinator._install_store.async_save(coordinator.install_check.to_dict())):
+            try:
+                await save()
+            except Exception:   # noqa: BLE001 - det som inte gick att spara får inte stoppa avladdningen
+                pass
+        retry = getattr(coordinator, "_release_retry", None)
+        if retry is not None and getattr(retry, "release_pending", False):
+            # Växelriktaren svarade inte på släppet: AXOS stannar kvar och fortsätter försöka, i stället för att
+            # försvinna och lämna en laddning från nätet på.
+            try:
+                from homeassistant.components import persistent_notification
+                persistent_notification.async_create(
+                    hass, "AXOS kunde inte släppa växelriktaren till normalläge (den svarar inte). AXOS fortsätter "
+                    "försöka och tas bort först när det har gått. Kontrollera anslutningen till växelriktaren.",
+                    title="AXOS: växelriktaren är inte släppt", notification_id="axos_energy_unload_release")
+            except Exception:   # noqa: BLE001
+                pass
+            return False
     ok = await hass.config_entries.async_unload_platforms(entry, platforms_for(coordinator) if coordinator else PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
