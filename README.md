@@ -378,9 +378,9 @@ Next to confirm: operation over a longer time, and the fuse guard at high load o
   - sensors that get stuck, and an inverter that accepts commands but never charges.
 - **"Chaos monkey".** Gives every sensor random values and checks that Home Assistant always gets an orderly answer and that everything written stays within allowed limits.
 - **What the tests require**, among other things:
-  - in the simulation, AXOS is at most a few kronor more expensive than a house with plain Self Use when the solar forecast is right,
-  - a wrong solar forecast costs at most 6 SEK on the worst day (on average at most one krona),
-  - a simulated winter day with price spikes saves more than 10 SEK.
+  - a simulated winter day with price spikes saves more than 10 SEK compared with plain Self Use,
+  - a safety floor: on days where there is little or nothing to gain (for example flat prices), AXOS may never end up more than 1 SEK worse than plain Self Use when the solar forecast is right,
+  - even with a wrong solar forecast, the worst simulated day may cost at most 6 SEK more than Self Use, and on average AXOS must still save (or cost at most 1 SEK).
 
 It is a model, and real installations can differ.
 
