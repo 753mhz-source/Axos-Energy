@@ -35,7 +35,7 @@ const MODES = {
   feed_in: { label: "Säljer överskott", color: C.purple },
 };
 const BASE_CSS = `
-  :host { display: block; }
+  :host { display: block; max-width: 760px; margin-left: auto; margin-right: auto; }   /* datorskärm: samma bredd som mobilen, centrerat */
   .card { background: ${C.card}; border: 1px solid ${C.line}; border-radius: 18px; padding: 14px 16px;
           color: ${C.text}; font-family: var(--paper-font-body1_-_font-family, Roboto, "Segoe UI", sans-serif);
           box-shadow: 0 0 18px rgba(25,227,255,0.12), inset 0 0 22px rgba(25,227,255,0.04); }

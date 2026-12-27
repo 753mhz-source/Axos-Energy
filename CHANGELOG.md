@@ -8,6 +8,10 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.7 (2026-12-27)
+
+- **Korten på datorskärm:** AXOS-korten blir högst 760 pixlar breda och centreras. Förut drogs de ut över hela skärmen i dashboardens helsidesvyer, så diagrammen blev väldigt höga och texten i dem jättestor. I mobilen ser allt ut som förut.
+
 ## 3.6.6 (2026-12-27)
 
 Rättningar efter ett fristående test av gamla planer och fördröjd återkoppling (5 nya tester: 2 godkända före, 5 efter).
