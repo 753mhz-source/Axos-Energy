@@ -27,8 +27,8 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 **EV** *(tested in simulation and with mock devices; not yet with a real car and charger)*
 - Charges on the cheapest slots to be ready by your deadline, with margin. Targets in percent, weekend deadlines, one-off targets, minimum level, max price, solar-only and more.
 - Freezes the home battery while the car charges, so it is not emptied into the car.
-- If anything is uncertain, AXOS releases the charger and it charges as usual.
-- **Charging current (optional):** AXOS sets the charger's current in amperes: lowered at once when the main fuse or the hour's peak limit requires it, raised at most once a minute, and following the solar surplus when the car should charge on solar. If even the car's minimum current doesn't fit, charging pauses (never rounded up to the minimum). Without fuse readings the car charges at the minimum current. AXOS checks that the charger shows the current it wrote. The budget counts the current the charger shows, not what AXOS sent, and a stop only counts once the switch shows off. Every path that switches the charger on goes through the same safety check. The fuse pause overrides the plan, and the charger is only switched back on once it is already at the minimum current. Battery and car share one fuse budget, per phase: the car's current is reserved first (a single-phase car counts on the busiest phase), the battery charges with what is left. Easee through its dynamic limit (released by itself after 15 minutes if AXOS stops answering), other chargers through a number entity in amperes. *New in 3.6.0, corrected in 3.6.1–3.6.6; not yet tried with a real charger.*
+- If anything is uncertain, AXOS releases the charger and it charges as usual; the fuse protection still applies.
+- **Charging current (optional):** AXOS sets the charger's current in amperes so that car and home battery together stay under the main fuse and the peak limit, per phase. The car's current is reserved first; the battery charges with what is left. If even the car's minimum current doesn't fit, charging pauses, also with a stale plan, and the charger is only switched back on once it shows the minimum current. Only confirmed values count: the current the charger shows (not what AXOS sent), and a stop once the switch shows off and the car's meter shows no charging. Easee through its dynamic limit (released by itself after 15 minutes if AXOS stops answering), other chargers through a number entity. *New in 3.6, hardened in 3.6.1–3.6.6 after independent tests; not yet tried with a real charger.*
 
 **Safety**
 - Starts in **shadow mode**: AXOS plans and shows the plan, and only controls the inverter when you turn on *Styr batteriet* (Control battery).
@@ -36,6 +36,7 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 - Checks that the inverter actually carried out each command, and reports it if not. *New in 3.3.0; tested in simulation.*
 - If the house load or phase measurements disappear, the last limit is kept and you are notified; with only some phases visible, or no measurements at startup, AXOS does not charge from the grid. Brands that cannot set the charge power only charge when full power fits under the fuse.
 - Your own inverter settings that AXOS changes are saved first and restored when control is turned off, also after a restart.
+- Never guesses which inverter to control: with two of the same brand, AXOS refuses until you choose one under Configure → The inverter, and it never uses another integration's entities.
 - Writes to the inverter only when something must change (about 18 writes per day in simulation), to protect the inverter's memory.
 - Resumes control by itself after a Home Assistant restart, if control was on before (confirmed on real hardware).
 
@@ -60,9 +61,9 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 
 1. *Settings → Marketplace → Add from link*, enter `753mhz-source/Axos-Energy` (type: Integration). Install AXOS Energy and restart Home Assistant.
 2. *Settings → Devices & services → Add integration → AXOS Energy* and follow the guide: inverter, sensors, battery, main fuse, capacity tariff and fees. Every page has at most five questions and shows how many steps are left. Later changes are made under *Configure*, a menu of short sections saved with *Save and close*.
-3. Run in shadow mode for about a week, then turn on *Styr batteriet*.
+3. Run in shadow mode for about a week, then turn on *Styr batteriet*. After one day AXOS sends a post-install check telling you what looks right and what to check.
 
-The user interface is in Swedish.
+The setup guide, Configure, the dashboard cards and the key notifications are in English and Swedish and follow your Home Assistant profile language. Texts AXOS writes about your system (reasons, news, battery measurements) are in Swedish.
 
 ## Tested with
 
@@ -71,8 +72,9 @@ The user interface is in Swedish.
 | FoxESS | Modbus (`foxess_modbus`) | 15.6 kWh | Controlled since December 2026: grid charging, hold, cheapest-slot planning, auto-resume after restart, max-power learning, low-level safety net |
 | FoxESS H3 | FoxESS Cloud | about 16.6 kWh | Night charging and hold with an earlier version |
 | Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen, GivEnergy | Their own integrations | – | Drivers written from the integrations' source code and tested with simulated devices; not yet on real hardware. Testers wanted. |
+| EV charger (Easee and others) | Switch, optionally charging current | – | Tested in simulation and with independent tests of pauses, restarts, ignored commands and phases; not yet with a real car and charger |
 
-Over 1,400 automated tests, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests. Simulation is a model; real installations can differ.
+Over 1,450 automated tests plus an independent tester's suites run against every version, including a minute-by-minute simulation with realistic inverter and battery physics, and external stress tests. Simulation is a model; real installations can differ.
 
 ## Support
 
