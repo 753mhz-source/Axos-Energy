@@ -154,15 +154,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             except Exception:   # noqa: BLE001 - det som inte gick att spara får inte stoppa avladdningen
                 pass
         retry = getattr(coordinator, "_release_retry", None)
-        if retry is not None and getattr(retry, "release_pending", False):
-            # Växelriktaren svarade inte på släppet: AXOS stannar kvar och fortsätter försöka, i stället för att
-            # försvinna och lämna en laddning från nätet på.
+        ev_retry = getattr(coordinator, "_ev_release_retry", None)
+        # Bara ett släpp som gick fel räknas här. Ett släpp som väntar på växelriktarens svar (nästa avläsning, ofta
+        # 10–30 s) får inte stoppa en omladdning: då skulle varje omstart av AXOS fastna.
+        inverter_open = retry is not None and getattr(retry, "release_pending", False)
+        ev_open = ev_retry is not None and getattr(ev_retry, "we_turned_off", False)
+        if inverter_open or ev_open:
+            # Växelriktaren eller laddboxen är inte bekräftat släppt: AXOS stannar kvar och fortsätter försöka, i
+            # stället för att försvinna och lämna en laddning från nätet på eller bilen pausad.
+            what = "växelriktaren" if inverter_open else "laddboxen"
             try:
                 from homeassistant.components import persistent_notification
                 persistent_notification.async_create(
-                    hass, "AXOS kunde inte släppa växelriktaren till normalläge (den svarar inte). AXOS fortsätter "
-                    "försöka och tas bort först när det har gått. Kontrollera anslutningen till växelriktaren.",
-                    title="AXOS: växelriktaren är inte släppt", notification_id="axos_energy_unload_release")
+                    hass, f"AXOS kunde inte bekräfta att {what} är släppt. AXOS fortsätter försöka och tas bort först "
+                    "när det har gått. Kontrollera anslutningen.",
+                    title=f"AXOS: {what} är inte släppt", notification_id="axos_energy_unload_release")
             except Exception:   # noqa: BLE001
                 pass
             return False

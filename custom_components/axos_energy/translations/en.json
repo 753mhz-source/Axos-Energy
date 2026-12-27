@@ -15,14 +15,14 @@
         "title": "Your sensors",
         "description": "{steg}. AXOS has guessed the right sensors. Check them and change if needed. No electricity price? Nord Pool {url_nordpool} or {url_nordpool_custom}. No solar forecast? {url_forecast_solar}.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
         "data": {
-          "price_entity": "Electricity price (Nord Pool)",
+          "price_entity": "Electricity price",
           "soc_entity": "Battery level (%)",
           "load_power_entity": "House power",
           "solar_power_entity": "Solar production (power)",
           "ev_power_entity": "Charger power (optional: leave empty if you don't have it)"
         },
         "data_description": {
-          "price_entity": "Required. The Nord Pool price sensor for your price area. AXOS has guessed; check that it is your area.",
+          "price_entity": "Required. The price from your price integration: Nord Pool, Tibber, Energi Data Service, EPEX Spot, ENTSO-E, Octopus Energy, Amber Electric, EnergyZero, easyEnergy, Frank Energie, OMIE or PVPC. AXOS picked the one that matches your bidding zone (from your home location); check that it is right.",
           "soc_entity": "Required. The battery's state of charge in percent, from the inverter integration.",
           "load_power_entity": "Required. The house's consumption right now (W or kW). Used for the consumption forecast and the fuse protection.",
           "solar_power_entity": "Required. The solar panels' production right now (W or kW). No solar panels: the same sensor as house power won't work, choose a sensor that shows 0.",
@@ -47,7 +47,7 @@
       },
       "fees": {
         "title": "Fees: bought electricity",
-        "description": "{steg}. Currency per kWh (not cents/öre). All fields are required. Unsure? Upload your invoices to an AI that works out what to enter: [how to fill this in]({prompt_url}). VAT 1.25 = 25 %.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "description": "{steg}. Currency per kWh (not cents/öre). All fields are required. Unsure? Upload your invoices to an AI that works out what to enter: [how to fill this in]({prompt_url}). VAT 1.25 = 25 %.\n\nFields marked * are required. Fields marked (optional) may be left empty.\n\n{tax_hint}",
         "data": {
           "vat_multiplier": "VAT factor",
           "buy_trade_fee_sek_kwh": "Retailer fee (excl. VAT)",
@@ -249,7 +249,7 @@
     "step": {
       "fees": {
         "title": "Fees: bought electricity",
-        "description": "All fields are required. Currency per kWh (not cents/öre), VAT 1.25 = 25 %.\n\nUnsure what to enter? Upload your retailer and grid invoices to an AI, for example Claude, and paste the ready-made question: [how to fill this in]({prompt_url}). It works out exactly what to enter in each field.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "description": "All fields are required. Currency per kWh (not cents/öre), VAT 1.25 = 25 %.\n\nUnsure what to enter? Upload your retailer and grid invoices to an AI, for example Claude, and paste the ready-made question: [how to fill this in]({prompt_url}). It works out exactly what to enter in each field.\n\nFields marked * are required. Fields marked (optional) may be left empty.\n\n{tax_hint}",
         "data": {
           "vat_multiplier": "VAT factor",
           "buy_trade_fee_sek_kwh": "Retailer fee (excl. VAT)",

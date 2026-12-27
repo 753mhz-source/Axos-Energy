@@ -15,6 +15,7 @@ När styrningen stängs av sätts den största strömmen tillbaka.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from datetime import datetime
@@ -34,6 +35,12 @@ def target_amps(*, max_a: float, min_a: float, phases: int, ev_kw: float, fuse_r
                 fuse_phases: int, peak_room_kw: float | None, solar_surplus_kw: float | None) -> int:
     """Hur många ampere bilen får ladda med just nu (0 = pausa: inte ens minsta ström ryms). fuse_room_kw och peak_room_kw är hur mycket mer huset får
     ta (kan vara negativt), solar_surplus_kw är solens överskott utöver huset utan bilen (None = ingen solgräns)."""
+    # Trasiga värden (NaN, noll eller orimligt antal faser): ingen ström hellre än en gissning.
+    nums = (max_a, min_a, ev_kw) + tuple(v for v in (fuse_room_kw, peak_room_kw, solar_surplus_kw) if v is not None)
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in nums):
+        return 0
+    if phases not in (1, 2, 3) or fuse_phases not in (1, 2, 3):
+        return 0
     per_a_kw = phases * VOLT / 1000
     now_a = max(0.0, ev_kw) / per_a_kw if per_a_kw else 0.0
     allowed = max_a
@@ -127,13 +134,23 @@ class EvCurrentControl:
         try:
             await self._send(amps)
         except Exception:
-            self.sent, self.sent_at = before      # anropet misslyckades: inget skrevs (ett avbrott behåller avsikten)
+            # Anropet kastade fel, men skrivningen kan ha gått fram ändå. Räkna med den lägre av de två strömmarna,
+            # så att ett släpp alltid försöker ställa tillbaka (budgeten räknar ändå med det laddboxen visar).
+            low = amps if before[0] is None else min(before[0], amps)
+            self.sent, self.sent_at = low, dt_util.utcnow()
+            if low < self.max_a:
+                self.release_pending = self.release_pending or self._gen != gen
             raise
         _LOGGER.info("Laddström %s A (%s)", amps, self.reason)
         if self._gen != gen and amps < self.max_a:
             # Styrningen släpptes medan skrivningen pågick: den sena sänkningen får inte bli kvar.
+            self.release_pending = True
             await self._send(int(self.max_a))
             self.sent, self.sent_at = int(self.max_a), dt_util.utcnow()
+            actual = self.actual()
+            if self.mode() != "entity" or (actual is not None and abs(actual - self.max_a) < 1):
+                self.release_pending = False
+            # Annars ligger släppet kvar och försöks igen (laddboxen tog inte emot full ström).
 
     def actual(self) -> float | None:
         """Laddboxens ström som den själv visar den (bara när strömmen styrs via ett tal)."""
@@ -191,7 +208,7 @@ class EvCurrentControl:
     async def release(self) -> None:
         """Ge laddboxen full ström igen. Går det inte kommer AXOS ihåg det och försöker igen vid nästa anrop."""
         self._gen += 1
-        if self.sent is not None and (self.sent < self.max_a or self.release_pending):
+        if self.release_pending or (self.sent is not None and self.sent < self.max_a):
             self.reason = "styrningen av laddströmmen är av"
             try:
                 await self._write(int(self.max_a))
@@ -212,9 +229,18 @@ class EvCurrentControl:
         if self.switch_entity:
             st = self.hass.states.get(self.switch_entity)
             if st is not None and st.state == "on":
-                await self.hass.services.async_call(self.switch_entity.split(".")[0], "turn_off",
-                                                    {"entity_id": self.switch_entity}, blocking=True)
+                # Ägarskapet antecknas före anropet: avbryts det efter att laddboxen slagits av vet AXOS ändå.
                 self.paused_switch = True
+                try:
+                    await self.hass.services.async_call(self.switch_entity.split(".")[0], "turn_off",
+                                                        {"entity_id": self.switch_entity}, blocking=True)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    after = self.hass.states.get(self.switch_entity)
+                    if after is not None and after.state == "on":
+                        self.paused_switch = False     # gick inte fram: AXOS äger ingen paus
+                    raise
 
     async def resume_switch(self) -> None:
         if self.paused_switch and self.switch_entity:

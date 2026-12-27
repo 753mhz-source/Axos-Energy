@@ -9,8 +9,14 @@ def test_real_values_pass():
 
 
 def test_ore_instead_of_kronor_is_caught():
-    assert check_fees({**OK, "grid_transfer_ex_vat_sek_kwh": 21.04}) == "implausible_fee"
-    assert check_fees({**OK, "buy_trade_fee_sek_kwh": 6.36}) == "implausible_fee"
+    assert check_fees({**OK, "grid_transfer_ex_vat_sek_kwh": 21.04}, "SEK") == "implausible_fee"
+    assert check_fees({**OK, "buy_trade_fee_sek_kwh": 6.36}, "SEK") == "implausible_fee"
+    assert check_fees({**OK, "grid_transfer_ex_vat_sek_kwh": 21.04}, "EUR") == "implausible_fee"   # cent
+
+
+def test_limit_follows_currency():
+    assert check_fees({**OK, "grid_transfer_ex_vat_sek_kwh": 25.0}, "HUF") is None     # forint har stora tal
+    assert check_fees({**OK, "grid_transfer_ex_vat_sek_kwh": 5.0}) is None             # okänd valuta: ingen gräns
 
 
 def test_negative_and_garbage_are_caught():

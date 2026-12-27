@@ -148,6 +148,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_load_comparison(self) -> None:
         try:
             self.comparison = ComparisonEngine(await self._comparison_store.async_load())
+            self.comparison.set_currency(getattr(self.hass.config, "currency", None))
         except Exception as err:   # noqa: BLE001 - trasig sparfil: börja om, jämförelsen är inte kritisk
             _LOGGER.warning("Jämförelsens sparade data gick inte att läsa, börjar om: %s", err)
             self.comparison = ComparisonEngine()
@@ -164,8 +165,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             saved = await self._energy_store.async_load() or {}
             self.energy = EnergyDay.from_dict(saved.get("energy"))
+            self.energy.set_currency(str(getattr(self.hass.config, "currency", "") or "").upper() or None)
             self.battery_sign = BatterySign.from_dict(saved.get("sign"))
             self._grid_signed = bool(saved.get("grid_signed", False))
+            self._tax_reminded = saved.get("tax_reminded")
         except Exception:   # noqa: BLE001 - trasig sparfil: börja om
             self.energy, self.battery_sign = EnergyDay(), BatterySign()
 
@@ -175,7 +178,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         self._energy_saved = now
         await self._energy_store.async_save({"energy": self.energy.to_dict(), "sign": self.battery_sign.to_dict(),
-                                             "grid_signed": self._grid_signed})
+                                             "grid_signed": self._grid_signed, "tax_reminded": getattr(self, "_tax_reminded", None)})
 
     def _find_flow_pairs(self) -> dict[str, tuple[str, str] | None]:
         """Växelriktare som har separata sensorer för laddning/urladdning och köp/sälj (till exempel FoxESS:
@@ -249,6 +252,15 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hist = getattr(self, "price_history", None)
         if hist is None:
             hist = self.price_history = {}
+        # Prishistoriken gäller en valuta (före 4.0 kronor). Byts valutan glöms den gamla.
+        cur = str(getattr(getattr(getattr(self, "hass", None), "config", None), "currency", "") or "").upper() or None
+        if cur and (getattr(self, "_price_history_cur", None) or "SEK") != cur:
+            hist.clear()
+        if cur:
+            self._price_history_cur = cur
+        plan_cur = (self.data or {}).get("currency")
+        if cur and plan_cur and plan_cur != cur:
+            plan = []                   # en plan räknad i den gamla valutan ger inga priser i den nya
         for slot in plan:
             try:
                 ms = int(datetime.fromisoformat(str(slot["start"])).timestamp() * 1000)
@@ -276,6 +288,8 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Husets energiflöden varje minut: batteriets och nätets effekt med rätt tecken, och dygnets och månadens
         energi och kostnad (för dashboarden). Körs även i skuggläge."""
         conf, hass = self.conf, self.hass
+        # Hemmets valuta kan ändras medan AXOS kör: då nollas sparade belopp i stället för att blandas.
+        self.energy.set_currency(str(getattr(getattr(hass, "config", None), "currency", "") or "").upper() or None)
         self.note_prices()
         if self._flow_pairs is None:
             self._flow_pairs = self._find_flow_pairs()
@@ -313,8 +327,14 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.energy.ev_kw = max(0.0, ev) if ev is not None else None
         from .controller import current_decision
         decision = current_decision(self.data, now) or {}               # kvarten som pågår just nu
-        buy, sell = decision.get("buy_price_sek_kwh"), decision.get("sell_price_sek_kwh")
-        if buy is None:
+        # Priserna gäller valutan planen räknades i (före 4.0 kronor). Efter ett valutabyte bokförs ingen kostnad
+        # förrän en plan i den nya valutan finns; energin (kWh) räknas ändå.
+        home_cur = str(getattr(getattr(hass, "config", None), "currency", "") or "").upper() or None
+        plan_cur = (self.data or {}).get("currency")      # varje plan märks med sin valuta (se _async_update_data)
+        same_cur = not home_cur or plan_cur is None or plan_cur == home_cur
+        hist_ok = not home_cur or (getattr(self, "_price_history_cur", None) or "SEK") == home_cur
+        buy, sell = (decision.get("buy_price_sek_kwh"), decision.get("sell_price_sek_kwh")) if same_cur else (None, None)
+        if buy is None and hist_ok:
             # Ingen plan just nu (till exempel ett fel i planeraren): priset för kvarten är ändå känt sedan förut.
             try:
                 q = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
@@ -522,6 +542,9 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _comparison_tick(self, now: datetime) -> None:
         conf = self.conf
+        # Byter Home Assistant valuta medan AXOS kör börjar jämförelsen om direkt (ingen omstart behövs).
+        if hasattr(self.comparison, "set_currency"):
+            self.comparison.set_currency(getattr(getattr(self.hass, "config", None), "currency", None))
         # Samma kvart som styrningen faktiskt använder just nu (inte planens första kvart, som kan ha passerat).
         opt = (self.data or {}).get("optimizer") or {}
         decision = opt.get("current_decision") or {}
@@ -537,6 +560,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if conf.get(CONF_SOLAR_ENTITY) and (solar_now is None or not abs(solar_now) <= 150.0):
             return              # solsensorn saknar värde: minuten går inte att jämföra (solen kan vara vad som helst)
         buy, sell = self._current_prices(now)
+        home_cur = str(getattr(getattr(self.hass, "config", None), "currency", "") or "").upper() or None
+        plan_cur = (self.data or {}).get("currency")
+        if home_cur and plan_cur and plan_cur != home_cur:
+            buy = sell = None           # planen räknades i en annan valuta: minuten jämförs inte
         other_on = self.comparison_other_on
         other_kw = self._other_power_kw(now) if other_on else None
         counted = self.comparison.tick(
@@ -1231,12 +1258,25 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         def fresh(entity_id):
             # Ett värde som inte rapporterats på en halvtimme är fruset (givaren eller integrationen har hängt sig).
+            # En tid i framtiden (fel klocka) bevisar inte heller att värdet är färskt.
             st = hass.states.get(entity_id)
             seen = getattr(st, "last_reported", None) or getattr(st, "last_updated", None) if st is not None else None
             try:
-                return seen is None or (now - seen).total_seconds() <= 1800
+                return seen is None or -60 <= (now - seen).total_seconds() <= 1800
             except TypeError:
                 return True
+
+        def amps_of(entity_id):
+            v = _num(hass, entity_id)
+            if v is None:
+                return None
+            st = hass.states.get(entity_id)
+            unit = str(st.attributes.get("unit_of_measurement") or "").strip().lower() if st is not None else ""
+            if unit == "ma":
+                v = v / 1000.0
+            elif unit not in ("", "a"):
+                return None                     # inte en ström (t.ex. W eller V): används inte som ampere
+            return abs(v) if abs(v) <= 400 else None
 
         currents = list(conf.get(CONF_PHASE_CURRENTS) or [])
         powers = list(conf.get(CONF_PHASE_POWERS) or [])
@@ -1245,9 +1285,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for i in range(max(len(currents), len(powers))):
             value = None
             if i < len(currents) and fresh(currents[i]):
-                v = _num(hass, currents[i])
-                if v is not None and 0 <= abs(v) <= 400:
-                    value = abs(v)
+                value = amps_of(currents[i])
             if value is None and i < len(powers) and fresh(powers[i]):
                 kw = _kw(hass, powers[i])
                 if kw is not None and abs(kw) <= 100:
@@ -1267,6 +1305,15 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (TypeError, ValueError):
             pass
         amps = self._phase_amps()
+        load_st = self.hass.states.get(conf.get(CONF_LOAD_ENTITY) or "")
+        seen = (getattr(load_st, "last_reported", None) or getattr(load_st, "last_updated", None)) if load_st else None
+        try:
+            from homeassistant.util import dt as dt_util
+            age = (dt_util.utcnow() - seen).total_seconds() if seen is not None else None
+        except Exception:   # noqa: BLE001
+            age = None
+        if age is not None and not -60 <= age <= 1800:
+            load_kw = None                  # husets effekt har inte rapporterats på en halvtimme: fryst, används inte
         pv = _kw(self.hass, conf.get(CONF_SOLAR_ENTITY)) if conf.get(CONF_SOLAR_ENTITY) else None
         # En negativ förbrukning är ett mätfel: då finns ingen husmätning (inte noll last).
         house = None if load_kw is None or load_kw < -0.5 else max(0.0, load_kw - max(0.0, pv or 0.0))
@@ -1310,11 +1357,65 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._fuse_lost_told = False
             persistent_notification.async_dismiss(self.hass, "axos_energy_fuse_lost")
 
+    def _probe_power(self, now, soc, decision) -> None:
+        """Startar, fortsätter eller avbryter en provladdning (se PowerLimitLearner.probe_window). Budgeten är den
+        nätladdning planen har kvar: resten av den kvart som pågår nu och de följande kvartarna i samma block."""
+        learner = self.model.power
+        if learner is None:
+            return
+        allowed = (self.conf.get(CONF_POWER_CALIBRATE, True)
+                   and self.conf.get(CONF_INVERTER) != INVERTER_FOXESS_CLOUD
+                   and getattr(getattr(self.controller, "driver", None), "power_control", True)
+                   and not (self.conf.get(CONF_INVERTER) == INVERTER_GENERIC and not self.conf.get(CONF_GEN_POWER)))
+        plan = (self.data or {}).get("optimizer", {}).get("plan") or []
+        from datetime import datetime as _dt, timedelta as _td
+
+        def start_of(slot):
+            try:
+                t = _dt.fromisoformat(str(slot.get("start")).replace("Z", "+00:00"))
+                return t if t.tzinfo else None
+            except (TypeError, ValueError):
+                return None
+        idx = None
+        for i, slot in enumerate(plan):                    # den kvart som pågår nu, inte bara planens första rad
+            t = start_of(slot)
+            if t is not None and t <= now < t + _td(minutes=15):
+                idx = i
+                break
+
+        def charging(slot):
+            return (slot.get("axos_mode") or slot.get("axos_mode_raw")) == "grid_charge"
+        planned, ahead, block_end = 0.0, 0.0, None
+        if idx is not None and charging(plan[idx]):
+            planned = float(plan[idx].get("axos_power_kw") or 0.0)
+            left = (start_of(plan[idx]) + _td(minutes=15) - now).total_seconds() / 3600
+            ahead = planned * max(0.0, left)
+            prev = start_of(plan[idx])
+            for slot in plan[idx + 1:]:
+                t = start_of(slot)
+                if not charging(slot) or t is None or prev is None or t - prev != _td(minutes=15):
+                    break
+                ahead += float(slot.get("axos_power_kw") or 0.0) * 0.25
+                prev = t
+            block_end = prev + _td(minutes=15) if prev is not None else None
+        if not allowed or planned <= 0:
+            learner.probe_window(now, soc, 0.0, 0.0)          # avslutar en pågående provladdning
+            return
+        started = learner._probe_until is None
+        if learner.probe_window(now, soc, planned, ahead, block_end) and started:
+            model = self.model
+            try:
+                model._dirty = True                            # dagens provladdning sparas (en per dygn, även efter omstart)
+            except AttributeError:
+                pass
+            _LOGGER.info("AXOS provladdar med %.1f kW för att lära sig batteriets maxeffekt", learner.limit_kw)
+
     def _learn_power(self, now, soc, decision) -> None:
         """Under en nätladdning: gav batteriet den effekt vi begärde? Hittar och följer det verkliga taket."""
         learner, controller = self.model.power, self.controller
         if (not learner or not controller or controller.report.action != "grid_charge" or soc is None
                 or controller.report.fuse_limited                            # sänkt av belastningsskyddet: inget att lära
+                or getattr(controller.report, "peak_limited", False)        # sänkt av effektavgiften: inget om batteriet
                 or getattr(controller.report, "rescue", False)             # skyddsnätet vid låg nivå: batteriet laddar långsamt där
                 or not self.conf.get(CONF_POWER_CALIBRATE, True)
                 or self.conf.get(CONF_INVERTER) == INVERTER_FOXESS_CLOUD     # molnet styr inte effekten
@@ -1336,6 +1437,11 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if raw is not None and (sign.signed_discharge(raw) or 0.0) > 0.05:
                 return
         commanded = min(learner.command_kw(float(decision.get("axos_power_kw") or 0.0)), controller.driver.max_power_kw)
+        sent = getattr(controller.driver, "last_charge_kw", None)
+        if isinstance(sent, (int, float)) and sent < commanded * 0.98:
+            # Växelriktaren fick mindre än inlärningen bad om (ett tak, ett steg i registret eller en annan gräns):
+            # det batteriet då levererar säger ingenting om dess tak.
+            return
         self.model.zones.observe(now, commanded, actual, soc, learner.efficiency)
         if learner.observe(commanded, actual, soc, now):
             controller.driver.max_power_kw = learner.limit_kw
@@ -1378,6 +1484,19 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._update_fuse_guard(now)
         except Exception as err:   # noqa: BLE001
             _LOGGER.warning("Säkringsskyddet kunde inte räknas: %s", err)
+        # Akut: ryms ingen nätladdning längre stoppas den direkt, innan något annat (laddbox, effektavgift) hinner
+        # vänta på svar. Resten av styrrundan sker som vanligt efteråt.
+        urgent = self.controller
+        if urgent is not None and getattr(urgent, "_charging", False):
+            cap = getattr(urgent, "fuse_cap_kw", None)
+            low = float(getattr(urgent, "min_grid_charge_kw", 0.0) or 0.0)
+            if getattr(urgent, "house_over_fuse", False) or (cap is not None and not cap >= max(low, 0.05)):
+                try:
+                    await urgent.driver.normal()
+                    urgent._charging = False
+                    urgent.report.action, urgent.report.reason = "normal", "säkringen: nätladdningen stoppad direkt"
+                except Exception as err:   # noqa: BLE001
+                    _LOGGER.warning("Akut stopp av nätladdningen misslyckades: %s", err)
         try:
             await self._ev_tick(now, ev)
         except Exception as err:   # noqa: BLE001 - laddboxen får aldrig fälla resten av styrningen
@@ -1452,12 +1571,24 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ctrl_now = self.controller
         if ctrl_now:
             soc = _num(self.hass, conf.get(CONF_SOC_ENTITY))
+            soc_st = self.hass.states.get(conf.get(CONF_SOC_ENTITY) or "")
+            if soc_st is not None and str(soc_st.attributes.get("unit_of_measurement") or "").strip() not in ("", "%"):
+                soc = None                  # en batterinivå i t.ex. kWh är ingen procentsats: räknas som saknad
             load = _kw(self.hass, conf.get(CONF_LOAD_ENTITY))
             decision = (self.data or {}).get("optimizer", {}).get("current_decision") or {}
+            try:
+                self._probe_power(now, soc, decision)
+            except Exception as err:   # noqa: BLE001 - provladdningen får aldrig stoppa styrningen
+                _LOGGER.debug("Provladdning: %s", err)
             if self.model.ev._sessions:
                 ctrl_now.ev.cfg.threshold_kw = self.model.ev.threshold_kw    # lärd tröskel från bilens verkliga laddning
+            # En plan räknad i en annan valuta än Home Assistants nu (valutan har bytts) styr inte: priserna i den
+            # betyder något annat. Utan plan håller styrningen batteriet (som när planen är för gammal).
+            home_cur = str(getattr(getattr(self.hass, "config", None), "currency", "") or "").upper() or None
+            plan_cur = (self.data or {}).get("currency")
+            control_plan = None if (home_cur and plan_cur and plan_cur != home_cur) else self.data
             await ctrl_now.tick(
-                now, self.data, soc_pct=soc, load_kw=load if load is not None else 0.0,
+                now, control_plan, soc_pct=soc, load_kw=load if load is not None else 0.0,
                 ev_kw=ev, buy_price=decision.get("buy_price_sek_kwh"))
         # Det som inte är bråttom, efter styrningen.
         try:
@@ -1568,19 +1699,76 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Fart-zoner: uppmätt effekt nära fullt (78–90 % och 90–100 %), så att planen inte räknar med full fart dit upp.
         for at, kw in self.model.zones.points(cfg["max_battery_power_kw"])[1:]:
             cfg[f"taper_{int(at)}_kw"] = kw
+        cfg["price_all_in"] = 1.0 if getattr(self, "_price_all_in", False) else 0.0
+        if "degradation_sek_per_kwh" not in conf:
+            from .core.money import default_wear
+            cfg["degradation_sek_per_kwh"] = default_wear(getattr(getattr(self.hass, "config", None), "currency", None))
+        # Avgifterna gäller valutan de sparades i (före 4.0 alltid kronor). Har Home Assistant bytt valuta sedan dess
+        # används de inte (de skulle betyda något helt annat) och AXOS planerar inte förrän de sparats om.
+        from .core.money import valid_currency
+        fee_cur = valid_currency(conf.get("fee_currency")) or "SEK"
+        home_cur = valid_currency(getattr(getattr(self.hass, "config", None), "currency", None))
+        self._fee_currency_mismatch = (fee_cur, home_cur) if home_cur and home_cur != fee_cur else None
+        if self._fee_currency_mismatch:
+            # Planen räknas ändå inte (se _async_update_data); avgifterna nollas så att inget annat använder dem.
+            for key in ("buy_trade_fee_sek_kwh", "grid_transfer_ex_vat_sek_kwh", "energy_tax_inc_vat_sek_kwh",
+                        "sell_deduction_sek_kwh", "sell_grid_benefit_sek_kwh"):
+                cfg[key] = 0.0
         if conf.get(CONF_QUIET_HOURS):
             cfg["night_lock"] = 1.0
             cfg["night_lock_start_h"] = float(conf.get(CONF_QUIET_START, 22))
             cfg["night_lock_end_h"] = float(conf.get(CONF_QUIET_END, 6))
         return sanitize_cfg(cfg)
 
+    def _check_currency(self, got: Any) -> None:
+        """Priskällans valuta måste vara Home Assistants (avgifterna i AXOS anges i den). Annars planerar AXOS inte:
+        en plan med priser i euro och avgifter i kronor vore fel."""
+        mine = str(getattr(self.hass.config, "currency", "") or "").strip().upper()
+        theirs = str(got.currency or "").strip().upper()
+        if mine and theirs and mine != theirs:
+            raise ValueError(f"priskällan ({got.source}) anger priser i {theirs}, men Home Assistant använder {mine}. "
+                             "Byt valuta i källan eller i Home Assistant (Inställningar → System → Allmänt)")
+
+    def _tax_reminder(self, now) -> None:
+        """Den första veckan i januari: en påminnelse om att kontrollera energiskatt och avgifter, en gång per år
+        (de ändras oftast vid årsskiftet och AXOS kan inte läsa dem någonstans)."""
+        local = now.astimezone()
+        if local.month != 1 or local.day > 7 or getattr(self, "_tax_reminded", None) == local.year:
+            return
+        self._tax_reminded = local.year
+        sv = str(getattr(self.hass.config, "language", "") or "").lower().startswith("sv")
+        persistent_notification.async_create(
+            self.hass,
+            (f"Nytt år: energiskatt och elnätsavgifter ändras ofta vid årsskiftet. Kontrollera värdena mot din "
+             f"första faktura för {local.year} under Inställningar → AXOS → Konfigurera → Avgifter. AXOS kan inte "
+             f"själv se om de ändrats.") if sv else
+            (f"New year: energy tax and grid fees often change at the turn of the year. Check the values against "
+             f"your first {local.year} bill under Settings → AXOS → Configure → Fees. AXOS cannot detect such "
+             f"changes itself."),
+            title="AXOS: " + ("kontrollera avgifterna" if sv else "check your fees"),
+            notification_id="axos_energy_yearly_fees")
+
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             conf = self.conf
             now = datetime.now().astimezone()
+            try:
+                self._tax_reminder(now)
+            except Exception:   # noqa: BLE001 - en påminnelse får aldrig stoppa planen
+                pass
             prices = None
+            self._price_all_in = False
             if core_nordpool_entry(self.hass, conf[CONF_PRICE_ENTITY]):
                 prices = await self._core_prices.get(conf[CONF_PRICE_ENTITY], float(conf.get("vat_multiplier", 1.25)), now)
+            else:
+                from . import price_sources
+                got = await price_sources.async_read(self.hass, conf[CONF_PRICE_ENTITY],
+                                                     float(conf.get("vat_multiplier", 1.25)), now)
+                if got is not None:
+                    self._check_currency(got)
+                    self._price_all_in = got.kind == price_sources.ALL_IN
+                    self.price_source = got.source
+                    prices = got.as_live()
             live = build_live_input(self.hass, conf, prices)
             self._spot_quarters = live.get("prices") or {}      # hela dygnets priser (även det som redan passerat)
             live["ev"] = self.ev_request(now)
@@ -1635,11 +1823,18 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             new = observation(now, watts, _kw(self.hass, conf.get(CONF_SOLAR_ENTITY)))
             if new:
                 observations.append(new)
+            plan_cfg = self._planner_cfg()
+            if getattr(self, "_fee_currency_mismatch", None):
+                old_cur, new_cur = self._fee_currency_mismatch
+                raise ValueError(f"avgifterna är sparade i {old_cur} men Home Assistant använder nu {new_cur}. Öppna "
+                                 "AXOS → Konfigurera → Avgifter och Såld el, kontrollera beloppen i den nya valutan "
+                                 "och spara")
             result = await self.hass.async_add_executor_job(
                 planner.build_simulation, live, load_history, observations,
-                self._solar_state, now, self._planner_cfg(), self.last_mode,
+                self._solar_state, now, plan_cfg, self.last_mode,
             )
         except (ValueError, RuntimeError, KeyError) as err:
             raise UpdateFailed(f"planen kunde inte räknas: {err}") from err
         self.last_mode = result["optimizer"]["current_decision"]["axos_mode"]
+        result["currency"] = str(getattr(getattr(self.hass, "config", None), "currency", "") or "").upper() or None
         return result

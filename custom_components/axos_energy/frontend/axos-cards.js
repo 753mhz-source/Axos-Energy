@@ -101,6 +101,8 @@ function axosPair(hass) {
   return [primary, "en"];
 }
 function axosLang(hass) {
+  const cur = String(hass?.config?.currency || "").trim().toUpperCase();
+  if (/^[A-Z]{3}$/.test(cur)) window.axosCurrency = cur;
   AXOS_PAIR = axosPair(hass);
   let saved = null;
   try { saved = localStorage.getItem("axos_lang"); } catch (e) { /* ingen lagring */ }
@@ -131,7 +133,20 @@ function axosCompile(book) {
 // Engelska finns inbyggt så att korten är rätt direkt, innan frasboken hämtats.
 const EN_PHRASES = [];
 const EN_WORDS = {};
+// Valutan: texterna är skrivna i kronor och öre. Med en annan valuta i Home Assistant byts de mot den valutans
+// tecken och mindre enhet (€ och ct, £ och p …). Talen är redan i källans valuta.
+const AXOS_MONEY = { EUR: ["€", "ct"], GBP: ["£", "p"], NOK: ["kr", "øre"], DKK: ["kr", "øre"], CHF: ["CHF", "Rp"],
+  PLN: ["zł", "gr"], AUD: ["$", "c"], USD: ["$", "¢"], CZK: ["Kč", "hal"], HUF: ["Ft", "f"], ISK: ["kr", "aur"] };
+function axosMoney(text) {
+  const cur = window.axosCurrency;
+  if (!cur || cur === "SEK" || typeof text !== "string") return text;
+  const [major, minor] = AXOS_MONEY[cur] || [cur, cur === "EUR" ? "ct" : "1/100 " + cur];
+  return text.split(/(<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]*>)/).map((part) => part.startsWith("<") ? part
+    : part.replace(/(?<![\p{L}])öre(?![\p{L}])/gu, minor).replace(/(?<![\p{L}])kr(?![\p{L}])/gu, major)).join("");
+}
+window.axosMoney = axosMoney;
 function translateHtml(html) {
+  html = axosMoney(html);
   const lang = AXOS_LANG || "sv";
   if (lang === "sv") return html;
   const c = AXOS_BOOKS[lang];

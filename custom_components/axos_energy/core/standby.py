@@ -62,7 +62,9 @@ class StandbyLearner:
         if ref.tzinfo is None:
             ref = ref.replace(tzinfo=timezone.utc)
         cutoff = ref - timedelta(days=self.keep_days)
-        fresh = [v for t, v in self._values if (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= cutoff]
+        limit = ref + timedelta(days=1)
+        fresh = [v for t, v in self._values
+                 if cutoff <= (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) <= limit and 0 <= v <= self.max_kw]
         if len(fresh) < 2:
             return None                   # gamla mätningar (från en tidigare säsong) visas inte som nuvarande
         return round(statistics.median(fresh), 3)

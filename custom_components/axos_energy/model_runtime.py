@@ -66,13 +66,14 @@ def find_energy_counters(hass: HomeAssistant) -> tuple[str | None, str | None]:
         group = found.setdefault(_device(hass, st.entity_id), {})
         if kind not in group or key < group[kind][0]:
             group[kind] = (key, st.entity_id)
-    pairs = [(min(g["c"][0], g["d"][0]), g["c"][1], g["d"][1]) for g in found.values() if "c" in g and "d" in g]
-    if pairs:
-        _, c, d = min(pairs)
-        return c, d
-    if len(found) == 1:                          # en enda enhet (eller okänd): det som finns
-        g = next(iter(found.values()))
-        return (g["c"][1] if "c" in g else None, g["d"][1] if "d" in g else None)
+    def same_battery(dev, c: str, d: str) -> bool:
+        # Samma registrerade enhet, eller (utan register) samma namn där bara charge/discharge skiljer.
+        return dev is not None or c.replace("charge", "discharge") == d
+    pairs = [(min(g["c"][0], g["d"][0]), g["c"][1], g["d"][1]) for dev, g in found.items()
+             if "c" in g and "d" in g and same_battery(dev, g["c"][1], g["d"][1])]
+    if len(pairs) == 1:
+        return pairs[0][1], pairs[0][2]
+    # Två kompletta par (två batterier) eller inget par från samma batteri: AXOS gissar inte (kunden pekar ut dem).
     return None, None
 
 
@@ -81,7 +82,12 @@ def counter_kwh(hass: HomeAssistant, entity_id: str | None) -> float | None:
     value = _number(st) if st else None
     if value is None:
         return None
-    return value / 1000 if str(st.attributes.get("unit_of_measurement", "")).lower() == "wh" else value
+    unit = str(st.attributes.get("unit_of_measurement", "") or "").strip().lower()
+    if unit == "wh":
+        return value / 1000
+    if unit == "mwh":
+        return value * 1000
+    return value if unit in ("kwh", "") else None     # en effekt (W) eller annat är ingen energiräknare
 
 
 def find_battery_power(hass: HomeAssistant) -> str | None:
@@ -105,8 +111,9 @@ def find_battery_power(hass: HomeAssistant) -> str | None:
         devices.add(dev)
         if best is None or key < best[0]:
             best = (key, st.entity_id)
-    # Batterisensorer från flera enheter (två växelriktare): AXOS kan inte veta vilken som styrs. Kunden pekar ut den.
-    if len(devices - {None}) > 1:
+    # Batterisensorer från flera enheter (två växelriktare), eller registrerade sensorer blandat med okända: AXOS kan
+    # inte veta vilken som styrs. Kunden pekar ut den.
+    if len(devices - {None}) > 1 or (None in devices and len(devices) > 1):
         return None
     return best[1] if best else None
 
@@ -121,7 +128,11 @@ def power_kw(hass: HomeAssistant, entity_id: str | None) -> float | None:
         return abs(value) / 1000
     if unit == "kw":
         return abs(value)
-    # Ingen eller okänd enhet: ett hushållsbatteri ligger på högst några tiotal kW, så ett större tal är watt.
+    if unit == "mw":
+        return abs(value) * 1000
+    if unit:
+        return None                 # en annan uttalad enhet (kWh, %, V …) är ingen effekt
+    # Ingen enhet: ett hushållsbatteri ligger på högst några tiotal kW, så ett större tal är watt.
     return abs(value) / 1000 if abs(value) > 100 else abs(value)
 
 
@@ -207,6 +218,7 @@ class ModelRuntime:
             # inbromsning mot fullt tas för ett tak. Båda kunde spara en för låg gräns. De gamla nycklarna
             # ("power_limit_kw", "power_limit_v2_kw") läses därför inte: AXOS börjar om från startvärdet.
             self._saved_power = float(saved["power_limit_v3_kw"]) if saved.get("power_limit_v3_kw") else None
+            self._saved_probe_day = str(saved["power_probe_day"]) if saved.get("power_probe_day") else None
             self.first_seen = datetime.fromisoformat(saved["first_seen"]) if saved.get("first_seen") else None
         except (TypeError, ValueError):
             self._saved_power, self.first_seen = None, None
@@ -221,6 +233,8 @@ class ModelRuntime:
                                       "standby": self.standby.to_state(),
                                       "warnings": self.warnings.state(),
                                       "power_limit_v3_kw": self.power.planning_kw if self.power else self._saved_power,
+                                      "power_probe_day": (getattr(self.power, "_probe_day", None) if self.power
+                                                          else getattr(self, "_saved_probe_day", None)),
                                       "missing_idx": self.missing_idx, "thanked": self.thanked, "type_noted": self.type_noted,
                                       "first_seen": self.first_seen.isoformat() if self.first_seen else None})
         self._dirty, self._last_save = False, now
@@ -239,8 +253,8 @@ class ModelRuntime:
         name = entity.lower()
         if battery_kw is None or "charge" not in name or "discharge" in name:
             return battery_kw
-        others = [power_kw(self.hass, entity.replace("_charge", "_discharge")),
-                  power_kw(self.hass, entity.replace("_charge_power", "_power"))]
+        names = {entity.replace("_charge", "_discharge"), entity.replace("_charge_power", "_power")} - {entity}
+        others = [power_kw(self.hass, n) for n in names]
         others = [o for o in others if o is not None]
         if not others:
             return None
@@ -298,6 +312,7 @@ class ModelRuntime:
         limit = self._saved_power if self._saved_power and 0 < self._saved_power <= hard_max_kw else start_kw
         self.power = PowerLimitLearner(limit_kw=min(limit, hard_max_kw), hard_max_kw=hard_max_kw,
                                        efficiency=self.power_efficiency_assumption())
+        self.power._probe_day = getattr(self, "_saved_probe_day", None)      # dagens provladdning redan gjord
 
     def seen(self, now: datetime) -> None:
         if self.first_seen is None:
@@ -305,7 +320,12 @@ class ModelRuntime:
             self._dirty = True
 
     def days_installed(self, now: datetime) -> int:
-        return (now - self.first_seen).days if self.first_seen else 0
+        if not self.first_seen:
+            return 0
+        from datetime import timezone
+        first = self.first_seen if self.first_seen.tzinfo else self.first_seen.replace(tzinfo=timezone.utc)
+        when = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+        return max(0, (when - first).days)        # en tid i framtiden (fel klocka) ger 0, aldrig negativt
 
     def feed_battery(self, now: datetime, soc_pct: float | None) -> list[str]:
         """Mata in batteridata. Returnerar varningstexter som ska visas nu (högst en per sort och säsong)."""
@@ -353,6 +373,7 @@ class ModelRuntime:
         "ev": "bil",
         "warnings": "aviseringar",
         "power_limit_v3_kw": "effekt",
+        "power_probe_day": "effekt",
         "charge_zones": "laddfart",
         "standby": "egenforbrukning",
         "missing_idx": "aviseringar",
@@ -405,7 +426,9 @@ class ModelRuntime:
                 "hittad_tid": stamp(self.power._settled_at) if self.power and self.power._settled_at else None,
                 "nasta_omprov_efter_dygn": self.power.next_reprobe_days if self.power else None,
                 "startvarde_sparat_kw": self._saved_power,
-                "forklaring": ("Startvärde. AXOS provar uppåt först när den själv styr en nätladdning."
+                "senaste_provladdning": getattr(self.power, "_probe_day", None) if self.power else None,
+                "forklaring": ("Startvärde. AXOS provar uppåt vid nästa nätladdning den styr (provladdning, högst "
+                               "en halvtimme per dygn och bara under 65 %)."
                                if self.power and not self.power.settled else
                                "Uppmätt: AXOS har hittat taket och lyssnar vidare."),
             },

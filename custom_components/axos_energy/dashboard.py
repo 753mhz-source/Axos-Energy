@@ -40,8 +40,22 @@ UNIQUE = {"AXT_PLAN": "plan", "AXT_CMP": "comparison", "AXT_ELPRIS": "price", "A
           "AXT_CONTROL": "control", "AXT_EV_CONTROL": "ev_control"}
 
 
+MONEY = {"EUR": ("€", "ct"), "GBP": ("£", "p"), "NOK": ("kr", "øre"), "DKK": ("kr", "øre"), "CHF": ("CHF", "Rp"),
+         "PLN": ("zł", "gr"), "AUD": ("$", "c"), "USD": ("$", "¢"), "CZK": ("Kč", "hal"), "HUF": ("Ft", "f")}
+
+
+def money_text(text: str, currency: str | None) -> str:
+    """Kronor och öre i en text byts mot valutans tecken och mindre enhet (bara hela ord)."""
+    import re
+    if not currency or currency == "SEK" or not isinstance(text, str):
+        return text
+    major, minor = MONEY.get(currency, (currency, f"1/100 {currency}"))
+    text = re.sub(r"(?<![^\W\d_])öre(?![^\W\d_])", minor, text)
+    return re.sub(r"(?<![^\W\d_])kr(?![^\W\d_])", major, text)
+
+
 def build_full_config(conf: dict[str, Any], ids: dict[str, str], weather: str | None,
-                      phrases: dict[str, str] | None = None) -> dict[str, Any]:
+                      phrases: dict[str, str] | None = None, currency: str | None = None) -> dict[str, Any]:
     """Den fullständiga dashboarden (samma som Joakims egen) med kundens entiteter. ids: platshållare → entity_id.
     phrases: svensk text → översättning (för andra språk)."""
     import re
@@ -66,6 +80,19 @@ def build_full_config(conf: dict[str, Any], ids: dict[str, str], weather: str | 
                 for value in node:
                     walk(value)
         walk(data)
+    if currency and currency != "SEK":
+        # Enheter och rubriker i diagrammen (texterna i rutorna byts i webbläsaren, se axos-cards.js).
+        def money(node: Any) -> None:
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in ("unit", "text", "title", "name", "label", "sub", "content") and isinstance(value, str):
+                        node[key] = money_text(value, currency)
+                    else:
+                        money(value)
+            elif isinstance(node, list):
+                for value in node:
+                    money(value)
+        money(data)
     from .dashboard_cards import to_axos_cards
     return to_axos_cards(data)
 
@@ -120,7 +147,8 @@ async def async_register(hass: HomeAssistant, conf: dict[str, Any]) -> bool:
             ids = _axos_ids(hass, conf)
             from .i18n import dashboard_phrases
             phrases = await hass.async_add_executor_job(dashboard_phrases, hass.config.language)
-            config = await hass.async_add_executor_job(build_full_config, conf, ids, weather, phrases)
+            config = await hass.async_add_executor_job(build_full_config, conf, ids, weather, phrases,
+                                                       str(getattr(hass.config, "currency", "") or "SEK").upper())
             _tell_missing(hass, [])
         except Exception as err:   # noqa: BLE001 - går den fullständiga inte används den enklare
             _LOGGER.warning("Den fullständiga AXOS-dashboarden kunde inte byggas, använder den enklare: %s", err)

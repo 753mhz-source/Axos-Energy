@@ -210,6 +210,8 @@ async def run_days(days: int, hw: Hardware, house: House, *, seed: int = 1, tmp:
     cfg = {**planner.DEFAULTS, "battery_capacity_kwh": hw.capacity_kwh, "soc_min_pct": hw.min_soc_pct,
            "soc_max_pct": 100.0, "main_fuse_a": hw.fuse_a, "grid_phases": 3,
            "grid_transfer_ex_vat_sek_kwh": 0.25, "sell_deduction_sek_kwh": 0.0}
+    if cfg.get("degradation_sek_per_kwh") is None:      # som coordinator._planner_cfg: standard i kronor
+        cfg["degradation_sek_per_kwh"] = 0.25
     if hw.axos_3_1_0:
         cfg["battery_standby_kw"], cfg["soc_reserve_pct"] = 0.0, 0.0
     standby = StandbyLearner()

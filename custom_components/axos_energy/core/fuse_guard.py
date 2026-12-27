@@ -81,6 +81,12 @@ class FuseGuard:
                 return min(0.0, rooms[0])
         if house_kw is not None:
             rooms.append(self.limit_kw - max(0.0, house_kw))
+            if amps and len(amps) < self.phases:
+                # Faser som inte syns: i värsta fall ligger hela resten av husets ström på en av dem.
+                per_phase_a = charge * 1000 / (self.phases * self.voltage)
+                known = sum(max(0.0, abs(a) - per_phase_a) for a in amps)
+                rest = max(0.0, max(0.0, house_kw) * 1000 / self.voltage - known)
+                rooms.append((self.fuse_a() * self.margin - rest) * self.phases * self.voltage / 1000)
         return min(rooms) if rooms else None
 
     def update(self, now: datetime, *, house_kw: float | None, phase_amps: list[float] | None = None,

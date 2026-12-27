@@ -6,7 +6,7 @@
 
 **Ett öppet energisystem för hemmet i Home Assistant.** AXOS tittar på elpriset, solprognosen och hur ditt hus förbrukar el, och styr hemmabatteriet så att du köper el när den är billig, använder din egen sol när den finns och säljer när det lönar sig. Sedan planerar den billaddningen så att bilen alltid hinner bli klar, på de billigaste timmarna och med husbatteriet orört.
 
-Byggt av Joakim Höökvide. Öppen källkod (GPL-3.0) och gratis. Allt körs lokalt i din Home Assistant, och du behöver varken konto eller molntjänst hos oss. Byggt för Sverige: elområden SE1–SE4, Nord Pool-priser och svenska avgifter.
+Byggt av Joakim Höökvide. Öppen källkod (GPL-3.0) och gratis. Allt körs lokalt i din Home Assistant, och du behöver varken konto eller molntjänst hos oss. Byggt i Sverige och provat här (elområden SE1–SE4, Nord Pool och svenska avgifter). Från 4.0 läser AXOS också andra länders prisintegrationer, valuta och moms; se [Länder och priskällor](#länder-och-priskällor).
 
 > **Status: tidig version.** Det mesta är testat mot simulerad hårdvara och låtsasenheter. Styrningen har provats på en riktig anläggning sedan december 2026. Exakt vad som är provat på riktiga anläggningar står i tabellen "Testat med". Börja i skuggläge (se nedan).
 
@@ -44,7 +44,7 @@ AXOS är byggt i tre led. Sol och batteri är kärnan, och bilen kommer ovanpå.
 
 - **En plan för varje kvart.** AXOS räknar ut vad batteriet ska göra under varje 15-minutersperiod så långt framåt som priserna är kända (normalt till i morgon kväll när morgondagens priser kommit). Det är en optimering: planen ger lägsta totala kostnad med den solprognos, den förbrukningsprognos och de priser som finns just nu. Planen räknas om var 15:e minut från batteriets faktiska nivå, så den rättar sig själv om något går annorlunda än väntat.
 - **Fyra lägen.** Normalläge (batteriet täcker huset), håll nivån (spara batteriet till dyrare timmar), ladda från nätet när elen är billig, och sälj till nätet när det lönar sig.
-- **Riktiga priser.** Planen räknar med hela elpriset: Nord Pool-spot, moms, elhandelsavgift, nätets överföringsavgift och energiskatt, och för såld el dina avdrag och din nätnytta. Din faktura avgör vad som är rätt: [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md) hjälper dig läsa ut siffrorna.
+- **Riktiga priser.** Planen räknar med hela elpriset: spotpriset från din prisintegration, moms, elhandelsavgift, nätets överföringsavgift och energiskatt, och för såld el dina avdrag och din nätnytta. Din faktura avgör vad som är rätt: [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md) hjälper dig läsa ut siffrorna.
 - **Slitage och förluster räknas in.** Varje kWh som går genom batteriet kostar slitage (förvalt 0,25 kr per kWh åt varje håll) och förlorar lite energi i laddning och urladdning. AXOS laddar och laddar ur när vinsten är större än slitage och förluster tillsammans. Verkningsgraden mäter AXOS själv ur batteriets energiräknare (se tabellen under [Första veckan](#första-veckan-kör-i-skuggläge)). Tills den är uppmätt räknar planen med 95 % in och 95 % ut.
 - **Förbrukningsprognos.** AXOS läser husets historik ur Home Assistant och bygger en prognos efter klockslag, veckodag och kalender. Har huset ännu ingen historik räknar AXOS med nuvarande förbrukning.
 - **Lugn styrning.** Korta växlingar på under 30 minuter jämnas ut, så att växelriktaren får arbeta i lugna block. En ensam dyr kvart där urladdning verkligen lönar sig behålls. AXOS skriver till växelriktaren bara när något ska ändras.
@@ -87,9 +87,43 @@ Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
 
 - Home Assistant
 - En solprognos: Forecast.Solar (integration i Home Assistant) med dina panelers lutning, riktning och effekt, eller Open-Meteo som källa i AXOS egna inställningar. Med solprognos kan AXOS räkna med din egen sol.
-- Elprissensor från Nord Pool för ditt elområde: HACS-integrationen [custom-components/nordpool](https://github.com/custom-components/nordpool), som ger dagens och morgondagens priser. Den officiella [Nord Pool-integrationen](https://www.home-assistant.io/integrations/nordpool) i Home Assistant fungerar också.
+- Elpris från en prisintegration i Home Assistant. I Sverige: HACS-integrationen [custom-components/nordpool](https://github.com/custom-components/nordpool) eller den officiella [Nord Pool-integrationen](https://www.home-assistant.io/integrations/nordpool) (Tibber fungerar också). Andra länder: se [Länder och priskällor](#länder-och-priskällor). AXOS väljer själv den som passar ditt elområde.
 - En växelriktare som går att styra. FoxESS styrs via Modbus eller FoxESS Cloud (testat). Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen och GivEnergy finns som egna val i guiden men är inte provade på riktigt än, se [docs/MARKEN.md](docs/MARKEN.md). Andra märken väljer "Annan växelriktare" i guiden: har växelriktaren en väljare (select) för arbetsläge i Home Assistant, och gärna en laddeffekt och en lägsta nivå, kan AXOS styra den. Den vägen är ny och väntar på sitt första riktiga märke.
 - För billaddning (valfritt): en på/av-brytare för laddboxen, helst en effektsensor för laddboxen och bilens batterinivå.
+
+
+## Länder och priskällor
+
+AXOS frågar så lite som möjligt. Ur Home Assistant (Inställningar → System → Allmänt) läser den:
+
+- land och valuta,
+- tidszon,
+- hemmets position, som ger elområdet (SE1–SE4, NO1–NO5, DK1/DK2, Italiens zoner; ett område i övriga länder),
+- vilka prisintegrationer som är installerade.
+
+Det blir förslag i installationen: priskällan för ditt elområde, momsen för landet och avgiftsfält i din valuta. Du kan ändra allt. Nära en gräns mellan elområden kan förslaget bli fel. En priskälla för ditt område går före en som tydligt gäller ett annat område eller en annan valuta.
+
+**Energiskatten** finns bara inbyggd för Sverige (36,0 öre/kWh 2026, 45 öre med moms). Norr om 64:e breddgraden, där alla kommuner har nedsatt skatt, föreslås den nedsatta nivån (33 öre med moms). Mellan 61,5 och 64 grader föreslås den vanliga nivån med en påminnelse om att den kan vara lägre. I andra länder, eller om Home Assistant inte räknar i kronor, fylls skatten inte i. Den beror där ofta på nätbolag och avtal, och AXOS gissar hellre inte. AXOS kan inte själv se när en skatt eller avgift ändras. Den första veckan i januari kommer därför en notis som påminner om att kontrollera värdena mot årets första faktura. Den svenska siffran uppdateras i nya versioner. Det värde du själv skrivit in gäller alltid.
+
+| Priskälla | Länder | Vad AXOS läser | Pris som |
+|---|---|---|---|
+| Nord Pool (officiell och HACS) | Norden, Baltikum, delar av Europa | tjänsten `get_prices_for_date` / attributet `raw_today` | spot (AXOS lägger på avgifter) |
+| Tibber | SE, NO, DE, NL | tjänsten `tibber.get_prices` | Tibbers totalpris med moms |
+| Energi Data Service | DK | attributet `raw_today` | med moms |
+| EPEX Spot | DE, AT, FR, BE, NL, GB | Market Price-sensorns `data` | spot utan moms |
+| ENTSO-E | hela Europa | `prices_today` / `prices_tomorrow` | spot utan moms |
+| EnergyZero, easyEnergy | NL | tjänsterna `get_energy_prices` / `get_energy_usage_prices` | spot utan moms |
+| Frank Energie | NL | marknadsprissensorns `prices` | spot utan moms |
+| OMIE (HACS och officiell) | ES, PT | `today_hours` / `tomorrow_hours`, eller tjänsten `omie.get_prices_for_date` | spot utan moms |
+| PVPC | ES | `price_00h` … | energipris utan moms |
+| Octopus Energy | GB | händelserna `*_current_day_rates` / `*_next_day_rates` | hela priset (inga avgifter läggs på) |
+| Amber Electric | AU | prognosen `forecasts`, säljpris från `feed_in` | hela priset |
+
+Med "hela priset" lägger AXOS inte på några avgifter. Säljpriset tas från källans exportserie. Finns ingen räknas såld el som 0.
+
+Priskällans valuta måste vara samma som Home Assistants, eftersom avgifterna anges i den. Annars planerar AXOS inte och säger varför. Avgifterna sparas med valutan de skrevs in i. Byter du valuta i Home Assistant ber AXOS dig kontrollera och spara om avgifterna innan den planerar igen. Sparade kostnader nollas vid ett valutabyte i stället för att blandas.
+
+**Ärligt läge:** formaten är byggda efter varje integrations källkod och testade mot den, inte mot riktiga installationer i de länderna. I Sverige är Nord Pool provat på riktigt. Övriga källor behöver en användare som provar innan de kallas provade.
 
 ## Installation
 

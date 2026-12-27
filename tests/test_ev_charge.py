@@ -358,6 +358,7 @@ async def test_pause_survives_a_restart_and_is_undone(hass: HomeAssistant, hass_
     await c._ev_tick(now, None)
     assert len(off) == 1
     hass.states.async_set(CHARGER, "off")
+    await c.ev_charger.apply(now, False)      # nästa minut: AXOS ser att pausen tog (sparas som bekräftad)
     # "Omstart": nytt coordinator-objekt utan minne, men med sparat tillstånd
     from custom_components.axos_energy.coordinator import AxosCoordinator
     c2 = AxosCoordinator(hass, entry)

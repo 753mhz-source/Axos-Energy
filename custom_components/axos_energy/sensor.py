@@ -29,7 +29,6 @@ class AxosPriceSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
     _attr_has_entity_name = True
     _attr_name = "Elpris"
     _attr_icon = "mdi:cash-clock"
-    _attr_native_unit_of_measurement = "SEK/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
 
@@ -37,6 +36,13 @@ class AxosPriceSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_price"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        """Valutan från Home Assistant (SEK, EUR, NOK …) per kWh."""
+        cur = getattr(getattr(self.hass, "config", None), "currency", None) if self.hass else None
+        cur = cur.strip().upper() if isinstance(cur, str) else ""
+        return f"{cur if len(cur) == 3 and cur.isalpha() else 'SEK'}/kWh"
 
     def _rows(self) -> list[list[float]]:
         hist = getattr(self.coordinator, "price_history", None) or {}
@@ -120,6 +126,11 @@ class AxosFlowSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_flow_{key}"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
         self._attr_native_unit_of_measurement = unit
+        if unit.startswith("SEK"):
+            # Beloppen räknas i Home Assistants valuta (SEK är bara platshållaren i listan).
+            cur = str(getattr(getattr(coordinator.hass, "config", None), "currency", "") or "SEK").strip().upper()
+            self._attr_native_unit_of_measurement = unit.replace("SEK", cur if len(cur) == 3 else "SEK", 1)
+            unit = unit.replace("SEK", "MONEY", 1)
         if unit == "kW":
             self._attr_device_class, self._attr_state_class = SensorDeviceClass.POWER, SensorStateClass.MEASUREMENT
             self._attr_suggested_display_precision = 2
@@ -127,7 +138,7 @@ class AxosFlowSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
             self._attr_device_class = SensorDeviceClass.ENERGY
             self._attr_state_class = SensorStateClass.TOTAL_INCREASING      # nollställs vid midnatt
             self._attr_suggested_display_precision = 2
-        elif unit == "SEK":
+        elif unit == "MONEY":
             self._attr_device_class, self._attr_state_class = SensorDeviceClass.MONETARY, SensorStateClass.TOTAL
             self._attr_suggested_display_precision = 2
         else:
@@ -165,7 +176,7 @@ class AxosFlowSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
     @property
     def last_reset(self):
         """Kronorna nollställs varje dygn (eller månad), så att statistiken räknar varje period för sig."""
-        if self._attr_native_unit_of_measurement != "SEK":
+        if self._key not in ("buy_sek", "sell_sek", "buy_sek_month", "sell_sek_month"):
             return None
         from homeassistant.util import dt as dt_util
         start = dt_util.start_of_local_day()

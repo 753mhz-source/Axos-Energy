@@ -255,6 +255,30 @@ class EntityDriver(FoxessModbusDriver):
         else:
             await self._num(role, watts, tolerance=step)
 
+    async def _checked_watts(self, role: str, watts: float) -> float:
+        """Laddeffekten i W för registret, kontrollerad mot registrets enhet och lägsta värde. Går den inte att
+        skriva utan att hamna över taket laddar AXOS inte alls (aldrig en avrundning uppåt)."""
+        try:
+            attrs = self._state(self.ent(role)).attributes
+        except DriverError:
+            return watts
+        unit = str(attrs.get("unit_of_measurement") or "").strip().lower()
+        if unit not in ("", "w", "kw"):
+            await self._normal(True)
+            raise DriverError(f"{self.brand}: effektregistret anges i {unit}, inte i W: AXOS laddar inte "
+                              "(det går inte att veta vilken effekt det blir)")
+        try:
+            lo = float(attrs.get("min", 0) or 0)
+        except (TypeError, ValueError):
+            lo = 0.0
+        if unit == "kw":
+            lo *= 1000
+        if lo == lo and lo > 0 and watts < lo - 1e-6:
+            await self._normal(True)
+            raise DriverError(f"{self.brand}: laddeffekten {watts:.0f} W är lägre än registrets minsta "
+                              f"({lo:.0f} W): laddar inte")
+        return watts
+
     def _lower(self, role: str, value: float, step: float) -> bool:
         current = self._number_state(role)
         return current is not None and value < current - step
@@ -384,6 +408,7 @@ class SungrowDriver(EntityDriver):
 
     async def grid_charge(self, power_kw: float) -> None:
         watts = math.floor(min(max(power_kw, 0.0), self.max_power_kw) * 10) * 100      # nedåt till hela 100 W
+        watts = await self._checked_watts("power", watts)
         await self._power("power", watts)
         await self._sel("cmd", "charge")
         await self._sel("ems", "forced")
@@ -502,6 +527,7 @@ class SolaxRemoteDriver(EntityDriver):
                 "trigger": ("button", ("remotecontrol_trigger",))}
     REQUIRED_OPTIONS = {"control": ("Disabled", "Enabled Battery Control", "Enabled No Discharge", "Enabled Feedin Priority")}
     AUTOREPEAT_S = 1800
+    POWER_ROLE = "power"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -519,6 +545,7 @@ class SolaxRemoteDriver(EntityDriver):
 
     async def grid_charge(self, power_kw: float) -> None:
         watts = math.floor(min(max(power_kw, 0.0), self.max_power_kw) * 1000)
+        watts = await self._checked_watts("power", watts)
         await self._send("Enabled Battery Control", watts, force=False)
         self._in_charge = True
 
@@ -611,6 +638,16 @@ class DeyeSolarmanDriver(EntityDriver):
         touched = set(data.get("deye_touched") or [])
         if n not in touched:
             data["deye_touched"] = sorted(touched | {n})
+            # Programmets egna värden innan AXOS rör det, så att de kan ställas tillbaka vid släppet.
+            orig = dict(data.get("deye_orig") or {})
+            try:
+                soc = float(self._state(self.ent(f"soc{n}")).state)
+                charging = str(self._state(self.ent(f"charging{n}")).state)
+                if soc == soc and 0 <= soc <= 100 and charging not in ("unknown", "unavailable", "Grid"):
+                    orig[str(n)] = {"soc": soc, "charging": charging}
+            except (DriverError, TypeError, ValueError):
+                pass
+            data["deye_orig"] = orig
             await self._store.async_save(data)
 
     async def _reset_others(self, keep: int | None, force: bool) -> None:
@@ -618,14 +655,29 @@ class DeyeSolarmanDriver(EntityDriver):
         nätladdning till 100 % ligga kvar i ett program som upprepas varje dag."""
         data = await self._bload()
         touched = set(data.get("deye_touched") or [])
+        orig = dict(data.get("deye_orig") or {})
         for n in sorted(touched):
             if n == keep:
                 continue
-            await self._sel(f"charging{n}", "Disabled", force=True)
-            await self._num(f"soc{n}", self.min_soc_pct, tolerance=1.0, force=True)
-            touched.discard(n)
+            await self._restore_program(n, orig.get(str(n)))
+            # Glöms först när programmet syns tillbakaställt (en skrivning som ignorerades försöks igen).
+            if self._state(self.ent(f"charging{n}")).state != "Grid":
+                touched.discard(n)
+                orig.pop(str(n), None)
         data["deye_touched"] = sorted(touched)
+        data["deye_orig"] = orig
         await self._store.async_save(data)
+
+    async def _restore_program(self, n: int, orig: dict | None) -> None:
+        charging = (orig or {}).get("charging") or "Disabled"
+        soc = (orig or {}).get("soc")
+        await self._sel(f"charging{n}", charging, force=True)
+        await self._num(f"soc{n}", soc if soc is not None else self.min_soc_pct, tolerance=1.0, force=True)
+
+    async def release(self) -> None:
+        """Släpp: alla program AXOS rört ställs tillbaka till sina egna värden (även det som gäller nu)."""
+        await self._reset_others(None, force=True)
+        self._in_charge = False
 
     async def grid_charge(self, power_kw: float) -> None:
         watts = math.floor(min(max(power_kw, 0.0), self.max_power_kw) * 1000)

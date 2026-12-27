@@ -119,12 +119,27 @@ def scheduled_value(entries: Any, now: datetime) -> float | None:
 class ComparisonEngine:
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         self.state: dict[str, Any] = state if isinstance(state, dict) and state.get("v") == 2 else {
-            "v": 2, "started_at": None, "soc": {}, "days": {}, "updated_at": None}
+            "v": 2, "started_at": None, "soc": {}, "days": {}, "updated_at": None, "currency": None}
+        self.state.setdefault("currency", None)
         self.state.setdefault("soc", {})
         self.state.setdefault("days", {})
         self.last_tick: datetime | None = None
         self._last_price: tuple | None = None    # (köp, sälj) vid förra mätningen: delen före ett kvartsskifte
         self.dirty = False
+
+    def set_currency(self, currency: str | None) -> None:
+        """Jämförelsens belopp gäller en valuta. Byts den börjar jämförelsen om (gamla dagar i en annan valuta går
+        inte att jämföra med nya). Äldre sparad jämförelse utan valuta räknas som kronor."""
+        from .money import valid_currency
+        cur = valid_currency(currency)
+        if cur is None:
+            return
+        old = self.state.get("currency") or ("SEK" if self.state.get("days") else None)
+        if old and old != cur:
+            self.state.update({"started_at": None, "soc": {}, "days": {}, "updated_at": None})
+            self.last_tick, self._last_price = None, None     # inget intervall eller pris från före bytet räknas
+            self.dirty = True
+        self.state["currency"] = cur
 
     # --- insamling -----------------------------------------------------------------------------------------
     def _day(self, now: datetime) -> dict[str, Any]:

@@ -47,6 +47,7 @@ class EvChargerControl:
         # AXOS skickade en paus men laddboxen syntes fortfarande vara på direkt efteråt. Pausen räknas som AXOS först
         # när den syns (nästa minut); slår kunden av laddboxen innan dess kan AXOS inte veta vem som gjorde det.
         self._unconfirmed = False
+        self._inflight = False      # en paus är på väg till laddboxen just nu
 
     async def async_load(self) -> None:
         """Efter en omstart: kom ihåg att det var AXOS som pausade, så att laddningen kan slås på igen."""
@@ -59,22 +60,25 @@ class EvChargerControl:
             saved = {}
         if not isinstance(saved, dict):
             saved = {}
-        try:
-            self.last_unavailable = datetime.fromisoformat(saved["last_unavailable"]) if saved.get("last_unavailable") else None
-        except ValueError:
-            self.last_unavailable = None
-        if saved.get("entity_id") == self.entity_id and saved.get("paused_since"):
-            try:
-                self.paused_since = datetime.fromisoformat(saved["paused_since"])
-                self.we_turned_off = True
-            except ValueError:
-                pass
+        self.last_unavailable = _aware(saved.get("last_unavailable"))
+        if saved.get("entity_id") == self.entity_id:
+            since = _aware(saved.get("paused_since"))
+            if since is not None:
+                self.paused_since, self.we_turned_off = since, True
+                self._unconfirmed = bool(saved.get("unconfirmed"))
 
     async def _save(self) -> None:
         if self._store:
             await self._store.async_save({"entity_id": self.entity_id,
                                           "last_unavailable": self.last_unavailable.isoformat() if self.last_unavailable else None,
-                                          "paused_since": self.paused_since.isoformat() if self.paused_since else None})
+                                          "paused_since": self.paused_since.isoformat() if self.paused_since else None,
+                                          "unconfirmed": bool(self._unconfirmed and self.we_turned_off)})
+
+    async def _save_quietly(self) -> None:
+        try:
+            await self._save()
+        except Exception as err:   # noqa: BLE001
+            _LOGGER.warning("Laddboxens läge gick inte att spara: %s", err)
 
     def _domain(self) -> str:
         return self.entity_id.split(".")[0]
@@ -87,20 +91,22 @@ class EvChargerControl:
         st = self.hass.states.get(self.entity_id)
         if st is None or st.state in ("unknown", "unavailable"):
             self.last_reason = "laddboxens brytare är inte tillgänglig"
-            if self.last_unavailable is None or (now - self.last_unavailable).total_seconds() > 3600:
+            last = _aware(self.last_unavailable)
+            if last is None or abs((_aware(now) - last).total_seconds()) > 3600:
                 self.last_unavailable = now
-                await self._save()
+                await self._save_quietly()
             self.vanished_while_paused = self.we_turned_off
             return
         self.vanished_while_paused = False
         is_on = st.state == "on"
         if self._unconfirmed and not is_on:
             self._unconfirmed = False       # pausen syns nu: den sena bekräftelsen kom
+            await self._save_quietly()
         self.last_reason = reason
         if is_on and want_on and self.we_turned_off:
             # Laddningen är på igen (AXOS slog på den och det syns nu): AXOS äger inte längre pausen.
-            self.we_turned_off, self.paused_since = False, None
-            await self._save()
+            self.we_turned_off, self.paused_since, self._unconfirmed = False, None, False
+            await self._save_quietly()
             return
         if is_on == want_on:
             return
@@ -108,67 +114,108 @@ class EvChargerControl:
         # En paus för huvudsäkringen (force) väntar inte.
         if not want_on and not force and self._last_write and (now - self._last_write).total_seconds() < MIN_INTERVAL_S:
             return
-        if want_on and not self.we_turned_off:
-            return              # laddboxen var avstängd av kunden, inte av AXOS: rör den inte
-        if want_on and self.before_on is not None and not await self.before_on(reason):
-            return              # säkerhetslagret säger vänta
-        gen = self._gen
-        if not want_on:
-            # Avsikten sparas FÖRE skrivningen: avbryts anropet, eller startar Home Assistant om innan svaret kommer,
-            # vet AXOS ändå att det var AXOS som pausade och slår på laddningen igen.
-            was = (self.we_turned_off, self.paused_since)
-            self.we_turned_off, self.paused_since = True, now
-            try:
-                await self._save()
-            except Exception as err:   # noqa: BLE001
-                if not force:
-                    # Kan AXOS inte komma ihåg pausen pausas inte (en vanlig paus för priset är inte bråttom).
-                    self.we_turned_off, self.paused_since = was
-                    _LOGGER.warning("Laddboxen pausas inte: AXOS kan inte spara att den pausade (%s)", err)
-                    return
-                _LOGGER.warning("Laddboxen pausas för säkringen trots att det inte gick att spara: %s", err)
-        await self._call(want_on)
-        self._last_write = now
-        after = self.hass.states.get(self.entity_id)
         if want_on:
-            # Släpp bara ägarskapet när laddboxen faktiskt är på. Annars försöker AXOS igen nästa minut, i stället för
-            # att glömma att det var AXOS som pausade och lämna bilen oladdad.
-            if after is not None and after.state == "on":
-                self.we_turned_off, self.paused_since = False, None
-        else:
-            if self._gen != gen:
-                # Styrningen släpptes medan pausen skickades: kunden har sista ordet, laddningen slås på igen.
-                await self._call(True)
-                self.we_turned_off, self.paused_since = False, None
-            else:
-                self._unconfirmed = after is not None and after.state == "on"
+            if not self.we_turned_off:
+                return          # laddboxen var avstängd av kunden, inte av AXOS: rör den inte
+            await self._turn_on(reason)
+            self._last_write = now
+            return
+        gen = self._gen
+        # Avsikten sparas FÖRE skrivningen: avbryts anropet, eller startar Home Assistant om innan svaret kommer,
+        # vet AXOS ändå att det var AXOS som pausade och slår på laddningen igen.
+        was = (self.we_turned_off, self.paused_since, self._unconfirmed)
+        # Innan svaret kommer räknas pausen som AXOS (kommer den fram efter en omstart är den AXOS och släpps).
+        # Först om laddboxen svarar men fortfarande visar på blir den "obekräftad".
+        self.we_turned_off, self.paused_since, self._unconfirmed = True, now, False
         try:
             await self._save()
         except Exception as err:   # noqa: BLE001
-            _LOGGER.warning("Laddboxens läge gick inte att spara: %s", err)
-        _LOGGER.info("Laddboxen %s: %s", "på" if want_on else "av", reason)
+            if not force:
+                # Kan AXOS inte komma ihåg pausen pausas inte (en vanlig paus för priset är inte bråttom).
+                self.we_turned_off, self.paused_since, self._unconfirmed = was
+                _LOGGER.warning("Laddboxen pausas inte: AXOS kan inte spara att den pausade (%s)", err)
+                return
+            _LOGGER.warning("Laddboxen pausas för säkringen trots att det inte gick att spara: %s", err)
+        self._inflight = True
+        try:
+            await self._call(False)
+        finally:
+            self._inflight = False
+        self._last_write = now
+        after = self.hass.states.get(self.entity_id)
+        self._unconfirmed = not (after is not None and after.state == "off")
+        if self._gen != gen:
+            # Styrningen släpptes medan pausen skickades. Laddningen slås på igen, men genom samma spärr som allt
+            # annat påslag (säkringen m.m.). Går det inte ligger ägarskapet kvar och släppet försöks igen.
+            await self._save_quietly()
+            await self.release()
+            return
+        await self._save_quietly()
+        _LOGGER.info("Laddboxen av: %s", reason)
+
+    async def _turn_on(self, reason: str) -> bool:
+        """Det enda stället där AXOS slår på laddboxen. Säkerhetslagret frågas alltid först. True = syns på."""
+        if self.before_on is not None and not await self.before_on(reason or "släpper laddboxen"):
+            return False        # säkerhetslagret säger vänta: behåll ägarskapet och försök igen
+        await self._call(True)
+        st = self.hass.states.get(self.entity_id)
+        if st is None or st.state != "on":
+            return False        # laddboxen tog inte emot det: behåll ägarskapet och försök igen
+        self.we_turned_off, self.paused_since, self._unconfirmed = False, None, False
+        await self._save_quietly()
+        _LOGGER.info("Laddboxen på: %s", reason)
+        return True
 
     async def release(self) -> None:
         """Släpp: om AXOS slog av laddningen slås den på igen direkt (ingen minimitid)."""
         self._gen += 1          # en paus som skickas just nu vet då att den är sen
         if not self.we_turned_off:
             return
+        if self._inflight:
+            return              # pausen är på väg: den sena pausen släpper själv när den kommer fram (ägarskapet kvar)
         st = self.hass.states.get(self.entity_id)
         if st is None or st.state in ("unknown", "unavailable"):
             return              # brytaren syns inte: behåll ägarskapet (sparat) och slå på när den kommer tillbaka
         if st.state == "off" and self._unconfirmed:
             # AXOS såg aldrig sin egen paus ta: att laddboxen är av nu kan lika gärna vara kunden. Rör den inte.
-            self._unconfirmed = False
-        elif st.state == "off":
-            if self.before_on is not None and not await self.before_on("släpper laddboxen"):
-                return          # säkerhetslagret säger vänta: behåll ägarskapet och försök igen
-            await self._call(True)
-            st = self.hass.states.get(self.entity_id)
-            if st is None or st.state != "on":
-                return          # laddboxen tog inte emot det: behåll ägarskapet och försök igen
-        self.we_turned_off = False
-        self.paused_since = None
-        await self._save()
+            self.we_turned_off, self.paused_since, self._unconfirmed = False, None, False
+            await self._save_quietly()
+            return
+        if st.state == "off":
+            await self._turn_on("släpper laddboxen")
+            return
+        # På. Var pausen obekräftad kan den fortfarande vara på väg: ägarskapet ligger kvar en stund (tio minuter),
+        # så att en sen paus inte lämnar bilen stående. Därefter släpps det.
+        if self._unconfirmed and self.paused_since is not None:
+            try:
+                from homeassistant.util import dt as dt_util
+                age = (dt_util.utcnow() - _aware(self.paused_since)).total_seconds()
+            except Exception:   # noqa: BLE001
+                age = 1e9
+            if age < UNCONFIRMED_HOLD_S:
+                return
+        self.we_turned_off, self.paused_since, self._unconfirmed = False, None, False
+        await self._save_quietly()
+
+
+UNCONFIRMED_HOLD_S = 600
+
+
+def _aware(value: Any) -> datetime | None:
+    """Tidpunkt med tidszon ur sparad text (eller en datetime). Tid utan zon räknas som UTC, skräp blir None."""
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, str):
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if moment.tzinfo is None:
+        from datetime import timezone
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -259,8 +306,12 @@ def best_block_start(rows: list[dict[str, Any]], now: datetime, ready_by: dateti
         if not math.isfinite(price) or start.tzinfo is None:
             continue
         parsed.append((start, price))
+    # Samma kvart två gånger (även i olika tidszoner) räknas en gång.
+    unique: dict[float, tuple[datetime, float]] = {}
+    for start, price in parsed:
+        unique[start.timestamp()] = (start, price)
     # Sorteras på verklig tid (inte text): när klockan ställs tillbaka kommer 02:00+01:00 efter 02:45+02:00.
-    for start, price in sorted(parsed, key=lambda x: x[0].timestamp()):
+    for start, price in (unique[k] for k in sorted(unique)):
         if start + timedelta(minutes=15) <= now or start + timedelta(minutes=15) > ready_by:
             continue
         usable.append((start, price))
@@ -272,12 +323,22 @@ def best_block_start(rows: list[dict[str, Any]], now: datetime, ready_by: dateti
             runs.append([item])
     best: tuple[float, datetime] | None = None
     for run in runs:
-        for i in range(0, len(run) - needed + 1):
-            # En kvart som redan har börjat räknas bara med den tid som är kvar av den.
-            block_end = run[i + needed - 1][0] + timedelta(minutes=15)
+        for i in range(0, len(run)):
+            # En kvart som redan har börjat räknas bara med den tid som är kvar av den: då behövs en kvart till.
+            k = needed if run[i][0] >= now else needed + 1
+            if i + k > len(run):
+                continue
+            block_end = run[i + k - 1][0] + timedelta(minutes=15)
             if (block_end - max(run[i][0], now)).total_seconds() < hours * 3600 - 1:
                 continue
-            cost = sum(p for _, p in run[i:i + needed])
+            # Kostnaden vägs med hur stor del av varje kvart som faktiskt används.
+            left = hours * 3600.0
+            cost = 0.0
+            for start_j, p in run[i:i + k]:
+                begin = max(start_j, now)
+                used = min(left, (start_j + timedelta(minutes=15) - begin).total_seconds())
+                cost += p * max(0.0, used) / 900.0
+                left -= max(0.0, used)
             if best is None or cost < best[0] - 1e-9:
                 best = (cost, run[i][0])
     return best[1] if best else None

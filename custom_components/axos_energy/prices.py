@@ -61,6 +61,28 @@ def to_quarters(rows: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _has_area(text: str, area: str) -> bool:
+    """Området som eget ord i texten (se3 i "nordpool_se3_price", men inte se3 i "se30")."""
+    import re
+    return re.search(rf"(^|[^a-z0-9]){re.escape(area.lower())}([^a-z0-9]|$)", text) is not None
+
+
+AREA_TZ = {"FI": "Europe/Helsinki", "EE": "Europe/Tallinn", "LV": "Europe/Riga", "LT": "Europe/Vilnius",
+           "GB": "Europe/London", "UK": "Europe/London"}
+
+
+def market_day_quarters(day: date, area: str) -> tuple[datetime, datetime, int]:
+    """Marknadsdygnets början, slut och antal kvartar i elområdets tidszon (92, 96 eller 100)."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(AREA_TZ.get(str(area)[:2].upper(), "Europe/Stockholm"))
+    from datetime import timezone
+    nxt = day + timedelta(days=1)
+    # Till UTC innan subtraktionen: två tider i samma zon subtraheras annars som väggklocka (alltid 24 h).
+    start = datetime(day.year, day.month, day.day, tzinfo=tz).astimezone(timezone.utc)
+    end = datetime(nxt.year, nxt.month, nxt.day, tzinfo=tz).astimezone(timezone.utc)
+    return start, end, int(round((end - start).total_seconds() / 900))
+
+
 def core_nordpool_entry(hass: HomeAssistant, entity_id: str | None) -> tuple[str, str] | None:
     """(config entry-id, område) om sensorn hör till den officiella Nord Pool-integrationen, annars None."""
     if not entity_id:
@@ -72,12 +94,19 @@ def core_nordpool_entry(hass: HomeAssistant, entity_id: str | None) -> tuple[str
     areas = list((config_entry.data.get("areas") if config_entry else None) or [])
     if not areas:
         return None
-    lowered = entity_id.lower()
-    area = next((a for a in areas if str(a).lower() in lowered), None)
+    # Det unika id:t ändras aldrig (namnet kan bytas fritt), så det går först. Namnet bara om id:t inte säger något.
+    uid = str(getattr(entry, "unique_id", "") or "").lower()
+    area = next((a for a in areas if _has_area(uid, str(a))), None)
     if area is None:
-        # Bytt namn på sensorn: det unika id:t (som inte ändras) innehåller fortfarande området.
-        uid = str(getattr(entry, "unique_id", "") or "").lower()
-        area = next((a for a in areas if str(a).lower() in uid), None)
+        area = next((a for a in areas if _has_area(entity_id.lower(), str(a))), None)
+    if area is None and len(areas) > 1:
+        # Flera områden och sensorn säger inte vilket: hemmets elområde (ur koordinaterna) om det är ett av dem.
+        try:
+            from .locale_info import detect
+            zone = detect(hass).zone
+        except Exception:   # noqa: BLE001
+            zone = None
+        area = next((a for a in areas if zone and str(a).upper() == zone.upper()), None)
     if area is None:
         if len(areas) > 1:
             return None                     # flera områden och inget sätt att veta vilket: gissa inte
@@ -98,25 +127,28 @@ def guess_core_price(hass: HomeAssistant) -> str | None:
     return best[2] if best else None
 
 
-COMPLETE_QUARTERS = 92     # ett helt marknadsdygn: minst 23 timmar (dagen när sommartiden börjar har 92 kvartar)
 
 
 class CorePriceSource:
     """Hämtar och minns dagens och morgondagens priser från den officiella integrationen.
 
-    Ett dygn som saknar kvartar (tomt svar, eller bara en del av dygnet) hämtas om var femtonde minut tills det är
-    komplett. Priserna minns per integration, område och valuta, så att ett byte av område aldrig ger gamla priser.
+    Varje kvart minns för sig (efter verklig tid), per integration, område och valuta. Ett nytt svar läggs ihop med
+    det som redan finns, så att ett sämre svar (färre rader, dubbletter, timpriser) aldrig tar bort kända kvartar.
+    Ett dygn räknas som komplett först när varje kvart i marknadsdygnet finns (92, 96 eller 100 kvartar beroende på
+    sommartid); dessförinnan hämtas det om var femtonde minut. Rader från fel datum används inte.
     """
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self._days: dict[tuple, list[dict[str, Any]]] = {}
+        self._days: dict[tuple, dict[float, dict[str, Any]]] = {}
         self._tried: dict[tuple, datetime] = {}
-        self._tomorrow_tried: datetime | None = None   # kvar för bakåtkompatibilitet (diagnostik)
+        self._res: dict[tuple, dict[float, float]] = {}   # varje kvarts upplösning i källan (sekunder)
+        self._tomorrow_tried: datetime | None = None   # kvar för diagnostiken
 
     def _currency(self) -> str:
         cur = getattr(getattr(self.hass, "config", None), "currency", None)
-        return str(cur).upper() if isinstance(cur, str) and len(cur.strip()) == 3 else "SEK"
+        cur = cur.strip().upper() if isinstance(cur, str) else ""
+        return cur if len(cur) == 3 and cur.isalpha() else "SEK"
 
     async def _fetch(self, config_entry_id: str, area: str, day: date) -> list[dict[str, Any]]:
         currency = getattr(self, "_cur", None) or "SEK"
@@ -137,19 +169,47 @@ class CorePriceSource:
                 out.append({"start": start, "end": row.get("end"), "value": price_mwh / 1000.0})
         return out
 
-    def _complete(self, key: tuple, day: date) -> bool:
-        # Marknadens dygn följer elområdets tidszon, inte nödvändigtvis Home Assistants, så det som räknas är antalet
-        # olika kvartar, inte exakt vilka klockslag de täcker.
-        rows = self._days.get(key)
-        if not rows:
+    def _merge(self, key: tuple, day: date, area: str, rows: list[dict[str, Any]]) -> None:
+        start, end, _ = market_day_quarters(day, area)
+        # Rader från ett annat datum används inte. Marginalen tillåter att källan räknar dygnet i en annan tidszon.
+        lo, hi = start - timedelta(hours=3), end + timedelta(hours=3)
+        known = self._days.setdefault(key, {})
+        res = self._res.setdefault(key, {})
+        for row in rows:
+            st, en = _parse(row.get("start")), _parse(row.get("end"))
+            length = (en - st).total_seconds() if st and en else 900.0
+            if st and en and (length < 900 or length > 86400 or length % 900):
+                continue        # bakvänt eller inte hela kvartar: används inte
+            for q in to_quarters([row]):
+                t = _parse(q["start"])
+                if t is None or not lo <= t < hi:
+                    continue
+                k = t.timestamp()
+                # Ett grövre svar (timme) skriver aldrig över en känd finare kvart.
+                if k in known and res.get(k, 900.0) < length:
+                    continue
+                known[k] = q
+                res[k] = length
+
+    def _complete(self, key: tuple, day: date, area: str = "SE3") -> bool:
+        """Komplett = varje kvart i marknadsdygnet finns, på exakt rätt tidpunkt (ett dygn förskjutet en kvart, med
+        nästa dygns första kvart i stället för det egna, räknas inte)."""
+        known = self._days.get(key) or {}
+        if not known:
             return False
-        return len({q["start"] for q in to_quarters(rows)}) >= COMPLETE_QUARTERS
+        from datetime import timezone as _tz
+        _, _, n = market_day_quarters(day, area)
+        starts = {market_day_quarters(day, area)[0].timestamp(), market_day_quarters(day, "SE3")[0].timestamp(),
+                  datetime(day.year, day.month, day.day, tzinfo=_tz.utc).timestamp()}
+        # Dygnet får börja vid midnatt i områdets tid, i CET eller i UTC (källor räknar olika), men aldrig någon
+        # annanstans: en förskjuten följd räknas inte.
+        return any(all(first + 900 * i in known for i in range(n)) for first in starts)
 
     async def get(self, entity_id: str, vat: float, now: datetime) -> dict[str, list[dict[str, Any]]]:
         """{'today': [...], 'tomorrow': [...]} i kronor per kWh med moms. Saknas morgondagen blir den tom."""
         found = core_nordpool_entry(self.hass, entity_id)
         if found is None:
-            raise ValueError("prissensorn hör inte längre till Nord Pool-integrationen")
+            raise ValueError("prissensorn hör inte längre till Nord Pool-integrationen (eller området går inte att avgöra)")
         config_entry_id, area = found
         currency = self._currency()
         today = dt_util.as_local(now).date()
@@ -157,35 +217,29 @@ class CorePriceSource:
         src = (config_entry_id, str(area), currency)
         self._days = {k: v for k, v in self._days.items() if k[3] >= today}   # gamla dagar behövs inte
         self._tried = {k: v for k, v in self._tried.items() if k[3] >= today}
-
+        self._res = {k: v for k, v in self._res.items() if k[3] >= today}
         for day in (today, tomorrow):
             key = (*src, day)
-            if self._complete(key, day):
+            if self._complete(key, day, area):
                 continue
             tried = self._tried.get(key)
-            if key in self._days and tried is not None and abs((now - tried).total_seconds()) < RETRY_TOMORROW.total_seconds():
+            if tried is not None and abs((now - tried).total_seconds()) < RETRY_TOMORROW.total_seconds():
                 continue                    # försökte nyss: vänta en kvart
-            if day == tomorrow and tried is not None and abs((now - tried).total_seconds()) < RETRY_TOMORROW.total_seconds():
-                continue
             self._tried[key] = now
             if day == tomorrow:
                 self._tomorrow_tried = now
+            self._cur = currency
             try:
-                self._cur = currency
                 rows = await self._fetch(config_entry_id, area, day)
             except Exception as err:   # noqa: BLE001 - Home Assistant kan ge många sorters fel här
-                if day == today and key not in self._days:
+                if day == today and not self._days.get(key):
                     raise ValueError(f"kunde inte hämta dagens priser från Nord Pool: {err}") from err
                 _LOGGER.debug("Priser för %s finns inte (än): %s", day, err)
                 continue
-            old = self._days.get(key) or []
-            # Behåll det som var känt om ett nytt svar är sämre (färre rader) än det gamla.
-            if rows and len(rows) >= len(old):
-                self._days[key] = rows
-            elif day == today and key not in self._days:
-                self._days[key] = rows
+            self._merge(key, day, area, rows)
 
         def scaled(day: date) -> list[dict[str, Any]]:
-            return to_quarters([{**r, "value": r["value"] * vat} for r in self._days.get((*src, day), [])])
+            known = self._days.get((*src, day)) or {}
+            return [{**known[k], "value": known[k]["value"] * vat} for k in sorted(known)]
 
         return {"today": scaled(today), "tomorrow": scaled(tomorrow)}

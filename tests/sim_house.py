@@ -165,6 +165,8 @@ async def run_day(world: World, *, cfg: dict[str, float] | None = None, soc0: fl
     """Kör ett dygn. outage = (från kvart, till kvart): AXOS tickar inte alls (Home Assistant nere). driver_fail: växelriktaren
     svarar inte. fail_plan_after: planeringen kastar fel efter den kvarten (t.ex. prisinhämtningen slutar fungera)."""
     c = {**planner.DEFAULTS, **cfg_for(), **(cfg or {})}
+    if c.get("degradation_sek_per_kwh") is None:      # som coordinator._planner_cfg: standard i kronor
+        c["degradation_sek_per_kwh"] = 0.25
     cap, p_max = c["battery_capacity_kwh"], c["max_battery_power_kw"]
     lo, hi = cap * c["soc_min_pct"] / 100, cap * c["soc_max_pct"] / 100
     ec, ed = c["charge_efficiency"], c["discharge_efficiency"]

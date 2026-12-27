@@ -145,10 +145,15 @@ def validate(
     if not isinstance(slots, list) or not slots:
         raise ValueError("slots måste vara en icke-tom lista")
     required = ("start", "buy_price_sek_kwh", "sell_price_sek_kwh", "solar_kw", "load_kw")
+    seen: set = set()
     for i, s in enumerate(slots):
         if not isinstance(s, dict) or any(k not in s for k in required):
             raise ValueError(f"slots[{i}] saknar obligatoriska fält")
-        datetime.fromisoformat(str(s["start"]).replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(str(s["start"]).replace("Z", "+00:00"))
+        stamp = moment.timestamp() if moment.tzinfo else moment.isoformat()
+        if stamp in seen:
+            raise ValueError(f"slots[{i}] har samma tid som en tidigare kvart")
+        seen.add(stamp)
         for k in required[1:]:
             _num(s[k], f"slots[{i}].{k}")
         if _num(s["solar_kw"], "solar_kw") < 0 or _num(s["load_kw"], "load_kw") < 0:
@@ -254,6 +259,10 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
     peak = max(max(float(s["load_kw"]), float(s["solar_kw"])) for s in slots)
     grid_m = peak + b.max_charge_kw + b.max_discharge_kw + 1.0
 
+    # Straffen (underskott, under lägsta nivån, bil som inte blir full) följer prisernas storlek, så att planen
+    # blir densamma i en valuta med stora tal (t.ex. 60 per kWh) som i en med små (0,6 per kWh).
+    biggest = max((abs(float(x[k])) for x in slots for k in ("buy_price_sek_kwh", "sell_price_sek_kwh")), default=0.0)
+    penalty_scale = max(1.0, biggest / 5.0)
     cost = []
     for i, s in enumerate(slots):
         prev = b.capacity_kwh*soc_pct/100 if i == 0 else soc[i-1]
@@ -285,9 +294,9 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
         model += export[i] <= grid_m * (1-importing[i])
         # Säljet går genom samma säkring (och en eventuell exportgräns): solel därutöver stryps av växelriktaren.
         model += export[i] <= grid.export_limit_kw
-        cost.append(dt * 1000.0 * shortfall[i])
-        cost.append(dt * 100.0 * curtail[i])     # bara när inget annat går (AXOS kan inte strypa solen själv)
-        cost.append(dt * 50.0 * below[i])
+        cost.append(dt * 1000.0 * penalty_scale * shortfall[i])
+        cost.append(dt * 100.0 * penalty_scale * curtail[i])     # bara när inget annat går (AXOS kan inte strypa solen)
+        cost.append(dt * 50.0 * penalty_scale * below[i])
         cost.append(dt * (grid_import[i]*float(s["buy_price_sek_kwh"])
                           - export[i]*float(s["sell_price_sek_kwh"])
                           + b.degradation_sek_per_kwh*(charge[i]+discharge[i])))
@@ -297,8 +306,11 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
         # när bilen annars inte hinner bli full. Straffet är bara en vägning i planen, aldrig en verklig kostnad.
         for i, s in enumerate(slots):
             if s.get("ev_avoid"):
-                cost.append(AVOID_PENALTY_SEK_KWH * dt * ev_kw[i])
-        cost.append(50.0 * ev_unmet)     # hellre dyr laddning än en bil som inte blir full, men aldrig före nätets gräns
+                # Undvik-straffet följer prisernas storlek (dubbla högsta priset): samma beteende i en valuta med
+                # stora tal som i en med små. Utan några priser alls gäller grundvärdet.
+                avoid = 2.0 * biggest if biggest > 0 else AVOID_PENALTY_SEK_KWH
+                cost.append(avoid * dt * ev_kw[i])
+        cost.append(50.0 * penalty_scale * ev_unmet)     # hellre dyr laddning än en bil som inte blir full, men aldrig före nätets gräns
     # Effektavgift (valfri): varje kW som en period hamnar över dygnets bas kostar priset delat med antalet toppar.
     # Basen är det högsta som redan räknas för dygnet, eller den N:e högsta toppen i månaden om den är högre. Under
     # basen är allt gratis. Se core/peak.py.
@@ -347,6 +359,8 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
             "ev_avoid": bool(s.get("ev_avoid")),
             # Effekt huset behöver men som varken nätet (säkringen), solen eller batteriet räcker till.
             "shortfall_kw": round(max(0.0, pulp.value(shortfall[i]) or 0.0), 3),
+            # Solel som exportgränsen inte släpper igenom och som inget annat tar: växelriktaren måste strypa den.
+            "curtail_kw": round(max(0.0, pulp.value(curtail[i]) or 0.0), 3),
             "buy_price_sek_kwh": float(s["buy_price_sek_kwh"]),
             "sell_price_sek_kwh": float(s["sell_price_sek_kwh"]),
             **({"spot_price_sek_kwh_ex_vat": float(s["spot_price_sek_kwh_ex_vat"])}

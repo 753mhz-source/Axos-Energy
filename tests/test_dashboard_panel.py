@@ -124,7 +124,8 @@ async def test_full_dashboard_in_a_real_home_assistant_without_any_add_ons(hass)
     cfg = await board.async_load(False)
     text = json.dumps(cfg, ensure_ascii=False)
     assert "custom:axos-tile-card" in text and "custom:axos-graph-card" in text and "AXT_" not in text
-    assert "sensor.axos_solproduktion_idag" in text and "sensor.axos_elpris" in text and "select.axos_period" in text
+    for needle in ("sensor.axos_solproduktion_idag", "sensor.axos_elpris", "select.axos_period"):
+        assert needle in text, needle
     assert hass.states.get("select.axos_period").state == "Idag"
     assert hass.states.get("sensor.axos_elpris") is not None
 

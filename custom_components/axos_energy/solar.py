@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -37,7 +37,7 @@ async def _forecast_solar_watts(hass: HomeAssistant) -> dict[str, float]:
     entries = hass.config_entries.async_entries(FORECAST_SOLAR)
     if not entries:
         return {}
-    total: dict[str, float] = {}
+    arrays: list[dict[str, float]] = []
     for entry in entries:
         try:
             response = await hass.services.async_call(
@@ -46,9 +46,36 @@ async def _forecast_solar_watts(hass: HomeAssistant) -> dict[str, float]:
         except Exception as err:  # noqa: BLE001 - solprognosen får aldrig stoppa planen
             _LOGGER.warning("Kunde inte hämta solprognosen från Forecast.Solar (%s): %s", entry.entry_id, err)
             continue
-        for stamp, watts in parse_forecast_response(response).items():
-            total[stamp] = total.get(stamp, 0.0) + float(watts)
-    return total
+        clean = _clean(parse_forecast_response(response))
+        if clean:
+            arrays.append(clean)
+    return sum_arrays(arrays)
+
+
+def sum_arrays(arrays: list[dict[str, float]]) -> dict[str, float]:
+    """Summan av flera panelytor, per verkligt ögonblick. Har ytorna olika tidpunkter räknas varje yta fram till
+    den andras tidpunkter (inom sin egen prognos), så att samma ögonblick alltid får med alla ytor."""
+    arrays = [a for a in arrays if a]
+    if not arrays:
+        return {}
+    if len(arrays) == 1:
+        return {planner._time(k).astimezone(timezone.utc).isoformat(): v for k, v in arrays[0].items()}
+    spans = []
+    for arr in arrays:
+        times = [planner._time(k) for k in arr]
+        spans.append((min(times), max(times)))
+    stamps = sorted({planner._time(k).astimezone(timezone.utc) for arr in arrays for k in arr})
+    out: dict[str, float] = {}
+    for t in stamps:
+        total = 0.0
+        for arr, (lo, hi) in zip(arrays, spans):
+            exact = next((v for k, v in arr.items() if planner._time(k) == t), None)
+            if exact is not None:
+                total += exact
+            elif lo <= t <= hi:
+                total += planner._solar_kw_at(t, arr) * 1000.0
+        out[t.isoformat()] = total
+    return out
 
 
 def observation(now: datetime, watts: dict[str, float], actual_kw: float | None) -> dict[str, Any] | None:
@@ -183,7 +210,7 @@ def _clean(forecast: dict[str, float] | None) -> dict[str, float]:
             value = float(watts)
         except (TypeError, ValueError):
             continue
-        if math.isfinite(value):
+        if math.isfinite(value) and value >= 0:     # negativ solel finns inte: raden är trasig
             out[stamp] = value
     return out
 

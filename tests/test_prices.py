@@ -47,10 +47,16 @@ def _fake_core(hass: HomeAssistant, tomorrow_available: bool, area="SE3"):
         calls.append(day)
         if day != dt_util.now().date() and not tomorrow_available:
             raise HomeAssistantError("inga priser än")
-        start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+        # Som riktiga Nord Pool: leveransdygnet räknas i CET (svensk tid), även över sommartidsskiftet.
+        from zoneinfo import ZoneInfo
+        cet = ZoneInfo("Europe/Stockholm")
+        start = datetime(day.year, day.month, day.day, tzinfo=cet).astimezone(timezone.utc)
+        nxt = day + timedelta(days=1)
+        hours = round((datetime(nxt.year, nxt.month, nxt.day, tzinfo=cet).astimezone(timezone.utc) - start)
+                      .total_seconds() / 3600)
         return {area: [{"start": (start + timedelta(hours=h)).isoformat(),
                         "end": (start + timedelta(hours=h + 1)).isoformat(), "price": 400.0 + 100 * (h % 3)}
-                       for h in range(24)]}
+                       for h in range(hours)]}
 
     hass.services.async_register("nordpool", "get_prices_for_date", handler, supports_response=SupportsResponse.ONLY)
     return "sensor.nord_pool_se3_current_price", calls

@@ -47,6 +47,10 @@ class InstallCheck:
             return
         if not self.started:
             self.started = now.isoformat()
+        last = getattr(self, "_last", None)
+        if last is not None and abs((now - last).total_seconds()) < 30:
+            return                  # samma minut igen (upprepade anrop): inte en ny, oberoende mätning
+        self._last = now
         self.samples += 1
         self._n += 1
         if not price_ok:
@@ -57,13 +61,16 @@ class InstallCheck:
                 self.soc.append(round(s, 1))
             if l is not None:
                 self.load_kw.append(round(l, 3))
+        f_now = _num(forecast_kw)
         if p is not None:
             self.solar_seen = True
             if NIGHT[0] <= now.hour < NIGHT[1]:
-                self.night_solar_kw = max(self.night_solar_kw, p)
+                # Midnattssol (sommarhalvåret): väntar prognosen också sol just då är det ingen felaktig sensor.
+                if f_now is None or f_now <= 0.2 or not 4 <= now.month <= 9:
+                    self.night_solar_kw = max(self.night_solar_kw, p)
             else:
                 self.day_solar_max_kw = max(self.day_solar_max_kw, p)
-        f = _num(forecast_kw)
+        f = f_now
         if f is not None:
             self.forecast_max_kw = max(self.forecast_max_kw, f)
 
@@ -74,6 +81,11 @@ class InstallCheck:
             start = datetime.fromisoformat(self.started)
         except ValueError:
             return False
+        from datetime import timezone
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
         return (now - start).total_seconds() >= HOURS * 3600 and self.samples >= MIN_SAMPLES
 
     def findings(self, en: bool = False) -> tuple[list[str], list[str]]:
@@ -115,7 +127,7 @@ class InstallCheck:
         else:
             ok.append(_t(en, "Solproduktionen ser rimlig ut.", "Solar production looks reasonable."))
         if self.samples and self.no_price > self.samples * 0.5:
-            warn.append(_t(en, "Elpriset saknades större delen av dygnet. Utan pris planerar AXOS inte. Kontrollera Nord Pool-sensorn.", "The electricity price was missing most of the day. Without a price AXOS doesn't plan. Check the Nord Pool sensor."))
+            warn.append(_t(en, "Elpriset saknades större delen av dygnet. Utan pris planerar AXOS inte. Kontrollera prissensorn (Nord Pool, Tibber, EPEX Spot …).", "The electricity price was missing most of the day. Without a price AXOS doesn't plan. Check the price sensor (Nord Pool, Tibber, EPEX Spot …)."))
         else:
             ok.append(_t(en, "Elpriset kommer fram.", "The electricity price comes through."))
         return ok, warn
@@ -149,7 +161,8 @@ class InstallCheck:
             return cls()
         try:
             return cls(started=str(data.get("started", "")), done=bool(data.get("done", False)),
-                       soc=[float(x) for x in data.get("soc", [])], load_kw=[float(x) for x in data.get("load_kw", [])],
+                       soc=[v for v in (_num(x) for x in data.get("soc", [])) if v is not None],
+                       load_kw=[v for v in (_num(x) for x in data.get("load_kw", [])) if v is not None],
                        night_solar_kw=float(data.get("night_solar_kw", 0)),
                        day_solar_max_kw=float(data.get("day_solar_max_kw", 0)),
                        forecast_max_kw=float(data.get("forecast_max_kw", 0)),

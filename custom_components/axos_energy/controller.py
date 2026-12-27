@@ -206,6 +206,14 @@ class AxosController:
         elif not getattr(self.driver, "awaiting_confirmation", lambda: False)():
             self._verify_release = False        # bekräftat
 
+    def _effective(self, requested: float) -> float:
+        """Den effekt växelriktaren faktiskt fick (registrets största värde och steg kan ge mindre än begärt)."""
+        got = getattr(self.driver, "last_charge_kw", None)
+        try:
+            return float(got) if got is not None and math.isfinite(float(got)) else requested
+        except (TypeError, ValueError):
+            return requested
+
     @property
     def verifying_release(self) -> bool:
         """Släppt, men växelriktaren har inte bekräftat det än."""
@@ -263,6 +271,13 @@ class AxosController:
         r = self.report
         if soc_pct is None or not math.isfinite(soc_pct) or not 0 <= soc_pct <= 100:
             self._soc_missing += 1
+            cap_now = self.fuse_cap_kw
+            if self._charging and (self.house_over_fuse or (cap_now is not None and not cap_now >= max(0.05, self.min_grid_charge_kw))):
+                # Säkringen först: ryms ingen laddning stoppas den direkt, utan att vänta på batterinivån.
+                await self.driver.normal()
+                self._charging = False
+                r.action, r.reason = "normal", "säkringen: nätladdningen stoppad (batterinivån saknas just nu)"
+                return
             stale = plan_from_future((plan or {}).get("generated_at"), now) or current_decision(plan, now) is None \
                 or (plan_age_s((plan or {}).get("generated_at"), now) or 1e9) > self.max_plan_age_s
             if self._charging and (self._soc_missing >= 2 or stale):
@@ -398,13 +413,17 @@ class AxosController:
                     r.action, r.reason = "self_use", f"{why}; växelriktaren kan inte ladda långsammare, så laddningen pausas"
                     return
                 power = cap
+                self.driver.last_charge_kw = None
                 await self.driver.grid_charge(power)
                 self._charging = True
+                power = self._effective(power)
                 r.action, r.reason = "grid_charge", (f"laddar {power:.1f} kW (sänkt: "
                                                      f"{'effektavgiften' if by_peak else 'skyddar huvudsäkringen'})")
                 return
+            self.driver.last_charge_kw = None
             await self.driver.grid_charge(power)
             self._charging = True
+            power = self._effective(power)
             r.action, r.reason = "grid_charge", f"laddar från nätet med {power:.1f} kW enligt planen"
         elif self.house_over_peak and not self.house_over_fuse and soc_pct > self.soc_min and mode != "feed_in":
             # Huset ensamt skulle ge en ny dyr topp: batteriet hjälper till, även om planen ville spara det.

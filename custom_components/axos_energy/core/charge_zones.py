@@ -48,6 +48,8 @@ class ChargeZones:
                 # värde, klarar batteriet mer än AXOS tror: det räknas också, så att värdet kan stiga igen.
                 if not limited and (known is None or commanded_kw < known * 1.02):
                     return
+                if self._samples[i] and abs((now - self._samples[i][-1][0]).total_seconds()) < 30:
+                    return      # samma ögonblick igen (upprepat anrop): inte en ny, oberoende mätning
                 self._samples[i].append((now, round(delivered, 3)))
                 cutoff = now - timedelta(days=self.keep_days)
                 self._samples[i] = [s for s in self._samples[i] if s[0] >= cutoff][-2000:]

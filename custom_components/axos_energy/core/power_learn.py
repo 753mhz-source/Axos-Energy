@@ -62,6 +62,16 @@ class PowerLimitLearner:
     same_night_hours: float = 8.0    # klarade batteriet mer tidigare i natt vid lägre nivå är en sänkning inbromsning
     _ok_at: tuple[datetime, float, float] | None = None   # (tid, nivå, begärd kW) för senaste godkända fönster
     _before_drop_kw: float | None = None   # vad batteriet klarade före senaste sänkningen: provas först vid omprov
+    probe_minutes: float = 30.0      # provladdning: så länge per dygn laddar AXOS med provvärdet
+    probe_max_soc: float = 65.0      # bara långt under där batteriet bromsar själv
+    _probe_until: datetime | None = None
+    _probe_day: str | None = None
+    _probing: bool = False
+    _probe_budget: float = 0.0       # kWh som får begäras i resten av laddblocket
+    _probe_last: tuple | None = None # (tid, begärd kW) vid förra anropet
+    _block_end: datetime | None = None   # laddblockets slut (provet och sänkningen efteråt gäller till dess)
+    _throttle_kw: float | None = None    # efter provet: högsta effekt resten av blocket
+    _probe_step_s: float = 90.0      # längsta tid mellan anropen (nästa steg måste rymmas i budgeten)
 
     def reset(self) -> None:
         """Börja lära om (t.ex. efter byte av batteri eller när kunden ändrar värdet)."""
@@ -87,11 +97,81 @@ class PowerLimitLearner:
         return self.limit_kw
 
     def command_kw(self, planned_kw: float) -> float:
-        """Effekten AXOS ber växelriktaren om. Vill planen ha full effekt ber AXOS om provvärdet,
-        så att inlärningen kan prova uppåt utan att planen räknar med att det lyckas."""
+        """Effekten AXOS ber växelriktaren om. Vill planen ha full effekt, eller pågår en provladdning, ber AXOS om
+        provvärdet, så att inlärningen kan prova uppåt utan att planen räknar med att det lyckas."""
+        if self._probing and planned_kw > 0:
+            return max(planned_kw, self.limit_kw)
+        if self._throttle_kw is not None and planned_kw > 0:
+            return min(planned_kw, self._throttle_kw)       # efter en provladdning: blockets budget gäller
         if planned_kw >= self.planning_kw * 0.98:
             return max(planned_kw, self.limit_kw)
         return planned_kw
+
+    def _probe_due(self, now: datetime) -> bool:
+        if not self.settled:
+            return self.limit_kw < self.hard_max_kw
+        return self._settled_at is not None and now - self._settled_at >= timedelta(days=self.next_reprobe_days)
+
+    def probe_window(self, now: datetime, soc_pct: float | None, planned_kw: float,
+                     planned_kwh_ahead: float, block_end: datetime | None = None) -> bool:
+        """Provladdning. Planen vill sällan ha full effekt en vinter med jämna priser (den sprider laddningen över
+        de billiga kvartarna), och då lär sig AXOS aldrig taket. Därför laddar AXOS högst en gång per dygn, i
+        början av en planerad nätladdning, med provvärdet i högst en halvtimme.
+
+        Energibudgeten gäller hela laddblocket, inte bara provet: AXOS begär aldrig mer energi i blocket än planen
+        tänkte köpa där (planned_kwh_ahead när provet börjar, bara tid som är kvar). Varje anrop räknar av det som
+        begärts sedan förra anropet. Provet fortsätter bara om nästa steg med provvärdet ryms; efter provet sänks
+        laddningen resten av blocket så att summan aldrig går över (planen räknas om var femtonde minut och ser då
+        den högre nivån). Provet avbryts direkt när planen slutar nätladda, när batterinivån är okänd eller över 65 %,
+        och när budgeten är slut. Säkringen och effektavgiften begränsar som vanligt (då lärs inget)."""
+        if self._block_end is not None:
+            if self._probe_last is not None:
+                t0, kw0 = self._probe_last
+                dt = max(0.0, (now - t0).total_seconds())
+                self._probe_budget -= kw0 * dt / 3600
+                if dt > 0:      # nästa steg antas bli minst lika långt som det längsta hittills (försiktigt)
+                    self._probe_step_s = max(self._probe_step_s, min(dt, 300.0))
+            # En ny plan som vill ladda mindre i resten av blocket gäller (budgeten blir aldrig större).
+            self._probe_budget = max(0.0, min(self._probe_budget, max(0.0, planned_kwh_ahead)))
+            if now >= self._block_end or planned_kw <= 0 or planned_kwh_ahead <= 0 or soc_pct is None:
+                self._end_block()
+                return False
+            step_h = self._probe_step_s / 3600
+            probing = (self._probe_until is not None and now < self._probe_until
+                       and soc_pct <= self.probe_max_soc
+                       and self._probe_budget >= self.limit_kw * step_h - 1e-9)
+            if probing:
+                self._probing, self._throttle_kw = True, None
+                self._probe_last = (now, self.limit_kw)
+                return True
+            # Efter provet: planens effekt så länge blockets budget räcker, sedan bara det som är kvar (till slut
+            # ingenting). Nästa plan ser den högre nivån och fördelar om resten.
+            self._probe_until, self._probing = None, False
+            self._throttle_kw = (planned_kw if self._probe_budget >= planned_kw * step_h
+                                 else max(0.0, self._probe_budget / step_h))
+            self._probe_last = (now, self._throttle_kw)
+            return False
+        self._probing = False
+        day = now.date().isoformat()
+        if (planned_kw <= 0 or soc_pct is None or soc_pct > self.probe_max_soc or self._probe_day == day
+                or planned_kw >= self.planning_kw * 0.98 or not self._probe_due(now) or self.limit_kw <= 0):
+            return False
+        budget = min(self.probe_minutes / 60 * self.limit_kw, planned_kwh_ahead)
+        minutes = budget / self.limit_kw * 60.0
+        if minutes < 10:                                  # för lite planerad laddning för ett helt mätfönster
+            return False
+        self._probe_day = day
+        self._probe_until = now + timedelta(minutes=minutes)
+        self._probe_budget = max(0.0, planned_kwh_ahead)  # hela blockets energi
+        self._block_end = block_end or (now + timedelta(hours=planned_kwh_ahead / planned_kw))
+        self._probe_step_s = 90.0       # styrningen går varje minut; marginal för ett sent anrop
+        self._probe_last = (now, self.limit_kw)
+        self._probing, self._throttle_kw = True, None
+        return True
+
+    def _end_block(self) -> None:
+        self._probe_until, self._probing, self._probe_last = None, False, None
+        self._block_end, self._throttle_kw = None, None
 
     @property
     def next_reprobe_days(self) -> int:

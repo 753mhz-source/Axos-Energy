@@ -1981,7 +1981,7 @@ views:
           Allt AXOS har lärt sig visas här, mätning för mätning. Inget är dolt. Samma värden finns som attribut på `AXT_U_learned`.
 
 
-          **Batteriet** ({{ b.get(''antal_matningar'', 0) }} av {{ b.get(''kravs_matningar'', 3) }} mätningar som krävs)
+          **Batteriet** ({% if b.get(''antal_matningar'', 0) >= b.get(''kravs_matningar'', 3) %}{{ b.get(''antal_matningar'', 0) }} mätningar{% else %}{{ b.get(''antal_matningar'', 0) }} av {{ b.get(''kravs_matningar'', 3) }} mätningar som krävs{% endif %})
 
           - Inskriven storlek: {{ n(b.get(''inskriven_kwh''), 1, '' kWh'') }}. AXOS räknar med: **{{ n(b.get(''anvands_kwh''), 2, '' kWh'') }}** ({{ st.get(b.get(''status''), b.get(''status'')) or ''–'' }}), hälsa {{ n(b.get(''halsa_pct''), 0, '' %'') }}, tappar {{ n(b.get(''forlust_per_ar_pct''), 1, '' % per år'') }}
 
@@ -1990,7 +1990,7 @@ views:
           - Energiräknare som används: {{ (b.get(''energiraknare'') or []) | join('', '') or ''inga hittade'' }}
 
 
-          **Verkningsgrad** ({{ v.get(''antal_matningar'', 0) }} av {{ v.get(''kravs_matningar'', 5) }} mätningar som krävs)
+          **Verkningsgrad** ({% if v.get(''antal_matningar'', 0) >= v.get(''kravs_matningar'', 5) %}{{ v.get(''antal_matningar'', 0) }} mätningar{% else %}{{ v.get(''antal_matningar'', 0) }} av {{ v.get(''kravs_matningar'', 5) }} mätningar som krävs{% endif %})
 
           - Tur och retur: {% if v.get(''tur_och_retur_pct'') is number %}**{{ n(v.get(''tur_och_retur_pct''), 1, '' %'') }}** uppmätt, planen använder {{ n(v.get(''anvands_per_hall_pct''), 1, '' %'') }} per håll{% else %}lär sig, planen använder inskrivna {{ n(v.get(''inskriven_per_hall_pct''), 1, '' %'') }} per håll{% endif %}
 

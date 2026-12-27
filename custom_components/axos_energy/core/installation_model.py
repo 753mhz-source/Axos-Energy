@@ -34,7 +34,9 @@ class CapacityEstimator:
     nominal_kwh: float                    # det kunden skrev in (eller hämtades)
     charge_efficiency: float = 0.95
     discharge_efficiency: float = 0.95
-    min_swing_pct: float = 20.0
+    min_swing_pct: float = 30.0           # batterinivån är ofta hela procent: 30 enheter ger högst ±3 % avrundningsfel
+    sub_swing_pct: float = 20.0           # mindre fönster (t.ex. ett batteri som går 40–60 %) läggs ihop per riktning
+    acc_max_hours: float = 72.0           # ihoplagda fönster får inte vara äldre än så
     min_estimates: int = 3                # så många mätningar krävs innan vi litar på resultatet
     warn_below_pct: float = 70.0          # varna om kapaciteten i varmt väder är under så här stor del av inskrivet
     warn_above_pct: float = 125.0         # eller över: då är troligen inskrivet värde för lågt
@@ -62,6 +64,7 @@ class CapacityEstimator:
     rest_min: int = 6                     # efter en snabb laddning avslutas ett mätfönster först efter så här många minuter
     _busy_at: datetime | None = None      # senast batteriet laddade eller laddade ur med hög effekt
     _anchor: tuple[float, float, float] | None = None   # (soc, laddat_totalt, urladdat_totalt)
+    _acc: dict = field(default_factory=dict)            # riktning -> [lagrad kWh, nivåändring %, första tid]
     _now: datetime | None = None
 
     def _is_warm(self, now: datetime, temp_c: float | None) -> bool:
@@ -94,15 +97,28 @@ class CapacityEstimator:
         d_ch, d_dis = charged_total_kwh - ch0, discharged_total_kwh - dis0
         if d_ch < 0 or d_dis < 0:                       # räknaren har nollställts: börja om
             self._anchor = (soc_pct, charged_total_kwh, discharged_total_kwh)
+            self._acc.clear()                           # och inget ihoplagt fönster från före nollställningen
             return None
         d_soc = soc_pct - soc0
-        if abs(d_soc) < self.min_swing_pct or not resting:
+        if abs(d_soc) < self.sub_swing_pct or not resting:
             return None
         stored = d_ch * self.charge_efficiency - d_dis / self.discharge_efficiency
         self._anchor = (soc_pct, charged_total_kwh, discharged_total_kwh)
         if stored == 0 or (stored > 0) != (d_soc > 0):  # riktningen stämmer inte: mätningen kastas
             return None
-        estimate = abs(stored) / (abs(d_soc) / 100)
+        # Ett fönster på minst 30 enheter ger en mätning direkt. Mindre fönster (minst 20) i samma riktning läggs
+        # ihop tills de tillsammans är 30, så att även ett batteri som bara går mellan 40 och 60 % blir uppmätt.
+        key = "c" if d_soc > 0 else "d"
+        acc = self._acc.get(key)
+        if acc is None or (now - acc[2]).total_seconds() > self.acc_max_hours * 3600:
+            acc = [0.0, 0.0, now]
+        acc[0] += abs(stored)
+        acc[1] += abs(d_soc)
+        if acc[1] < self.min_swing_pct:
+            self._acc[key] = acc
+            return None
+        self._acc.pop(key, None)
+        estimate = acc[0] / (acc[1] / 100)
         low, high = ((self.auto_min_kwh, self.auto_max_kwh) if self.auto
                      else (0.3 * self.nominal_kwh, 3.0 * self.nominal_kwh))
         if not low <= estimate <= high:

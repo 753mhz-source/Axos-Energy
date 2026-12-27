@@ -41,7 +41,15 @@ SOLAR_FILES = ("heos_solar_state.json", "axos_solar_state.json")
 def rename_heos_keys(obj):
     """Jämförelsens räknare har ett fack per system, och HEOS fack hette "heos". I AXOS heter det "axos"."""
     if isinstance(obj, dict):
-        return {("axos" if k == "heos" else k): rename_heos_keys(v) for k, v in obj.items()}
+        out: dict = {}
+        for k, v in obj.items():
+            key = "axos" if k == "heos" else k
+            v = rename_heos_keys(v)
+            if key in out and isinstance(out[key], dict) and isinstance(v, dict):
+                out[key] = {**v, **out[key]} if k == "heos" else {**out[key], **v}   # båda finns: slå ihop, AXOS vinner
+            else:
+                out[key] = v if key not in out or k != "heos" else out[key]
+        return out
     if isinstance(obj, list):
         return [rename_heos_keys(v) for v in obj]
     return obj
@@ -63,7 +71,9 @@ def heos_is_controlling(hass: HomeAssistant) -> str | None:
             # vägrade starta för att HEOS knapp för billaddning var på.
             if ent.domain == "switch" and str(ent.unique_id) == f"{entry.entry_id}_control":
                 state = hass.states.get(ent.entity_id)
-                if state is not None and state.state == "on":
+                # På, eller okänt (HEOS laddades inte, så det går inte att veta om den fortfarande styr): båda
+                # räknas som att HEOS kan styra. Två system får aldrig styra samma växelriktare.
+                if state is not None and state.state in ("on", "unavailable", "unknown"):
                     return ent.entity_id
     return None
 

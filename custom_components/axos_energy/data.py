@@ -57,8 +57,8 @@ def _kw(hass: HomeAssistant, entity_id: str | None) -> float | None:
         return value
     if unit == "mw":
         return value * 1000
-    if unit in ENERGY_UNITS:
-        return None
+    if unit in ENERGY_UNITS or unit:
+        return None                     # en annan uttalad enhet (V, A, °C, Hz, %, kWh …) är ingen effekt
     # Ingen eller okänd enhet: ett hushåll ligger på högst några tiotal kW, så ett större tal är watt.
     return value / 1000 if abs(value) > 100 else value
 
@@ -76,7 +76,7 @@ def _stale(hass: HomeAssistant, entity_id: str | None) -> bool:
         age = (dt_util.utcnow() - max(seen)).total_seconds()
     except (TypeError, ValueError):
         return False
-    return age > STALE_S
+    return age > STALE_S or age < -60        # en tid i framtiden (fel klocka) bevisar inte att värdet är färskt
 
 
 MAX_POWER_KW = 150.0   # allt över detta är ett trasigt mätvärde för ett hushåll
@@ -89,16 +89,17 @@ def _sane_kw(value: float | None) -> float | None:
     return value
 
 
-def _scaled_prices(attrs: dict) -> dict[str, list]:
-    """Priserna i kronor (eller euro) per kWh. En sensor i öre eller cent per kWh delas med 100."""
-    unit = str(attrs.get("unit_of_measurement") or "").strip().lower()
-    per_100 = unit.startswith(("öre", "ore", "cent", "c/", "ct")) or "öre" in unit or "cent" in unit
+def _scaled_prices(attrs: dict, factor: float | None = None) -> dict[str, list]:
+    """Priserna i valuta per kWh. Faktorn kommer från enheten (öre/kWh, p/kWh, EUR/MWh, EUR/Wh …); utan uttalad
+    faktor tolkas enheten här på samma sätt."""
+    if factor is None:
+        from .price_sources import per_kwh_factor
+        factor = per_kwh_factor(attrs.get("unit_of_measurement"))[0] or 1.0
     out = {}
     for key, name in (("today", "raw_today"), ("tomorrow", "raw_tomorrow")):
-        rows = to_quarters(attrs.get(name))
-        if per_100:
-            rows = [{**r, "value": r["value"] / 100.0} for r in rows]
-        out[key] = rows
+        from .price_sources import valid_rows
+        rows = to_quarters(valid_rows(attrs.get(name)))
+        out[key] = [{**r, "value": r["value"] * factor} for r in rows] if factor != 1.0 else rows
     return out
 
 
@@ -107,6 +108,15 @@ def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
     """Samma format som planeraren (core.planner.build_simulation) vill ha."""
     price = hass.states.get(conf[CONF_PRICE_ENTITY])
     attrs = price.attributes if price else {}
+    factor = 1.0
+    if prices is None and attrs:
+        # En prissensor AXOS inte känner igen: samma säkra enhetstolkning som priskällorna, och valutan måste vara
+        # Home Assistants.
+        from .price_sources import price_unit
+        factor, cur = price_unit(attrs)
+        mine = str(getattr(getattr(hass, "config", None), "currency", "") or "").strip().upper()
+        if cur and mine and cur != mine:
+            raise ValueError(f"prissensorn anger priser i {cur}, men Home Assistant använder {mine}")
     soc = _soc(hass, conf[CONF_SOC_ENTITY])   # utanför 0 till 100, eller fel enhet, är inte trovärdigt
     load = _sane_kw(_kw(hass, conf[CONF_LOAD_ENTITY]))
     if soc is None or load is None:
@@ -114,6 +124,10 @@ def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
     if _stale(hass, conf[CONF_LOAD_ENTITY]):
         # Husets effekt ändras hela tiden; har sensorn inte rapporterat på länge har den stannat.
         raise ValueError("husets effekt har inte uppdaterats på länge")
+    if _stale(hass, conf[CONF_SOC_ENTITY]):
+        # Batterinivån rapporteras av integrationen varje avläsning (även oförändrad): en och en halv timme utan
+        # rapport betyder att den har stannat.
+        raise ValueError("batterinivån har inte uppdaterats på länge")
     ev = _sane_kw(_kw(hass, conf.get(CONF_EV_ENTITY))) or 0.0
     # Mäts laddboxen utanför husets lastsensor kan bilen vara större än hela "lasten". Då ingår den inte,
     # och ska inte dras bort (annars blir husets last 0).
@@ -121,11 +135,12 @@ def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
     return {
         "mode": "simulation",
         "control_writes_enabled": False,
+        "time_zone": getattr(getattr(hass, "config", None), "time_zone", None),
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         # Husets last utan bilen, så att laddningen inte räknas som normal förbrukning.
         "measurements": {"soc_pct": soc, "load_kw": max(0.0, base_load),
                          "ev_kw": ev},
-        "prices": prices if prices is not None else _scaled_prices(attrs),
+        "prices": prices if prices is not None else _scaled_prices(attrs, factor),
         # TODO etapp 2b: solprognos (Forecast.Solar), hämtas från datainsamlingen.
         "solar_forecast": {"watts": {}},
     }

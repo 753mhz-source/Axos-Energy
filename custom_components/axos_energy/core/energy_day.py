@@ -82,7 +82,7 @@ class BatterySign:
             return cls()
         if not isinstance(cp, bool) or votes < 0:
             return cls()
-        return cls(charge_positive=cp, votes=votes)
+        return cls(charge_positive=cp, votes=min(votes, MAX_VOTES))   # samma tak som när rösterna räknas
 
 
 @dataclass
@@ -94,6 +94,7 @@ class EnergyDay:
     last_t: float | None = None
     months: dict[str, dict[str, float]] = field(default_factory=dict)    # tidigare månader (högst 24)
     hours_month: float = 0.0            # mätta timmar den här månaden
+    currency: str | None = None         # valutan kostnaderna räknats i (None = okänd, äldre sparfil)
     battery_kw: float | None = None     # senaste (+ = urladdning)
     solar_kw: float | None = None       # senaste
     load_kw: float | None = None
@@ -208,7 +209,25 @@ class EnergyDay:
     def to_dict(self) -> dict[str, Any]:
         return {"day": self.day, "month": self.month, "today": self.today, "this_month": self.this_month,
                 "last_t": self.last_t, "months": self.months, "hours_month": self.hours_month,
-                "buy": self._buy, "sell": self._sell}
+                "buy": self._buy, "sell": self._sell, "currency": self.currency}
+
+    def set_currency(self, currency: str | None) -> None:
+        """Hemmets valuta. Har den bytts sedan kostnaderna sparades nollas alla belopp (dag, månad och tidigare
+        månader), så att kronor och euro aldrig blandas. Energin (kWh) behålls. En sparfil utan valuta kommer från
+        en version före 4.0, då allt räknades i kronor. En ogiltig valutakod ändrar ingenting."""
+        from .money import valid_currency
+        cur = valid_currency(currency)
+        if cur is None:
+            return
+        old = self.currency or "SEK"
+        if old != cur:
+            money = ("buy_sek", "sell_sek", "import_priced_kwh", "export_priced_kwh")   # snittpriset räknas om
+            for d in (self.today, self.this_month, *self.months.values()):
+                for k in list(d):
+                    if k in money:
+                        d[k] = 0.0
+            self._buy = self._sell = None
+        self.currency = cur
 
     def all_months(self) -> dict[str, dict[str, float]]:
         """Alla månader inklusive den pågående."""
@@ -238,6 +257,8 @@ class EnergyDay:
                 ok_price = isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw)
                 setattr(obj, attr, float(raw) if ok_price else None)
             obj.hours_month = fin(obj.hours_month)
+            cur = data.get("currency")
+            obj.currency = str(cur).upper() if isinstance(cur, str) and cur.strip() else None
             months = data.get("months") or {}
             if isinstance(months, dict):
                 obj.months = {str(k): {kk: fin(vv) for kk, vv in v.items()} for k, v in months.items()
@@ -246,12 +267,19 @@ class EnergyDay:
                 src = data.get(name)
                 if not isinstance(src, dict):
                     src = {}
-                getattr(obj, name).update({k: fin(src.get(k, 0.0)) for k in FIELDS})
+                vals = {k: fin(src.get(k, 0.0)) for k in FIELDS}
+                for k in vals:
+                    if k.endswith("_kwh") or k == "hours":
+                        vals[k] = max(0.0, vals[k])          # energi kan inte vara negativ
+                getattr(obj, name).update(vals)
                 # Sparat av en äldre version: allt köpt hade pris (så räknade AXOS då).
                 if "import_priced_kwh" not in src:
                     getattr(obj, name)["import_priced_kwh"] = getattr(obj, name)["import_kwh"]
                 if "export_priced_kwh" not in src:
                     getattr(obj, name)["export_priced_kwh"] = getattr(obj, name)["export_kwh"]
+                d = getattr(obj, name)
+                d["import_priced_kwh"] = min(d["import_priced_kwh"], d["import_kwh"])   # aldrig mer prissatt än köpt
+                d["export_priced_kwh"] = min(d["export_priced_kwh"], d["export_kwh"])
             return obj
         except (TypeError, ValueError, AttributeError, OverflowError):
             return cls()

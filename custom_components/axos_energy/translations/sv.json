@@ -15,14 +15,14 @@
         "title": "Dina sensorer",
         "description": "{steg}. AXOS har gissat rätt sensorer. Kontrollera och ändra vid behov. Saknas elpris: Nord Pool {url_nordpool} eller {url_nordpool_custom}. Saknas solprognos: {url_forecast_solar}.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
         "data": {
-          "price_entity": "Elpris (Nord Pool)",
+          "price_entity": "Elpris",
           "soc_entity": "Batterinivå (%)",
           "load_power_entity": "Husets effekt",
           "solar_power_entity": "Solproduktion (effekt)",
           "ev_power_entity": "Laddboxens effekt (valfritt: lämna tomt om du inte har det)"
         },
         "data_description": {
-          "price_entity": "Måste fyllas i. Elprissensorn från Nord Pool för ditt elområde. AXOS har gissat, kontrollera att det är ditt elområde (SE1–SE4).",
+          "price_entity": "Måste fyllas i. Elpriset från din prisintegration: Nord Pool, Tibber, Energi Data Service, EPEX Spot, ENTSO-E, Octopus Energy, Amber Electric, EnergyZero, easyEnergy, Frank Energie, OMIE eller PVPC. AXOS har valt den som passar ditt elområde (räknat ur hemmets position); kontrollera att det stämmer.",
           "soc_entity": "Måste fyllas i. Batteriets laddnivå i procent, från växelriktarens integration.",
           "load_power_entity": "Måste fyllas i. Husets förbrukning just nu (W eller kW). Används för förbrukningsprognosen och säkringsskyddet.",
           "solar_power_entity": "Måste fyllas i. Solcellernas produktion just nu (W eller kW). Har du inga solceller: välj samma som husets effekt går inte, välj en sensor som visar 0.",
@@ -47,7 +47,7 @@
       },
       "fees": {
         "title": "Avgifter: köpt el",
-        "description": "{steg}. Kronor per kWh (inte öre). Alla fält måste fyllas i. Osäker? Ladda upp dina fakturor till en AI, som räknar ut vad du ska skriva: [så fyller du i rätt]({prompt_url}). Moms 1,25 = 25 %.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
+        "description": "{steg}. Kronor per kWh (inte öre). Alla fält måste fyllas i. Osäker? Ladda upp dina fakturor till en AI, som räknar ut vad du ska skriva: [så fyller du i rätt]({prompt_url}). Moms 1,25 = 25 %.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.\n\n{tax_hint}",
         "data": {
           "vat_multiplier": "Momsfaktor",
           "buy_trade_fee_sek_kwh": "Elhandelsavgift (exkl. moms)",
@@ -249,7 +249,7 @@
     "step": {
       "fees": {
         "title": "Avgifter: köpt el",
-        "description": "Alla fält måste fyllas i. Kronor per kWh (inte öre), moms 1,25 = 25 %.\n\nOsäker på vad du ska skriva? Ladda upp din elhandels- och elnätsfaktura till en AI, till exempel Claude, och klistra in den färdiga frågan: [så fyller du i rätt]({prompt_url}). Den räknar ut exakt vad du ska skriva i varje fält.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.",
+        "description": "Alla fält måste fyllas i. Kronor per kWh (inte öre), moms 1,25 = 25 %.\n\nOsäker på vad du ska skriva? Ladda upp din elhandels- och elnätsfaktura till en AI, till exempel Claude, och klistra in den färdiga frågan: [så fyller du i rätt]({prompt_url}). Den räknar ut exakt vad du ska skriva i varje fält.\n\nFält med * måste fyllas i. Fält märkta (valfritt) får lämnas tomma.\n\n{tax_hint}",
         "data": {
           "vat_multiplier": "Momsfaktor",
           "buy_trade_fee_sek_kwh": "Elhandelsavgift (exkl. moms)",

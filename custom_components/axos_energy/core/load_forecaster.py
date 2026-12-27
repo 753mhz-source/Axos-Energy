@@ -68,6 +68,8 @@ def forecast(payload: dict[str, Any]) -> dict[str, Any]:
             temperature = None
         if load_kw >= 0 and math.isfinite(load_kw):
             rows.append((moment, load_kw, temperature))
+    # Samma ögonblick flera gånger (upprepade anrop) räknas en gång: den senaste raden gäller.
+    rows = list({row[0].timestamp(): row for row in rows}.values())
     # Historik efter prognosens början (fel klocka) får inte bli "senast" och tränga undan allt annat.
     starts = []
     for item in future:

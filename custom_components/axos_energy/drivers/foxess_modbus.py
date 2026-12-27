@@ -7,6 +7,7 @@ Originalvärdet för max urladdningsström sparas och återställs exakt.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -174,12 +175,27 @@ class FoxessModbusDriver(Driver):
             await self.normal()
             raise DriverError(f"laddeffekten {power:.2f} kW är lägre än vad växelriktaren tar emot "
                               f"({self._register_min_kw(self.e.force_charge_power):.2f} kW): laddar inte")
+        # Registrets största värde och steg: avrunda alltid NEDÅT, aldrig förbi taket.
         try:
-            lower = power < self._number(self.e.force_charge_power) - 0.1
+            attrs = self._state(self.e.force_charge_power).attributes
+            hi = float(attrs.get("max", power) or power)
+            step = float(attrs.get("step", 0) or 0)
+        except (DriverError, TypeError, ValueError):
+            hi, step = power, 0.0
+        if hi == hi and hi > 0:
+            power = min(power, hi)
+        if step == step and step > 0:
+            power = math.floor(power / step + 1e-9) * step
+        try:
+            current = self._number(self.e.force_charge_power)
+            lower = power < current - 1e-3
         except DriverError:
             lower = False
-        # En sänkning är en säkerhetsåtgärd (huvudsäkringen, effektavgiften) och går före skrivskyddets intervall.
-        await self._set_number("force_charge_power", self.e.force_charge_power, power, tolerance=0.1, force=lower)
+        # En sänkning är en säkerhetsåtgärd (huvudsäkringen, effektavgiften) och går före skrivskyddets intervall,
+        # och skrivs alltid, hur liten den än är. Bara höjningar får vänta tills de är minst 0,1 kW.
+        await self._set_number("force_charge_power", self.e.force_charge_power, power,
+                               tolerance=0.0 if lower else 0.1, force=lower)
+        self.last_charge_kw = power
         await self._set_mode(FORCE_CHARGE)
 
     def _floor_shortfall(self, entity_id: str, level: float) -> str | None:
@@ -245,7 +261,10 @@ class FoxessModbusDriver(Driver):
             # Originalet glöms först när växelriktaren visar det igen. Struntar den i återställningen ligger
             # originalet kvar (även över en omstart) och skrivs igen nästa gång.
             try:
-                if _close(self._number(self.e.max_discharge_current), self._original_current, 0.5):
+                # Bara ett bekräftat värde räknas: ett nyss skrivet (som väntar på växelriktarens svar) kan vara ett
+                # eko från integrationen, inte växelriktaren.
+                if (self.e.max_discharge_current not in self._expect
+                        and _close(self._number(self.e.max_discharge_current), self._original_current, 0.5)):
                     self._original_current = None
                     await self._store.async_save({"original_current": None})
                     return

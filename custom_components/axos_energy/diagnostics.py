@@ -5,6 +5,8 @@ Filen innehåller sensorernas namn, enhet och typ, aldrig deras värden, och ing
 """
 from __future__ import annotations
 
+import math
+
 import re
 from typing import Any
 
@@ -33,6 +35,26 @@ def relevant_sensors(hass: HomeAssistant) -> list[dict[str, Any]]:
     return rows
 
 
+def _locale_block(hass: HomeAssistant) -> dict[str, Any] | None:
+    """Land, valuta, tidszon, föreslaget elområde och moms (inga koordinater)."""
+    try:
+        from .locale_info import detect
+        loc = detect(hass)
+        return {"country": loc.country, "currency": loc.currency, "time_zone": loc.time_zone, "zone": loc.zone,
+                "vat_suggestion": loc.vat}
+    except Exception as err:   # noqa: BLE001
+        return {"error": str(err)}
+
+
+def _price_sources_block(hass: HomeAssistant) -> list[dict[str, str]]:
+    """Prisintegrationer AXOS kan läsa (bara namn och entitet, inga priser)."""
+    try:
+        from .price_sources import discover
+        return [{"entity_id": eid, "source": label} for eid, label in discover(hass)]
+    except Exception as err:   # noqa: BLE001
+        return [{"error": str(err)}]
+
+
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     candidates = [(s.entity_id, dict(s.attributes)) for s in hass.states.async_all("sensor")]
     return {
@@ -50,6 +72,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         if hass.data.get("axos_energy", {}).get(entry.entry_id) else None,
         "ev": _ev_block(hass, entry),
         "chosen_sensors": _chosen_sensors(hass, entry, candidates),
+        "locale": _locale_block(hass),
+        "price_sources_found": _price_sources_block(hass),
         "guess_now": {
             "price": guess_price(candidates), "soc": guess_soc(candidates),
             "load": guess_load(candidates), "solar": guess_solar(candidates),
@@ -103,7 +127,7 @@ def _chosen_sensors(hass: HomeAssistant, entry: ConfigEntry, candidates: list) -
         a = st.attributes if st else {}
         try:
             readable = bool(st) and st.state not in ("unknown", "unavailable", "") and (
-                "raw_today" in a or float(st.state) == float(st.state))
+                "raw_today" in a or math.isfinite(float(st.state)))
         except ValueError:
             readable = bool(st) and key in ("ev_switch_entity",) and st.state in ("on", "off")
         out.append({"role": role, "entity_id": entity_id, "chosen": True, "name": a.get("friendly_name"),

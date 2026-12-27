@@ -44,12 +44,15 @@ def check_grid(values: dict[str, Any]) -> str | None:
     return None
 
 
-def check_peak(values: dict[str, Any]) -> str | None:
+def check_peak(values: dict[str, Any], currency: str | None = None) -> str | None:
     """Effektavgiften: bara när den är på behöver värdena vara rimliga."""
     if not values.get("peak_enabled"):
         return None
     high, low = _finite(values.get("peak_price_kw")), _finite(values.get("peak_price_low_kw", 0))
-    if high is None or low is None or high < 0 or low < 0 or high > 1000 or low > 1000 or (high <= 0 and low <= 0):
+    from .core.money import limit_in
+    top = limit_in(1000.0, currency)      # 1000 kr/kW eller motsvarande; utan känd valuta ingen övre gräns
+    if (high is None or low is None or high < 0 or low < 0 or (top is not None and (high > top or low > top))
+            or (high <= 0 and low <= 0)):
         return "peak_price"
     count = _finite(values.get("peak_count"))
     start, end = _finite(values.get("peak_start_h")), _finite(values.get("peak_end_h"))
@@ -117,7 +120,7 @@ def sanitize_cfg(cfg: dict[str, float]) -> dict[str, float]:
     if "vat_multiplier" in out and not 1.0 <= out["vat_multiplier"] <= 1.5:
         del out["vat_multiplier"]              # 0 eller orimligt: standardmomsen gäller (annars division med noll)
     if "degradation_sek_per_kwh" in out:
-        out["degradation_sek_per_kwh"] = min(5.0, max(0.0, out["degradation_sek_per_kwh"]))
+        out["degradation_sek_per_kwh"] = max(0.0, out["degradation_sek_per_kwh"])   # gränsen följer valutan (check_wear)
     return out
 
 
@@ -202,12 +205,15 @@ def check_ev_cars(values: dict[str, Any]) -> str | None:
 MAX_WEAR_SEK_KWH = 2.0
 
 
-def check_wear(values: dict[str, Any]) -> str | None:
-    """Slitagekostnaden är kronor per kWh som går genom batteriet, åt varje håll. Över 2 kr är nästan säkert fel enhet."""
+def check_wear(values: dict[str, Any], currency: str | None = None) -> str | None:
+    """Slitagekostnaden är pengar per kWh som går genom batteriet, åt varje håll. Över 2 kr (eller motsvarande i
+    hemmets valuta) är nästan säkert fel enhet. Utan känd valuta kontrolleras bara att talet är giltigt."""
     raw = values.get("degradation_sek_per_kwh")
     if raw is None:
         return None
     value = _finite(raw)
-    if value is None or value < 0 or value > MAX_WEAR_SEK_KWH:
+    from .core.money import limit_in
+    limit = limit_in(MAX_WEAR_SEK_KWH, currency)
+    if value is None or value < 0 or (limit is not None and value > limit):
         return "implausible_wear"
     return None

@@ -29,7 +29,9 @@ DEFAULTS: dict[str, float] = {
     # Verkningsgraden är startvärdet. AXOS ersätter det med det uppmätta när det finns (se coordinator._planner_cfg).
     # Slitage per kWh som går in ELLER ut. 0,25 kr åt varje håll = 0,50 kr
     # per kWh som går ett helt varv. Tidigare 0,08 gav laddning för småsummor.
-    "degradation_sek_per_kwh": 0.25,
+    # Slitage per kWh genom batteriet. None = standard i hemmets valuta (0,25 kr/kWh omräknat, se money.py),
+    # så att samma siffra inte betyder tio gånger mer i en valuta med små tal.
+    "degradation_sek_per_kwh": None,
     # Batteriets egen förbrukning (styrning, värme) som inte går genom växelriktaren. AXOS mäter den när batteriet står
     # still och ersätter startvärdet. Planen fyller då på i tid i stället för att låta batteriet glida under lägsta nivån.
     "battery_standby_kw": 0.1,
@@ -37,6 +39,7 @@ DEFAULTS: dict[str, float] = {
     "soc_reserve_pct": 2.0,
     # Avgifter, samma som axos_comparison använder.
     "vat_multiplier": 1.25,
+    "price_all_in": 0.0,          # 1 = källans pris är elhandlarens hela pris (inga avgifter läggs på)
     "buy_trade_fee_sek_kwh": 0.0,          # exkl. moms
     "grid_transfer_ex_vat_sek_kwh": 0.0,   # exkl. moms
     "energy_tax_inc_vat_sek_kwh": 0.45,       # inkl. moms
@@ -88,8 +91,19 @@ def _price_value(row: dict[str, Any]) -> float | None:
     return value if value == value else None  # NaN -> None
 
 
+def _num_ok(value: Any) -> bool:
+    try:
+        return value is not None and math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
 def buy_price(spot_inc_vat: float, cfg: dict[str, float]) -> float:
-    """Fullständigt köppris per kWh. Nordpool-sensorn har redan 25 % moms."""
+    """Fullständigt köppris per kWh. Nordpool-sensorn har redan 25 % moms.
+
+    Är källans pris redan elhandlarens hela pris (price_all_in, t.ex. Octopus eller Amber) läggs inget på."""
+    if cfg.get("price_all_in"):
+        return spot_inc_vat
     vat = cfg["vat_multiplier"]
     spot_ex_vat = spot_inc_vat / vat
     return ((spot_ex_vat + cfg["buy_trade_fee_sek_kwh"]) * vat
@@ -98,7 +112,11 @@ def buy_price(spot_inc_vat: float, cfg: dict[str, float]) -> float:
 
 
 def sell_price(spot_inc_vat: float, cfg: dict[str, float]) -> float:
-    """Säljpris per kWh. Får bli negativt så att AXOS undviker export då."""
+    """Säljpris per kWh. Får bli negativt så att AXOS undviker export då.
+
+    Med ett helt pris från elhandlaren (price_all_in) och ingen egen exportserie räknas försäljning som 0."""
+    if cfg.get("price_all_in"):
+        return 0.0
     spot_ex_vat = spot_inc_vat / cfg["vat_multiplier"]
     return (spot_ex_vat - cfg["sell_deduction_sek_kwh"]
             + cfg["sell_grid_benefit_sek_kwh"])
@@ -301,6 +319,9 @@ def build_simulation(
     previous_mode: str | None = None,
 ) -> dict[str, Any]:
     cfg = {**DEFAULTS, **(cfg or {})}
+    if cfg.get("degradation_sek_per_kwh") is None:
+        from .money import default_wear
+        cfg["degradation_sek_per_kwh"] = default_wear(None)
     if live.get("mode") != "simulation" or live.get("control_writes_enabled") is not False:
         raise RuntimeError("AXOS-planeraren vägrade: indata är inte markerad som plan-underlag")
 
@@ -311,8 +332,25 @@ def build_simulation(
     current_load = float(measurements["load_kw"])
     first_slot = current_quarter(now)
 
-    raw_rows = [*live.get("prices", {}).get("today", []),
-                *live.get("prices", {}).get("tomorrow", [])]
+    # Alla tider i hemmets tidszon (Home Assistants, annars den now har). Priskällor kan ge samma ögonblick i UTC
+    # eller annan zon; lastprognosen, solkalibreringen och nattlåset läser klockslag och veckodag, som bara
+    # stämmer i hemmets egen tid.
+    home_tz = _zone(live.get("time_zone")) or now.tzinfo
+
+    def local(rows):
+        out = []
+        for r in rows or []:
+            try:
+                t = _time(r.get("start")) if isinstance(r, dict) and r.get("start") is not None else None
+            except (TypeError, ValueError):
+                t = None            # trasig tid: raden lämnas som den är (och hoppas över längre fram)
+            out.append({**r, "start": t.astimezone(home_tz).isoformat()} if t is not None and home_tz else r)
+        return out
+
+    raw_rows = [*local(live.get("prices", {}).get("today", [])),
+                *local(live.get("prices", {}).get("tomorrow", []))]
+    load_history = local(load_history)
+    solar_observations = local(solar_observations)
     price_rows = []
     skipped_prices = 0
     for row in raw_rows:
@@ -321,7 +359,8 @@ def build_simulation(
             skipped_prices += 1
             continue
         if _time(row["start"]) >= first_slot:
-            price_rows.append({"start": row["start"], "value": value})
+            price_rows.append({"start": row["start"], "value": value,
+                               **({"sell": row["sell"]} if _num_ok(row.get("sell")) else {})})
     price_rows.sort(key=lambda row: _time(row["start"]))
     # Samma kvart två gånger (samma ögonblick, även i olika tidszoner): den sista raden gäller, resten av raderna
     # finns kvar. Annars skulle dubbletten se ut som en lucka och klippa bort hela resten av planen.
@@ -341,7 +380,7 @@ def build_simulation(
         contiguous.append(row)
     price_rows = contiguous
     if not price_rows:
-        raise ValueError("inga framtida Nord Pool-kvartar tillgängliga")
+        raise ValueError("inga framtida priskvartar tillgängliga från priskällan")
 
     future = [{"start": row["start"]} for row in price_rows]
     usable_history = load_history or [{"start": now.isoformat(), "load_kw": current_load}]
@@ -374,10 +413,11 @@ def build_simulation(
             "start": start,
             "spot_price_sek_kwh": row["value"],
             "buy_price_sek_kwh": round(buy_price(row["value"], cfg), 4),
-            "sell_price_sek_kwh": round(sell_price(row["value"], cfg), 4),
+            # Har källan ett eget säljpris (exportserie) gäller det, annars räknas det fram ur spotpriset.
+            "sell_price_sek_kwh": round(float(row["sell"]) if _num_ok(row.get("sell")) else sell_price(row["value"], cfg), 4),
             "load_kw": loads[start],
             "solar_kw": corrected_solar[_time(start)],
-            "no_discharge": in_night_lock(_time(start).astimezone(now.tzinfo) if now.tzinfo else _time(start).astimezone(), cfg),
+            "no_discharge": in_night_lock(_time(start).astimezone(home_tz) if home_tz else _time(start).astimezone(), cfg),
             "ev_avoid": slot_avoided(_time(start).astimezone(ev_tz), round(buy_price(row["value"], cfg), 4), ev_rules,
                                      corrected_solar[_time(start)] - loads[start]),
         })

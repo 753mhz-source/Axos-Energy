@@ -8,7 +8,77 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
-## 3.9.0 (2026-12-27)
+## 4.0.0 (ej släppt)
+
+Rättningar efter extremtestet av 3.9.0 och första steget mot andra länder. Det nya testet hade 640 fall: 511 godkända och 128 underkända på 3.9.0.
+
+**Säkerhet**
+- **Laddboxen:** allt påslag går genom samma spärr (säkringen med mera), även när en sen paus ska ångras. Ägarskapet ligger kvar tills laddboxen bevisligen är på igen. En paus som är på väg när styrningen stängs av släpps först när den kommit fram. En obekräftad paus följer med över en omstart.
+- **Säkringen först:** ryms ingen nätladdning stoppas den direkt. Det gäller innan laddbox och effektavgift hinner svara, och även när batterinivån saknas.
+- **Fas som saknas:** i värsta fall räknas resten av husets ström som om den låg på den fas som inte syns. Husets effekt som inte rapporterats på en halvtimme används inte i säkringsskyddet. Fasströmmar i mA räknas om, och tider i framtiden godtas inte.
+- **Batterinivån:** en batterinivå i kWh tas aldrig för procent (inget skyddsnät på fel värde).
+- **Drivrutinerna:** effekten avrundas nedåt mot registrets steg och största värde. Även små sänkningar skrivs. Rapporten visar den effekt som faktiskt skrevs. SolaX och Sungrow laddar inte hellre än att gå över taket, eller när registret är i procent. Deye ställer tillbaka programmens egna värden och glömmer ett program först när det syns tillbakaställt. FoxESS glömmer inte originalströmmen på ett eko.
+- **Laddströmmen:** en sänkning som kastade fel räknas som möjligen gjord och ställs tillbaka. En ignorerad återställning försöks igen. Ett avbrutet laddboxstopp behåller ägarskapet. Trasiga värden (NaN, noll faser) ger ingen ström.
+- **Avinstallationen** väntar på en laddbox som inte är släppt.
+
+**Priser**
+- **Prisdygnet** är komplett först när varje kvart finns (92, 96 eller 100 kvartar). Nya svar läggs ihop med det som redan finns. Fel datum och dubbletter tas inte för kompletta. Området tas från sensorns unika id.
+- **Nya priskällor:** Tibber, Energi Data Service, EPEX Spot, ENTSO-E, EnergyZero, easyEnergy, Frank Energie, OMIE, PVPC, Octopus Energy och Amber Electric, utöver Nord Pool. Se README.
+- Källor med elhandlarens hela pris (Octopus, Amber) får inga avgifter pålagda, och säljpriset tas från källans exportserie.
+- Är priskällans valuta inte Home Assistants planerar AXOS inte och säger varför.
+
+**Automatiskt ur Home Assistant**
+- Land, valuta, tidszon och elområde (ur hemmets position) läses av. Det ger förslag till priskälla, moms och avgifter.
+- Valutan följer Home Assistant i prissensorn, formulären och dashboarden (€ och ct, £ och p med flera).
+
+**Rättningar efter extremtestet av 4.0.0** (97 nya fall för priskällor, valutor och prisflödet; alla godkända efter rättningarna)
+- **Rätt konto och område:** Tibber väljer bara ett hem vars namn står som hela ord i sensorns namn, annars inget. Octopus tar exportpriset bara från samma konto, aldrig från gas. EnergyZero och easyEnergy väljer el före gas. En priskälla för hemmets område går före en för ett annat område eller en annan valuta, och registrets unika id går före ett omdöpt namn.
+- **Officiella OMIE** (tjänsten `omie.get_prices_for_date`) stöds.
+- **Prisernas innehåll:** Nord Pool (HACS) utan moms får AXOS moms. Okända eller trasiga enheter vägras. Felaktiga intervall (inverterade, inte hela kvartar) vägras. Köp- och säljpris paras ihop på exakt tidpunkt. En okänd prissensor med en annan valuta än Home Assistants vägras.
+- **Nord Pool (officiell):** ett dygn är komplett först med en obruten följd av alla kvartar. Ett grövre svar (timme) skriver aldrig över kända kvartar.
+- **Valutan överallt:** kostnadssensorerna (nätkostnad, exportintäkt, snittpris) har Home Assistants valuta. Byts valutan nollas sparade belopp i stället för att blandas. Standardslitaget (0,25 kr/kWh) och elbilens undvik-straff räknas i hemmets valuta. Rimlighetsgränsen för avgifter följer valutan.
+- **Energiskatten:** föreslås bara i ett svenskt hem som räknar i kronor. Norra Sverige får den nedsatta nivån, gränsområdet en påminnelse. Avgiftssidan säger vad förslaget bygger på. Varje januari kommer en notis om att kontrollera skatt och avgifter.
+- Trasiga koordinater ger inget elområde.
+
+**Rättningar efter fjärde omtestet av 4.0.0** (efter testarens sammanfattning; de nya testfallen fanns inte med i paketet)
+- **Maxeffekten lärs inte av ett tak:** sänks laddningen av effektavgiften, eller skickades mindre till växelriktaren än inlärningen bad om, lärs ingenting. Förut kunde ett batteri på 6 kW som effektavgiften höll på 3 kW läras in som ett 3 kW-batteri.
+- **Provladdningens budget gäller hela laddblocket:** provet plus resten av blocket begär aldrig mer energi än planen före nästa omplanering. Efter provet laddar AXOS med planens effekt tills blockets budget är slut, sedan inte alls tills nästa plan. Nästa steg räknas med det längsta styrintervallet hittills.
+- **Valutabyte:** en plan räknad i den gamla valutan styr inte batteriet (styrningen håller, som vid en för gammal plan), och dess priser används inte i jämförelsen.
+- **Kapaciteten:** ihoplagda små fönster glöms när energiräknaren nollställs.
+
+**Rättningar efter tredje omtestet av 4.0.0** (59 nya fall; 57 godkända, de två övriga förklaras nedan)
+- **Provladdningens energibudget:** budgeten är bara den nätladdning planen har kvar, från resten av kvarten som pågår till och med blockets följande kvartar. Passerad tid räknas inte. Varje minut räknas det av som faktiskt begärts, även när provvärdet höjs under provet, och provet fortsätter bara om nästa minut ryms. Provet avbryts direkt över 65 %, vid okänd batterinivå och när planen slutar nätladda eller budgeten tar slut. Dagens provladdning sparas, så en omstart ger inget nytt prov samma dygn.
+- **Nattlåset** följer Home Assistants tidszon, inte datorns.
+- **Valutabyte:** avgifterna byter valuta först när varje sparat belopp (köp, sälj, slitage, effektavgift) har sparats i den nya valutan. Ett orört belopp blir aldrig tyst euro. Varje plan märks med sin valuta: efter ett byte bokförs ingen kostnad från en plan eller prishistorik i den gamla valutan, men energin räknas. Jämförelsen börjar om i samma minut som valutan byts.
+- **Prisdata:** en sluttid som inte går att läsa, eller ett intervall som inte är hela kvartar mellan 15 minuter och ett dygn, vägras i alla källor (generisk sensor, EPEX, officiell Nord Pool). Valuta i enheten och i attributet kontrolleras gemensamt för alla källor: en konflikt vägras, och saknas enheten gäller attributet. Nord Pool (HACS) med bara visningsenhet (t.ex. EUR/MWh) räknas om. Förslaget vid installationen ser valutan även när den bara står i enheten. Octopus-konton med flera importmätare får inget exportpris.
+- **Kapaciteten:** mindre fönster (minst 20 procentenheter) i samma riktning läggs ihop till 30, så att även ett batteri som bara går mellan 40 och 60 % blir uppmätt. Ett ensamt 29-fönster ger fortfarande ingen mätning.
+- Ej godkänt med avsikt: (1) testet för "en provladdning per dygn" bygger en ny inlärare utan att läsa tillbaka sparat tillstånd. AXOS sparar och läser numera dagen (`power_probe_day`). (2) Testet för "gammal plan efter valutabyte" använder en plan utan valutamärkning. Sådana planer finns bara från före rättningen, och alla nya planer märks. En omärkt plan godtas, eftersom ett annat test kräver det.
+
+**Rättningar efter andra omtestet av 4.0.0** (46 nya fall; alla godkända efter rättningarna)
+- **Lastprognosen och klockslag:** priskällornas tider skrivs i hemmets lokala tid, och planen gör om alla tider (priser, förbrukningshistorik, solmätningar) till Home Assistants tidszon innan något läser klockslag eller veckodag. Förut kunde en källa i UTC flytta husets dygnsmönster några timmar.
+- **Valutan hela vägen:** gränserna för slitage, avgifter och effektavgift följer hemmets valuta, i formulär, kontroller och plan. Standardslitaget kapas inte längre. Effektavgiften visas i hemmets valuta per kW.
+- **Valutabyte under drift:** dagens och månadens belopp nollas i samma minut som Home Assistant byter valuta. En sparfil från före 4.0 räknas som kronor. En ogiltig valutakod ändrar ingenting. Jämförelsen med andra system börjar om vid valutabyte.
+- **Avgifterna har en valuta:** de sparas med valutan de skrevs in i, och före 4.0 var det kronor. Byter Home Assistant valuta planerar AXOS inte förrän avgifterna kontrollerats och sparats om, och säger det.
+- **En gemensam enhetstolkning för alla priser:** p/kWh, ct/kWh, EUR/Wh och EUR/MWh räknas om rätt även för okända prissensorer. V, okänd valuta och en enhet som säger emot valuta-attributet vägras, även för Nord Pool (HACS).
+- **Rätt källa och mätare:** fel valuta förlorar mot rätt valuta i samma område, och registrets stabila id går före attribut och namn. Gas syns i registret även efter omdöpning. Flera exportmätare på samma Octopus-konto ger inget exportpris i stället för ett gissat. Vid dubbla exportpriser används det lägre. Två Tibber-hem med samma namn vägras. En uttryckligen spansk OMIE-sensor hämtar spanska priser även i ett portugisiskt hem.
+- **Nord Pool (officiell):** ett dygn är komplett bara om varje kvart finns på exakt rätt tid, alltså från midnatt. En förskjuten följd räknas inte och hämtas om. Bakvända intervall vägras.
+
+**Inlärning och data**
+- **Provladdning för maxeffekten:** planen vill sällan ha full effekt en vinter med jämna priser, och då lärde sig AXOS aldrig taket. Nu laddar AXOS högst en halvtimme per dygn, i början av en planerad nätladdning och under 65 %, med provvärdet. Den köper aldrig mer än planen ändå ville köpa i blocket. Säkring och effektavgift gäller som vanligt.
+- **Kapaciteten:** ett mätfönster kräver nu 30 procentenheter (förut 20). Batterinivån är ofta hela procent, så de enskilda mätningarna sprider sig mindre. Planen använder som förut medianen.
+- Dashboarden skriver "13 mätningar" i stället för "13 av 3 mätningar som krävs".
+- Två kompletta par energiräknare, eller sensorer från olika enheter, gissas inte ihop.
+- Enheter kontrolleras: W är ingen energiräknare och kWh ingen effekt. MW räknas om.
+- Sparade värden begränsas (röster, egen förbrukning, energi, toppar per dygn).
+- Upprepade anrop i samma ögonblick räknas en gång (laddzoner, lastprognos, installationskoll).
+- Solprognosens ytor summeras per verkligt ögonblick, även med olika tidssteg, och trasiga värden hoppas över.
+- Installationskollen ser midnattssol och klarar tider utan tidszon.
+
+**Planen**
+- Straffen följer prisernas storlek, så att valutor med stora tal ger samma plan.
+- Strypning av solel syns i planen. Dubbla kvartar vägras.
+
+## 3.9.0 (2026-12-27, ej släppt)
 
 Rättningar efter ett fristående extremtest (489 fall: 319 godkända, 170 underkända på 3.8.2). Efter rättningarna kördes de berörda delarna av testet om var för sig (inte hela paketet på en gång). Det som återstår står längst ner.
 

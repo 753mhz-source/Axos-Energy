@@ -67,12 +67,12 @@ def peak_fields(cur: dict[str, Any], hass) -> dict:
     vardagar 07-19, november-mars). Allt går att ändra efter ditt nätbolag."""
     return {
         vol.Required("peak_enabled", default=cur.get("peak_enabled", False)): bool,
-        vol.Required("peak_price_kw", default=cur.get("peak_price_kw", 0)): _number(0, 1000, 0.01, "kr/kW"),
+        vol.Required("peak_price_kw", default=cur.get("peak_price_kw", 0)): _number(0, _peak_max(hass), 0.01, _per_kw(hass)),
         vol.Required("peak_months", default=[str(m) for m in cur.get("peak_months", ["11", "12", "1", "2", "3"])]):
             sel.SelectSelector(sel.SelectSelectorConfig(
                 options=[sel.SelectOptionDict(value=str(i), label=MONTHS[i - 1]) for i in range(1, 13)],
                 multiple=True, mode=sel.SelectSelectorMode.DROPDOWN)),
-        vol.Required("peak_price_low_kw", default=cur.get("peak_price_low_kw", 0)): _number(0, 1000, 0.01, "kr/kW"),
+        vol.Required("peak_price_low_kw", default=cur.get("peak_price_low_kw", 0)): _number(0, _peak_max(hass), 0.01, _per_kw(hass)),
         vol.Required("peak_count", default=cur.get("peak_count", 3)): _number(1, 10, 1),
         vol.Required("peak_one_per_day", default=cur.get("peak_one_per_day", True)): bool,
         vol.Required("peak_weekdays_only", default=cur.get("peak_weekdays_only", True)): bool,
@@ -122,6 +122,46 @@ def clean_peak(values: dict[str, Any]) -> dict[str, Any]:
 
 
 SENSOR = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
+FEE_KEYS = ("buy_trade_fee_sek_kwh", "grid_transfer_ex_vat_sek_kwh", "energy_tax_inc_vat_sek_kwh",
+            "sell_deduction_sek_kwh", "sell_grid_benefit_sek_kwh", "degradation_sek_per_kwh", "peak_price_kw")
+
+
+def _currency(hass) -> str:
+    from .locale_info import detect
+    return detect(hass).currency
+
+
+def _per_kw(hass) -> str:
+    cur = _currency(hass)
+    return "kr/kW" if cur == "SEK" else f"{cur}/kW"
+
+
+def _peak_max(hass) -> float:
+    from .core.money import limit_in
+    return round(limit_in(1000.0, _currency(hass)) or 100000.0)
+
+
+def _wear_check(hass):
+    return lambda values: check_wear(values, _currency(hass))
+
+
+def _default_wear(hass) -> float:
+    from .core.money import default_wear
+    return default_wear(_currency(hass))
+
+
+def _fee_check(hass):
+    return lambda values: check_fees(values, _currency(hass))
+
+
+def _money(hass) -> str:
+    """Enheten för pris per kWh i Home Assistants valuta ("kr/kWh" i Sverige)."""
+    from .locale_info import detect, money_unit
+    return money_unit(detect(hass).currency)
+
+
+# Elpriset kan också komma från en händelseentitet (Octopus Energy: *_current_day_rates).
+PRICE = sel.EntitySelector(sel.EntitySelectorConfig(domain=["sensor", "event"]))
 AMP_NUMBER = sel.EntitySelector(sel.EntitySelectorConfig(domain=["number", "input_number"]))
 
 
@@ -253,7 +293,10 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_battery()
             errors["base"] = error
         candidates = [(s.entity_id, dict(s.attributes)) for s in self.hass.states.async_all("sensor")]
-        price = guess_price(candidates) or guess_core_price(self.hass)
+        # Priskällan: den installerade prisintegration som passar hemmets elområde (Nord Pool, Tibber, EPEX Spot,
+        # ENTSO-E, Octopus …), annars den gamla gissningen på namn.
+        from .locale_info import detect, pick_price_entity
+        price = pick_price_entity(self.hass, detect(self.hass)) or guess_price(candidates) or guess_core_price(self.hass)
         soc = guess_soc(candidates)
         load = guess_load(candidates)
         solar = guess_solar(candidates)
@@ -263,7 +306,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(step_id="entities", description_placeholders={**_ph(), **self._step("entities")},
                                     errors=errors, data_schema=vol.Schema({
-            req(CONF_PRICE_ENTITY, price): SENSOR,
+            req(CONF_PRICE_ENTITY, price): PRICE,
             req(CONF_SOC_ENTITY, soc): SENSOR,
             req(CONF_LOAD_ENTITY, load): SENSOR,
             req(CONF_SOLAR_ENTITY, solar): SENSOR,
@@ -373,7 +416,7 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         """Effektavgift, sida 4: egen maxnivå, nattrabatt, mätperiod och mätare. Sist: allt kontrolleras."""
         if user_input is not None:
             merged = {**PEAK_DEFAULTS, **getattr(self, "_peak", {}), **user_input}
-            error = check_peak(merged)
+            error = check_peak(merged, _currency(self.hass))
             if error is None:
                 self._peak = merged
                 self._data.update(clean_peak(merged))
@@ -397,40 +440,50 @@ class AxosConfigFlow(ConfigFlow, domain=DOMAIN):
         """Avgifter, sida 1: det du betalar för köpt el."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            error = check_fees({**user_input, CONF_SELL_DEDUCTION: 0.0, CONF_SELL_BENEFIT: 0.0})
+            error = check_fees({**user_input, CONF_SELL_DEDUCTION: 0.0, CONF_SELL_BENEFIT: 0.0},
+                               _currency(self.hass))
             if error is None:
                 self._data.update(user_input)
                 return await self.async_step_fees_sell()
             errors["base"] = error
         d = user_input or self._data
+        from .locale_info import defaults, detect, money_unit, tax_hint
+        loc = detect(self.hass)
+        guess, unit = defaults(loc), money_unit(loc.currency)
         return self.async_show_form(
             step_id="fees", errors=errors,
-            description_placeholders={"prompt_url": FEES_HELP_URL, **self._step("fees")},
+            description_placeholders={"prompt_url": FEES_HELP_URL, "tax_hint": tax_hint(loc, self.hass.config.language),
+                                     **self._step("fees")},
             data_schema=vol.Schema({
-                vol.Required(CONF_VAT, default=d.get(CONF_VAT, 1.25)): _number(1, 2, 0.01),
-                vol.Required(CONF_TRADE_FEE, default=d.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-                vol.Required(CONF_GRID_FEE, default=d.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-                vol.Required(CONF_ENERGY_TAX, default=d.get(CONF_ENERGY_TAX, 0.45)): _number(0, 100, 0.001, "kr/kWh"),
+                # Momsen och energiskatten föreslås efter landet i Home Assistant (svensk energiskatt bara i Sverige).
+                vol.Required(CONF_VAT, default=d.get(CONF_VAT, guess["vat_multiplier"])): _number(1, 2, 0.001),
+                vol.Required(CONF_TRADE_FEE, default=d.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, unit),
+                vol.Required(CONF_GRID_FEE, default=d.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, unit),
+                vol.Required(CONF_ENERGY_TAX, default=d.get(CONF_ENERGY_TAX, guess["energy_tax_inc_vat_sek_kwh"])):
+                    _number(0, 100, 0.001, unit),
             }))
 
     async def async_step_fees_sell(self, user_input: dict[str, Any] | None = None):
         """Avgifter, sida 2: det du får för såld el."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            error = check_fees({**self._data, **user_input})
+            error = check_fees({**self._data, **user_input}, _currency(self.hass))
             if error is None:
                 self._data.update(user_input)
+                self._data["fee_currency"] = _currency(self.hass)
                 # Skuggläge på från start: AXOS planerar men styr inget.
                 self._data.update({CONF_SHADOW: True, CONF_EV_PROTECT: True, CONF_EV_THRESHOLD_KW: 1.0})
                 return await self.async_step_klart()
             errors["base"] = error
         d = user_input or {}
+        from .locale_info import detect, money_unit
+        unit = money_unit(detect(self.hass).currency)
         return self.async_show_form(
             step_id="fees_sell", errors=errors,
             description_placeholders={"prompt_url": FEES_HELP_URL, **self._step("fees_sell")},
             data_schema=vol.Schema({
-                vol.Required(CONF_SELL_DEDUCTION, default=d.get(CONF_SELL_DEDUCTION, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-                vol.Required(CONF_SELL_BENEFIT, default=d.get(CONF_SELL_BENEFIT, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
+                vol.Required(CONF_SELL_DEDUCTION, default=d.get(CONF_SELL_DEDUCTION, 0.0)): _number(0, 100, 0.001, unit),
+                vol.Required(CONF_SELL_BENEFIT, default=d.get(CONF_SELL_BENEFIT, 0.0)): _number(0, 100, 0.001, unit),
             }))
 
     def _step(self, step: str) -> dict[str, str]:
@@ -518,6 +571,28 @@ class AxosOptionsFlow(OptionsFlow):
                     key = str(marker)
                     if isinstance(marker, vol.Optional) and key not in values:
                         values[key] = None
+                if step in ("fees", "sell", "peak") or any(k in values for k in FEE_KEYS):
+                    # Beloppen gäller den valuta Home Assistant har när de sparas (se coordinator._planner_cfg).
+                    # Har valutan bytts räknas ett belopp som bekräftat först när det sparats i den nya valutan.
+                    # Alla sparade belopp måste vara bekräftade innan avgifterna byter valuta: ett belopp som
+                    # ingen rört (t.ex. skatten 0,45 kr) får aldrig tyst bli 0,45 euro.
+                    money = ("buy_trade_fee_sek_kwh", "grid_transfer_ex_vat_sek_kwh", "energy_tax_inc_vat_sek_kwh",
+                             "sell_deduction_sek_kwh", "sell_grid_benefit_sek_kwh", "degradation_sek_per_kwh",
+                             "peak_price_kw", "peak_price_low_kw")
+                    cur_now = _currency(self.hass)
+                    old = self._cur()
+                    old_cur = old.get("fee_currency") or "SEK"
+                    if old_cur == cur_now:
+                        values["fee_currency"] = cur_now
+                    else:
+                        pend = old.get("fee_pending") if isinstance(old.get("fee_pending"), dict) else {}
+                        done = set(pend.get("keys") or []) if pend.get("currency") == cur_now else set()
+                        done |= {k for k in money if k in values}
+                        stored = {k for k in money if old.get(k) not in (None, 0, 0.0)}
+                        if stored <= done:
+                            values["fee_currency"], values["fee_pending"] = cur_now, None
+                        else:
+                            values["fee_pending"] = {"currency": cur_now, "keys": sorted(done)}
                 self._changes.update(values)
                 return await (next_step() if next_step else self.async_step_init())
             errors["base"] = error
@@ -527,21 +602,28 @@ class AxosOptionsFlow(OptionsFlow):
     # --- avgifter ---
     async def async_step_fees(self, user_input=None):
         cur = self._cur()
+        from .locale_info import defaults, detect, tax_hint
+        loc = detect(self.hass)
+        guess = defaults(loc)
         return await self._section("fees", user_input, {
-            vol.Required(CONF_VAT, default=cur.get(CONF_VAT, 1.25)): _number(1, 2, 0.01),
-            vol.Required(CONF_TRADE_FEE, default=cur.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-            vol.Required(CONF_GRID_FEE, default=cur.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-            vol.Required(CONF_ENERGY_TAX, default=cur.get(CONF_ENERGY_TAX, 0.45)): _number(0, 100, 0.001, "kr/kWh"),
-        }, checks=(check_fees,))
+            vol.Required(CONF_VAT, default=cur.get(CONF_VAT, guess["vat_multiplier"])): _number(1, 2, 0.01),
+            vol.Required(CONF_TRADE_FEE, default=cur.get(CONF_TRADE_FEE, 0.0)): _number(0, 100, 0.001, _money(self.hass)),
+            vol.Required(CONF_GRID_FEE, default=cur.get(CONF_GRID_FEE, 0.0)): _number(0, 100, 0.001, _money(self.hass)),
+            vol.Required(CONF_ENERGY_TAX, default=cur.get(CONF_ENERGY_TAX, guess["energy_tax_inc_vat_sek_kwh"])):
+                _number(0, 100, 0.001, _money(self.hass)),
+        }, checks=(_fee_check(self.hass),),
+            placeholders={"tax_hint": tax_hint(loc, getattr(self.hass.config, "language", "sv"))})
 
     async def async_step_sell(self, user_input=None):
         cur = self._cur()
         return await self._section("sell", user_input, {
-            vol.Required(CONF_SELL_DEDUCTION, default=cur.get(CONF_SELL_DEDUCTION, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-            vol.Required(CONF_SELL_BENEFIT, default=cur.get(CONF_SELL_BENEFIT, 0.0)): _number(0, 100, 0.001, "kr/kWh"),
-            vol.Required("degradation_sek_per_kwh", default=cur.get("degradation_sek_per_kwh", 0.25)):
-                _number(0, 2, 0.01, "kr/kWh"),
-        }, checks=(check_fees, check_wear))
+            vol.Required(CONF_SELL_DEDUCTION, default=cur.get(CONF_SELL_DEDUCTION, 0.0)): _number(0, 100, 0.001, _money(self.hass)),
+            vol.Required(CONF_SELL_BENEFIT, default=cur.get(CONF_SELL_BENEFIT, 0.0)): _number(0, 100, 0.001, _money(self.hass)),
+            vol.Required("degradation_sek_per_kwh", default=cur.get("degradation_sek_per_kwh",
+                                                                    _default_wear(self.hass))):
+                _number(0, max(2.0, round(_default_wear(self.hass) * 8, 2)), 0.01, _money(self.hass)),
+        }, checks=(_fee_check(self.hass),
+                   lambda values, h=self.hass: check_wear(values, getattr(h.config, "currency", None))))
 
     # --- batteri och säkring ---
     async def async_step_battery(self, user_input=None):
@@ -609,7 +691,7 @@ class AxosOptionsFlow(OptionsFlow):
             if CONF_PEAK_GRID_ENTITY not in values:
                 values[CONF_PEAK_GRID_ENTITY] = None
             merged = {**PEAK_DEFAULTS, **self._cur(), **values}
-            error = check_peak(merged)
+            error = check_peak(merged, _currency(self.hass))
             self._changes.update(values)
             if error is None:
                 return await self.async_step_init()
@@ -687,7 +769,7 @@ class AxosOptionsFlow(OptionsFlow):
         cur = self._cur()
         return await self._section("ev_rules", user_input, {
             vol.Required("ev_one_block", default=cur.get("ev_one_block", False)): bool,
-            vol.Required("ev_max_price", default=cur.get("ev_max_price", 0)): _number(0, 20, 0.05, "kr/kWh"),
+            vol.Required("ev_max_price", default=cur.get("ev_max_price", 0)): _number(0, 20, 0.05, _money(self.hass)),
             vol.Required("ev_margin_min", default=cur.get("ev_margin_min", 30)): _number(0, 360, 5, "min"),
             vol.Required("ev_stop_at_target", default=cur.get("ev_stop_at_target", False)): bool,
         }, checks=self._ev_checks())
@@ -708,7 +790,7 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Required("ev_solar_only", default=cur.get("ev_solar_only", False)): bool,
             vol.Required("ev_solar_min_kw", default=cur.get("ev_solar_min_kw", 1.4)): _number(0.5, 20, 0.1, "kW"),
             vol.Required("ev_bonus_on", default=cur.get("ev_bonus_on", False)): bool,
-            vol.Required("ev_bonus_price", default=cur.get("ev_bonus_price", 0)): _number(-5, 20, 0.05, "kr/kWh"),
+            vol.Required("ev_bonus_price", default=cur.get("ev_bonus_price", 0)): _number(-5, 20, 0.05, _money(self.hass)),
             vol.Required("ev_bonus_target_pct", default=cur.get("ev_bonus_target_pct", 100)): _number(50, 100, 1, "%"),
         }, checks=self._ev_checks())
 

@@ -6,6 +6,7 @@ pytest_plugins = "pytest_homeassistant_custom_component"
 @pytest.fixture(autouse=True)
 def _enable_custom_integrations(enable_custom_integrations, hass):
     hass.config.language = "sv"          # testerna läser de svenska notiserna; engelska provas för sig
+    hass.config.currency = "SEK"         # testernas anläggningar är svenska (avgifterna anges i kronor)
     yield
 
 

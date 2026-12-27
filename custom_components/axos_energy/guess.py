@@ -60,7 +60,8 @@ def guess_soc(candidates: list[Candidate]) -> str | None:
 
 CAR_WORDS = ("tesla", "volvo", "polestar", "kia", "hyundai", "volkswagen", "vw_", "skoda", "audi", "bmw", "mercedes",
              "renault", "nissan", "leaf", "ford", "mg_", "byd", "peugeot", "cupra", "toyota", "ev_", "_ev", "car_",
-             "_car", "vehicle", "bil_", "_bil")
+             "_car", "vehicle", "bil_", "_bil", "ups", "phone", "telefon", "laptop", "tablet", "watch", "remote",
+             "sensor_battery", "zigbee", "lock", "doorbell")
 
 
 def guess_load(candidates: list[Candidate]) -> str | None:

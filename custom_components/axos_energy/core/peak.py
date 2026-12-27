@@ -212,10 +212,19 @@ class PeakTracker:
                           for p in data.get("peaks", [])
                           if isinstance(p, dict) and math.isfinite(float(p["kw"])) and 0 <= float(p["kw"]) <= 1000]
             self.peaks.sort(key=lambda p: -p["kw"])
+            if self.rules.one_per_day:
+                # En topp per dygn: finns samma dygn flera gånger i en sparfil gäller bara den högsta.
+                seen, unique = set(), []
+                for p in self.peaks:
+                    if p["key"][:10] not in seen:
+                        seen.add(p["key"][:10])
+                        unique.append(p)
+                self.peaks = unique
             self.period = str(data.get("period", ""))
             self.energy_kwh = float(data.get("energy_kwh", 0.0))
             self.covered_h = float(data.get("covered_h", 0.0))
-            if not (math.isfinite(self.energy_kwh) and math.isfinite(self.covered_h)):
+            if not (math.isfinite(self.energy_kwh) and math.isfinite(self.covered_h)) \
+                    or self.energy_kwh < 0 or self.covered_h < 0:
                 self.energy_kwh, self.covered_h = 0.0, 0.0
         except (KeyError, TypeError, ValueError, AttributeError):
             self.month, self.peaks, self.period, self.energy_kwh, self.covered_h = "", [], "", 0.0, 0.0
