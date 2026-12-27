@@ -8,6 +8,13 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.8.0 (2026-12-27)
+
+- **Dashboarden behöver inget från HACS längre.** AXOS har egna kort som ritar exakt samma dashboard: `axos-tile-card` (rutorna), `axos-graph-card` (diagrammen) och `axos-style-card` (ramen på Home Assistants egna kort). button-card, apexcharts-card och card-mod behövs inte. Har du dem installerade gör det inget.
+- Kontrollerat i en riktig Home Assistant med samma data: skärmbilder av den gamla och den nya dashboarden jämfördes bild för bild, alla flikar och perioder, i mobil- och datorbredd. Bara klockan och de rörliga flödena skiljde (bilderna togs en minut isär). Tryck på flikar, menyn och zoomknappen gör samma sak.
+- Diagrammen ritas med ApexCharts 3.50.0 (MIT-licens), samma motor som apexcharts-card 2.1 använder. Den följer med integrationen och laddas först när ett diagram visas. Licenstexterna finns i `frontend/vendor/`.
+- Notisen om att dashboarden behöver tillägg tas bort.
+
 ## 3.7.0 (2026-12-27)
 
 - **Fullständig dashboard i sidomenyn.** Med **button-card**, **apexcharts-card** och **card-mod** från HACS får du den stora dashboarden: fem flikar (Live, Energi, Strategi, Styrning och Mer), flytande meny längst ner, elpris med planen, batteri, ekonomi per dag, vecka, månad, 3, 6 och 12 månader och från start, strategijämförelse, väder och månadssammanfattning. Saknas något av korten används den enkla dashboarden med AXOS egna kort, och en notis talar om vilka kort som behövs.

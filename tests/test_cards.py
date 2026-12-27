@@ -112,3 +112,18 @@ AXOS_LANG = "en"; console.log(translateHtml(html));
 def test_the_header_has_a_language_flag():
     js = JS.read_text(encoding="utf-8")
     assert 'class="flag"' in js and "setAxosLang(" in js and "🇸🇪" in js and "🇬🇧" in js and "AXOS_COUNTRY_LANG" in js
+
+
+def test_dashboard_cards_ship_with_the_integration():
+    """3.8.0: korten som dashboarden byggs av och diagrammotorn följer med, med licenstexterna."""
+    import json
+    front = JS.parent
+    dash = (front / "axos-dash.js").read_text(encoding="utf-8")
+    for name in ("axos-tile-card", "axos-graph-card", "axos-style-card"):
+        assert f'"{name}"' in dash
+    head = (front / "vendor" / "apexcharts.min.js").read_text(encoding="utf-8")[:200]
+    assert "ApexCharts v3.50.0" in head and "MIT" in head
+    assert "MIT" in (front / "vendor" / "apexcharts.LICENSE").read_text()
+    assert "MIT" in (front / "vendor" / "apexcharts-card.LICENSE").read_text()
+    if shutil.which("node"):
+        subprocess.run(["node", "--check", str(front / "axos-dash.js")], check=True)

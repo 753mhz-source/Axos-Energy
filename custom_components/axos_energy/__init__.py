@@ -31,6 +31,7 @@ def platforms_for(coordinator: AxosCoordinator) -> list[str]:
 
 
 CARDS_URL = "/axos_energy/axos-cards.js"
+DASH_URL = "/axos_energy/axos-dash.js"
 
 
 async def _async_register_cards(hass: HomeAssistant) -> None:
@@ -47,8 +48,12 @@ async def _async_register_cards(hass: HomeAssistant) -> None:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(CARDS_URL, str(Path(__file__).parent / "frontend" / "axos-cards.js"), False),
              # Frasböckerna för korten och dashboarden (ett språk i taget hämtas när det behövs).
-             StaticPathConfig("/axos_energy/i18n", str(Path(__file__).parent / "frontend" / "i18n"), True)])
+             StaticPathConfig("/axos_energy/i18n", str(Path(__file__).parent / "frontend" / "i18n"), True),
+             # Korten som den fullständiga dashboarden byggs av, och diagrammotorn (ApexCharts 3.50, MIT).
+             StaticPathConfig(DASH_URL, str(Path(__file__).parent / "frontend" / "axos-dash.js"), False),
+             StaticPathConfig("/axos_energy/vendor", str(Path(__file__).parent / "frontend" / "vendor"), True)])
         add_extra_js_url(hass, f"{CARDS_URL}?v={version}")
+        add_extra_js_url(hass, f"{DASH_URL}?v={version}")
         hass.data[f"{DOMAIN}_cards"] = True
     except Exception as err:   # noqa: BLE001
         _LOGGER.warning("AXOS-korten kunde inte laddas, standardkorten fungerar ändå: %s", err)

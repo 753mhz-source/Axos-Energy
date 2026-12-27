@@ -33,7 +33,7 @@ async def test_panel_is_registered_in_a_real_home_assistant_and_serves_the_confi
     assert ok and dashboard.URL_PATH in hass.data[DATA_PANELS]
     board = hass.data[LOVELACE_DATA].dashboards[dashboard.URL_PATH]
     cfg = await board.async_load(False)
-    assert "sensor.house" in json.dumps(cfg) and (await board.async_get_info())["mode"] == "yaml"
+    assert "custom:axos-tile-card" in json.dumps(cfg) and (await board.async_get_info())["mode"] == "yaml"
     assert json.loads(bytes(json.dumps(cfg), "utf-8")) == cfg
     ok2 = await dashboard.async_register(hass, {"load_power_entity": "sensor.house2"})   # omladdning: ersätts
     assert ok2
@@ -42,6 +42,7 @@ async def test_panel_is_registered_in_a_real_home_assistant_and_serves_the_confi
 
 
 def test_full_dashboard_is_built_with_the_customers_entities_and_nothing_private():
+    import re
     from custom_components.axos_energy.dashboard import FULL_TEMPLATE, UNIQUE, build_full_config
     ids = {t: f"x.{t.lower()}" for t in UNIQUE}
     for key in ("solar_kw", "load_kw", "ev_kw", "battery_kw", "grid_kw", "charge_kw", "discharge_kw", "import_kw",
@@ -53,18 +54,42 @@ def test_full_dashboard_is_built_with_the_customers_entities_and_nothing_private
     text = json.dumps(cfg, ensure_ascii=False)
     assert "AXT_" not in text
     assert [v["path"] for v in cfg["views"]] == ["live", "energi", "axos", "styrning", "mer"]
-    assert "axos_nav" in cfg["button_card_templates"] and "sensor.soc" in text and "weather.home" in text
+    assert "sensor.soc" in text and "weather.home" in text
+    # Bara AXOS egna kort: inget behöver installeras från HACS.
+    for addon in ("custom:button-card", "custom:apexcharts-card", "card_mod", "button_card_templates", "config_templates"):
+        assert addon not in text, addon
+    types = set(re.findall(r'"type": "(custom:[a-z-]+)"', text))
+    assert types <= {"custom:axos-tile-card", "custom:axos-graph-card", "custom:axos-style-card", "custom:axos-now-card",
+                     "custom:axos-chart-card", "custom:axos-plan-card", "custom:axos-comparison-card",
+                     "custom:axos-learned-card", "custom:axos-feedback-card"}, types
     raw = FULL_TEMPLATE.read_text(encoding="utf-8")
     for private in ("heos_comparison", "192.168", "Höökvide", "hookvide", "foxess_modbus_battery", "nordpool_kwh",
                     "input_select.heos", "input_boolean.heos", "automation.heos"):
         assert private not in raw, private
 
 
-def test_full_dashboard_needs_three_frontend_add_ons():
-    from custom_components.axos_energy.dashboard import missing_frontend
-    assert missing_frontend([]) == ["button-card", "apexcharts-card", "card-mod"]
-    assert missing_frontend(["/hacsfiles/button-card/button-card.js", "/hacsfiles/apexcharts-card/apexcharts-card.js",
-                             "/hacsfiles/lovelace-card-mod/card-mod.js"]) == []
+def test_templates_are_filled_in_like_the_add_ons_did():
+    from custom_components.axos_energy.dashboard_cards import to_axos_cards
+    data = {
+        "button_card_templates": {"bas": {"show_name": False, "styles": {"card": [{"padding": 0}]}, "extra_styles": ".a{}"},
+                                  "kpi": {"template": "bas", "styles": {"card": [{"color": "red"}]}, "variables": {"x": 1}}},
+        "apexcharts_card_templates": {"t": {"series": [{"color": "#fff"}], "apex_config": {"chart": {"height": 240}},
+                                            "card_mod": {"style": "ha-card {}"}}},
+        "views": [{"cards": [
+            {"type": "custom:button-card", "template": "kpi", "variables": {"y": 2}},
+            {"type": "custom:apexcharts-card", "config_templates": "t", "series": [{"entity": "sensor.a"}]},
+            {"type": "markdown", "content": "x", "card_mod": {"style": "ha-card { color: red }"}},
+            {"type": "entity-filter", "card_mod": {"style": "s"}, "card": {"type": "entities", "card_mod": {"style": "s"}}},
+        ]}],
+    }
+    tile, graph, md, ef = to_axos_cards(data)["views"][0]["cards"]
+    assert tile["type"] == "custom:axos-tile-card" and "template" not in tile
+    assert tile["styles"]["card"] == [{"padding": 0}, {"color": "red"}]            # listor läggs efter varandra
+    assert tile["variables"] == {"x": 1, "y": 2} and tile["extra_styles"] == [".a{}"] and tile["show_name"] is False
+    assert graph["type"] == "custom:axos-graph-card" and graph["series"] == [{"color": "#fff", "entity": "sensor.a"}]
+    assert graph["apex_config"]["chart"]["height"] == 240 and graph["style"] == "ha-card {}"
+    assert md == {"type": "custom:axos-style-card", "style": "ha-card { color: red }", "card": {"type": "markdown", "content": "x"}}
+    assert ef["type"] == "custom:axos-style-card" and ef["card"]["card"] == {"type": "entities"}
 
 
 def test_sensor_names_used_by_the_full_dashboard_all_exist():
@@ -76,7 +101,7 @@ def test_sensor_names_used_by_the_full_dashboard_all_exist():
     assert tokens <= known, tokens - known
 
 
-async def test_full_dashboard_in_a_real_home_assistant_when_the_add_ons_are_installed(hass):
+async def test_full_dashboard_in_a_real_home_assistant_without_any_add_ons(hass):
     from homeassistant.setup import async_setup_component
     from homeassistant.components.lovelace.const import LOVELACE_DATA
     from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -84,11 +109,6 @@ async def test_full_dashboard_in_a_real_home_assistant_when_the_add_ons_are_inst
     from custom_components.axos_energy.const import DOMAIN
     from tests.test_integration import DATA, price_rows
     assert await async_setup_component(hass, "lovelace", {})
-    res = hass.data[LOVELACE_DATA].resources
-    await res.async_load()
-    for url in ("/hacsfiles/button-card/button-card.js", "/hacsfiles/apexcharts-card/apexcharts-card.js",
-                "/hacsfiles/lovelace-card-mod/card-mod.js"):
-        await res.async_create_item({"res_type": "module", "url": url})
     rows = price_rows()
     hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": rows[:48], "raw_tomorrow": rows[48:]})
     hass.states.async_set("sensor.battery_soc", "50", {"unit_of_measurement": "%"})
@@ -101,7 +121,7 @@ async def test_full_dashboard_in_a_real_home_assistant_when_the_add_ons_are_inst
     board = hass.data[LOVELACE_DATA].dashboards[dashboard.URL_PATH]
     cfg = await board.async_load(False)
     text = json.dumps(cfg, ensure_ascii=False)
-    assert "button_card_templates" in cfg and "AXT_" not in text
+    assert "custom:axos-tile-card" in text and "custom:axos-graph-card" in text and "AXT_" not in text
     assert "sensor.axos_solproduktion_idag" in text and "sensor.axos_elpris" in text and "select.axos_period" in text
     assert hass.states.get("select.axos_period").state == "Idag"
     assert hass.states.get("sensor.axos_elpris") is not None

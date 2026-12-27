@@ -151,10 +151,7 @@ I praktiken: planen i skuggläge räknar med startvärdet för maxeffekten, så 
 
 ## Dashboard
 
-**AXOS i sidomenyn:** efter installationen finns "AXOS" i Home Assistants sidomeny. Den finns i två utföranden:
-
-- **Fullständig dashboard** (fem flikar: Live, Energi, Strategi, Styrning och Mer, med flytande meny längst ner, elpris med plan, batteri, ekonomi per dag, vecka, månad och år, strategijämförelse, väder och månadssammanfattning). Den kräver tre kort från HACS: **button-card**, **apexcharts-card** och **card-mod**. Är de installerade används den här automatiskt.
-- **Enkel dashboard** med AXOS egna kort. Den används när något av de tre korten saknas, och då kommer en notis som talar om vilka som behövs.
+**AXOS i sidomenyn:** efter installationen finns "AXOS" i Home Assistants sidomeny: fem flikar (Live, Energi, Strategi, Styrning och Mer) med flytande meny längst ner, elpris med plan, batteri, ekonomi per dag, vecka, månad och år, strategijämförelse, väder och månadssammanfattning. **Inget behöver installeras från HACS.** Korten följer med AXOS (`axos-tile-card`, `axos-graph-card` och `axos-style-card`). Diagrammen ritas med ApexCharts 3.50 (MIT-licens), som följer med integrationen. Diagrammens CSS kommer från apexcharts-card 2.1.2 (MIT-licens), så att de ser likadana ut. Går den stora dashboarden inte att bygga visar AXOS en enklare dashboard i stället.
 
 Dashboarden byggs när du öppnar den, med dina sensorer ifyllda. Inget behöver klistras in, och den kan inte redigeras (gör en egen enligt nedan om du vill ändra). AXOS räknar själv ut effekter och dagens energi (sol, huset, köpt, sålt, laddat, urladdat, nätkostnad och exportintäkt) som egna sensorer, så dashboarden fungerar oavsett märke på växelriktaren. Batteriets tecken (laddning eller urladdning) lär sig AXOS av hur batterinivån ändras. Dashboarden stängs av under **Konfigurera → Notiser → Visa AXOS i sidomenyn**.
 

@@ -34,18 +34,10 @@ PLACEHOLDERS = {
 
 
 FULL_TEMPLATE = Path(__file__).parent / "dashboard_full.yaml"
-# Den fullständiga dashboarden bygger på tre vanliga tillägg från Marketplace/HACS.
-NEEDS = {"button-card": "button-card", "apexcharts-card": "apexcharts-card", "card-mod": "card-mod"}
 # Platshållare i mallen → AXOS egna entiteter (unique_id-ändelse).
 UNIQUE = {"AXT_PLAN": "plan", "AXT_CMP": "comparison", "AXT_ELPRIS": "price", "AXT_MONTH": "month",
           "AXT_PERIOD": "view_period", "AXT_FLIK": "view_flik", "AXT_DATE": "view_date",
           "AXT_CONTROL": "control", "AXT_EV_CONTROL": "ev_control"}
-
-
-def missing_frontend(resource_urls: list[str]) -> list[str]:
-    """Vilka av tilläggen som den fullständiga dashboarden behöver saknas bland Home Assistants resurser?"""
-    low = " ".join(resource_urls).lower()
-    return [name for name, needle in NEEDS.items() if needle not in low]
 
 
 def build_full_config(conf: dict[str, Any], ids: dict[str, str], weather: str | None,
@@ -74,7 +66,8 @@ def build_full_config(conf: dict[str, Any], ids: dict[str, str], weather: str | 
                 for value in node:
                     walk(value)
         walk(data)
-    return data
+    from .dashboard_cards import to_axos_cards
+    return to_axos_cards(data)
 
 
 def build_config(conf: dict[str, Any], weather: str | None) -> dict[str, Any]:
@@ -124,15 +117,11 @@ async def async_register(hass: HomeAssistant, conf: dict[str, Any]) -> bool:
         weather = next((s.entity_id for s in hass.states.async_all("weather")), None)
         config = None
         try:
-            urls = [str(item.get("url", "")) for item in data.resources.async_items()] if data.resources else []
-            missing = missing_frontend(urls)
-            if not missing:
-                ids = _axos_ids(hass, conf)
-                from .i18n import dashboard_phrases
-                phrases = await hass.async_add_executor_job(dashboard_phrases, hass.config.language)
-                config = await hass.async_add_executor_job(build_full_config, conf, ids, weather, phrases)
-            else:
-                _tell_missing(hass, missing)
+            ids = _axos_ids(hass, conf)
+            from .i18n import dashboard_phrases
+            phrases = await hass.async_add_executor_job(dashboard_phrases, hass.config.language)
+            config = await hass.async_add_executor_job(build_full_config, conf, ids, weather, phrases)
+            _tell_missing(hass, [])
         except Exception as err:   # noqa: BLE001 - går den fullständiga inte används den enklare
             _LOGGER.warning("Den fullständiga AXOS-dashboarden kunde inte byggas, använder den enklare: %s", err)
             config = None
@@ -199,12 +188,6 @@ def _axos_ids(hass: HomeAssistant, conf: dict[str, Any]) -> dict[str, str]:
 
 
 def _tell_missing(hass: HomeAssistant, missing: list[str]) -> None:
-    """Säg en gång (per start) vilka tillägg som behövs för den fullständiga dashboarden."""
+    """Förr behövde den fullständiga dashboarden tillägg från HACS. Nu har AXOS egna kort: ta bort den gamla notisen."""
     from homeassistant.components import persistent_notification
-    english = not str(hass.config.language or "sv").lower().startswith("sv")
-    names = ", ".join(missing)
-    text = (f"The full AXOS dashboard needs these frontend add-ons from Marketplace (or HACS): {names}. Until they "
-            "are installed, AXOS shows its simpler dashboard in the sidebar." if english else
-            f"Den fullständiga AXOS-dashboarden behöver de här tilläggen från Marketplace (eller HACS): {names}. Tills "
-            "de är installerade visar AXOS den enklare dashboarden i sidomenyn.")
-    persistent_notification.async_create(hass, text, title="AXOS: dashboard", notification_id="axos_energy_dashboard_needs")
+    persistent_notification.async_dismiss(hass, "axos_energy_dashboard_needs")
