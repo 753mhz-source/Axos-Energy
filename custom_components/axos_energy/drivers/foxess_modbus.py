@@ -89,6 +89,13 @@ class FoxessModbusDriver(Driver):
         ok, reason = self.guard.decide(key, current, wanted, now, tolerance, force)
         if not ok:
             _LOGGER.debug("Skriver inte %s: %s", key, reason)
+            entity = data.get("entity_id")
+            prev = self._expect.get(entity) if entity else None
+            if prev is not None and not _same_value(prev[0], wanted) and _close(current, wanted, tolerance):
+                # Växelriktaren står redan på det som önskas nu, och det är inte ett eko av den äldre skrivningen
+                # (den gällde ett annat värde, till exempel ett golv från ett hålläge före ett släpp): den äldre
+                # skrivningen väntar inte längre på bekräftelse.
+                self._expect.pop(entity, None)
             return False
         await self.hass.services.async_call(domain, service, data, blocking=True)
         self.guard.record(key, now, wanted)
@@ -214,3 +221,10 @@ class FoxessModbusDriver(Driver):
             await self._store.async_save({"original_current": self._original_current})
         await self._set_number("max_discharge_current", self.e.max_discharge_current,
                                amps, tolerance=0.5)
+
+
+def _close(current: object, wanted: object, tolerance: float) -> bool:
+    try:
+        return abs(float(current) - float(wanted)) <= max(tolerance, 1e-9)
+    except (TypeError, ValueError):
+        return str(current) == str(wanted)

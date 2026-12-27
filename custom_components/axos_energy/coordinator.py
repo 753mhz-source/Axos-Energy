@@ -1195,18 +1195,27 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 mode, ev_now = req
                 ctl_now = getattr(self, "ev_current", None)
                 sw = self.hass.states.get(ctl_now.switch_entity) if ctl_now is not None and ctl_now.switch_entity else None
-                if mode == "off" and ((sw is None or sw.state != "off") or (ev_now is not None and ev_now > 0.3)):
-                    # Stoppet är inte bekräftat (brytaren är på, okänd eller otillgänglig, eller mätaren visar att
-                    # bilen laddar): strömmen hålls nere som om bilen laddade, aldrig full ström.
+                # Ett stopp är bekräftat först när brytaren visar av OCH antingen bilens effektmätare visar att den
+                # inte laddar, eller brytaren har visat av i två minuter (då syns en bil som ändå laddar i husets
+                # mätning). En integration som visar "av" innan laddboxen faktiskt stannat räknas alltså inte som bevis.
+                if sw is not None and sw.state == "off":
+                    self._ev_off_since = getattr(self, "_ev_off_since", None) or now
+                else:
+                    self._ev_off_since = None
+                off_since = getattr(self, "_ev_off_since", None)
+                stop_ok = sw is not None and sw.state == "off" and not (ev_now is not None and ev_now > 0.3) and (
+                    ev_now is not None or (off_since is not None and (now - off_since).total_seconds() >= 120))
+                self._ev_stop_confirmed = stop_ok
+                if mode == "off" and not stop_ok:
+                    # Stoppet är inte bekräftat: strömmen hålls nere som om bilen laddade, aldrig full ström.
                     mode = "on"
                 req = (mode, ev_now)
                 if mode == "free":
-                    # Styr AXOS inte billaddningen alls (brytaren Styr billaddningen av) släpps strömmen också.
-                    # Bilen räknas som laddande tills det är bekräftat att den inte gör det (brytaren visar av och
-                    # mätaren visar ingen laddning): en bil som just ska börja drar 0 kW den första minuten.
-                    charging = self.ev_charger is not None and ((sw is None or sw.state != "off")
-                                                                or (ev_now is not None and ev_now > 0.3))
-                    await self._ev_current_tick(charging, ev_now, allow_pause=False)
+                    # Laddboxen är släppt (gammal plan eller inget att styra), men säkringen gäller alltid: bilen
+                    # räknas som laddande tills stoppet är bekräftat, och ryms inte ens minsta ström pausas den.
+                    # Styr AXOS inte billaddningen alls (brytaren Styr billaddningen av) släpps strömmen.
+                    charging = self.ev_charger is not None and not stop_ok
+                    await self._ev_current_tick(charging, ev_now, allow_pause=self.ev_charger is not None)
                 else:
                     await self._ev_current_tick(mode == "on", ev_now)
             except Exception as err:   # noqa: BLE001 - laddströmmen får aldrig störa resten
@@ -1215,7 +1224,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # marginal aldrig delas ut två gånger i samma minut. Det bilen redan drar syns i husets last och är redan med.
         ctl, ctrl = getattr(self, "ev_current", None), self.controller
         switch = self.hass.states.get(ctl.switch_entity) if ctl is not None and ctl.switch_entity else None
-        stopped = switch is not None and switch.state == "off" and not (req and req[1] is not None and req[1] > 0.3)
+        stopped = bool(getattr(self, "_ev_stop_confirmed", False)) and switch is not None and switch.state == "off"
         if ctl is not None and ctrl is not None and req and not stopped:
             # Bilens tillkommande ström per fas (det som inte redan syns i mätningen) reserveras tills stoppet är
             # bekräftat, även under en säkringspaus som laddboxen inte lytt. En bil på en fas kan ligga på den mest

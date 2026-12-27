@@ -223,3 +223,17 @@ def test_nan_current_counts_as_unknown():
     hass.services.shown["number.box"] = "nan"
     c.sent = 6
     assert c.actual() is None and c.assumed_a() == 16
+
+
+async def test_a_lowering_keeps_the_old_current_reserved_for_two_minutes(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from custom_components.axos_energy import ev_current
+    clock = [datetime(2027, 1, 1, tzinfo=timezone.utc)]
+    monkeypatch.setattr(ev_current.dt_util, "utcnow", lambda: clock[0])
+    hass = FakeHass()
+    hass.services.shown["number.box"] = "16"
+    c = EvCurrentControl(hass, switch_entity=None, current_entity="number.box", max_a=16)
+    await c.update(6, "säkringen")                      # Home Assistant visar 6 direkt
+    assert c.actual() == 6 and c.assumed_a() == 16      # men bilen kan fortfarande dra 16 A en stund
+    clock[0] += timedelta(seconds=121)
+    assert c.assumed_a() == 6

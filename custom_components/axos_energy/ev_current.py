@@ -66,6 +66,8 @@ class EvCurrentControl:
         self.release_pending = False       # full ström kunde inte sättas tillbaka: försök igen
         self.unconfirmed = 0               # skrivningar laddboxen inte visat (försöks igen)
         self.paused_switch = False         # AXOS slog av laddboxen själv för att säkringen inte räckte
+        self.lowered_from: float | None = None   # strömmen före senaste sänkningen (reserveras en stund)
+        self.lowered_at: datetime | None = None
 
     def mode(self) -> str | None:
         if self.current_entity:
@@ -76,7 +78,18 @@ class EvCurrentControl:
                 return "easee"
         return None
 
+    LOWER_HOLD_S = 120     # så länge den tidigare, högre strömmen reserveras efter en sänkning
+
     async def _write(self, amps: int) -> None:
+        before = self.actual()
+        before = max(x for x in (before, self.sent, 0.0) if x is not None)
+        if amps < before:
+            # En sänkning syns i Home Assistant innan laddboxen och bilen hunnit följa (ofta 10–30 s). Den
+            # tidigare strömmen reserveras i budgeten tills husets mätning hunnit visa den nya.
+            self.lowered_from, self.lowered_at = before, dt_util.utcnow()
+        await self._write_now(amps)
+
+    async def _write_now(self, amps: int) -> None:
         mode = self.mode()
         if mode == "easee":
             device = er.async_get(self.hass).async_get(self.switch_entity).device_id
@@ -108,10 +121,15 @@ class EvCurrentControl:
         än AXOS skrev gäller det den visar. Går den inte att läsa räknas laddboxens största ström (försiktigt)."""
         actual = self.actual()
         if self.mode() == "entity":
-            if actual is None:
-                return max(self.max_a, float(self.sent or 0))
-            return max(actual, float(self.sent or 0))
-        return float(self.sent) if self.sent is not None else self.max_a
+            base = max(self.max_a, float(self.sent or 0)) if actual is None else max(actual, float(self.sent or 0))
+        else:
+            base = float(self.sent) if self.sent is not None else self.max_a
+        if self.lowered_at is not None and self.lowered_from is not None:
+            if (dt_util.utcnow() - self.lowered_at).total_seconds() < self.LOWER_HOLD_S:
+                base = max(base, self.lowered_from)
+            else:
+                self.lowered_from = self.lowered_at = None
+        return base
 
     async def update(self, amps: int, reason: str) -> None:
         self.reason = reason

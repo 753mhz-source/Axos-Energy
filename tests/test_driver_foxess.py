@@ -138,3 +138,28 @@ async def test_release_goes_through_right_after_a_write(hass, calls):
     calls.clear()
     await d.release()                                     # släpp: går alltid igenom (här redan rätt läge)
     assert all(c[0] != E["mode"] or c[1] == "Self Use" for c in calls)
+
+
+async def test_a_superseded_floor_does_not_block_the_release_confirmation(hass, calls):
+    """3.6.6: ett golv från ett hålläge som växelriktaren aldrig visade, följt av ett släpp till lägsta nivån som redan
+    står där, får inte hänga kvar som obekräftat (förut berodde det på klockslaget om släppet räknades som klart)."""
+    d = make(hass)
+    hass.services.async_remove("number", "set_value")
+
+    async def ignored(call: ServiceCall):
+        calls.append((call.data["entity_id"], call.data["value"]))     # växelriktaren tar inte emot golvet
+    hass.services.async_register("number", "set_value", ignored)
+    await d.hold(50)
+    assert E["soc"] in d._expect
+    await d.release()                                                  # golvet står redan på 10: inget att skriva
+    assert E["soc"] not in d._expect
+
+
+async def test_an_echo_of_the_same_write_is_never_taken_as_confirmation(hass, calls):
+    d = make(hass)
+    await d.grid_charge(4.0)
+    hass.states.async_set(E["mode"], "Force Charge", hass.states.get(E["mode"]).attributes)
+    await d.release()                                                  # Self Use skrivs: väntar på bekräftelse
+    assert E["mode"] in d._expect
+    await d.release()                                                  # samma värde igen: inget eko räknas som klart
+    assert E["mode"] in d._expect or hass.states.get(E["mode"]).state == "Self Use"

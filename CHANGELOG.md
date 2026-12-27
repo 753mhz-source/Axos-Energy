@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.6 (2026-12-27)
+
+Rättningar efter ett fristående test av gamla planer och fördröjd återkoppling (5 nya tester: 2 godkända före, 5 efter).
+
+- **Säkringsskyddet gäller alltid, även utan giltig plan.** Laddar bilen på egen hand (gammal plan, eller AXOS har släppt laddboxen) och minsta ström inte längre ryms, pausar AXOS laddningen. Förut sänktes den bara till minsta ström.
+- **Det Home Assistant visar räknas inte som bevis på att laddboxen redan följt.** Efter en sänkning reserveras den tidigare strömmen i budgeten i två minuter, tills husets mätning hunnit visa den nya. Ett stopp räknas som bekräftat först när brytaren visar av och antingen bilens effektmätare visar att den inte laddar, eller brytaren har visat av i två minuter.
+- **FoxESS:** ett golv från ett hålläge som växelriktaren aldrig visade hängde kvar som obekräftat efter ett släpp när lägsta nivån redan stod rätt. Släppet kunde då se ut att aldrig bli klart (hittat av ett av våra egna tester, som bara slog fel vid vissa klockslag). Ett eko av samma skrivning räknas fortfarande aldrig som bekräftelse.
+
 ## 3.6.5 (2026-12-27)
 
 Rättningar efter ett fristående test av bekräftelser och laddning på egen hand (6 nya tester: 1 godkänt före, 6 efter).
