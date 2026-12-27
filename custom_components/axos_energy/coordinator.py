@@ -251,6 +251,18 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 hist[ms] = round(float(slot["buy_price_sek_kwh"]), 4)
             except (KeyError, TypeError, ValueError):
                 continue
+        # Kvartar som planen inte har (det som redan passerat i dag, till exempel efter en omstart): samma köppris
+        # räknat ur spotpriset med samma avgifter som planen använder.
+        spot = getattr(self, "_spot_quarters", None) or {}
+        if spot:
+            try:
+                cfg = {**planner.DEFAULTS, **self._planner_cfg()}
+                for row in [*(spot.get("today") or []), *(spot.get("tomorrow") or [])]:
+                    ms = int(datetime.fromisoformat(str(row["start"])).timestamp() * 1000)
+                    if ms not in hist:
+                        hist[ms] = round(planner.buy_price(float(row["value"]), cfg), 4)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                pass
         start = dt_util.start_of_local_day() - timedelta(days=1)
         cut = int(start.timestamp() * 1000)
         for ms in [k for k in hist if k < cut]:
@@ -1504,6 +1516,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if core_nordpool_entry(self.hass, conf[CONF_PRICE_ENTITY]):
                 prices = await self._core_prices.get(conf[CONF_PRICE_ENTITY], float(conf.get("vat_multiplier", 1.25)), now)
             live = build_live_input(self.hass, conf, prices)
+            self._spot_quarters = live.get("prices") or {}      # hela dygnets priser (även det som redan passerat)
             live["ev"] = self.ev_request(now)
             peak_rules = PeakRules.from_conf(conf)
             if peak_rules.enabled:

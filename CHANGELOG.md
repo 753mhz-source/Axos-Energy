@@ -8,6 +8,10 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.8.2 (2026-12-27)
+
+- **Elpriset visar hela dygnet direkt.** Diagrammen med elpriset började vid den kvart då AXOS startade (efter en uppdatering eller omstart syntes inget före "nu"). Nu fylls dygnets tidigare kvartar i med samma fulla köppris (spotpris och dina avgifter) som planen räknar med.
+
 ## 3.8.1 (2026-12-27)
 
 Rättningar efter ett fristående test av energiräkningen och dashboarden (24 nya tester: 12 godkända före, 24 efter) och de fyra kvarvarande fynden om inlärning (13 tester: 9 före, 13 efter).
