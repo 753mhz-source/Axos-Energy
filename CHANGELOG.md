@@ -8,6 +8,23 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.8.1 (2026-12-27)
+
+Rättningar efter ett fristående test av energiräkningen och dashboarden (24 nya tester: 12 godkända före, 24 efter) och de fyra kvarvarande fynden om inlärning (13 tester: 9 före, 13 efter).
+
+- **Energin delas vid midnatt och vid kvartsskiften.** En mätning som går över midnatt delas mellan dygnen (och månaderna), och delen före ett kvartsskifte kostar det pris som gällde då.
+- **Snittpriset sänks inte av köp utan känt pris.** Snittpriset räknas bara på el som köptes medan priset var känt, och AXOS vet hur stor del det gäller.
+- **Mätfel bokförs inte.** En effekt över 150 kW (samma gräns som AXOS övriga mätningar) räknas inte som energi.
+- **Nätet gissas inte när solsensorn saknar värde.** Utan egen nätmätare räknas nätet ur balansen bara när solen går att läsa.
+- **En nätmätare som visar köp används direkt.** Visar den inställda mätaren köp gäller det, även innan den någon gång visat försäljning.
+- **Batteriets tecken används först efter tre samstämmiga observationer**, och varje observation kräver tio minuters sammanhängande mätning (inte två mätningar med ett glapp emellan).
+- **Den valda växelriktaren används för laddning/urladdning och köp/sälj-sensorerna.** Finns flera växelriktare och ingen är vald gissar AXOS inte.
+- **Dashboarden följer omdöpta entiteter överallt**, även billaddningens reglage och strömbrytarna för vad som syns (26 namn var inskrivna förut).
+- **zh-TW och zh-HK** ger traditionell kinesiska, **zh-CN** förenklad.
+- **En vald dag och Idag visar samma kostnad** för samma dygn: dagarna justeras för batteriets nivå på samma sätt som perioderna.
+- **Inlärning:** nollor medan batteriet inte laddade alls lärs inte in som att batteriet bromsar, och gamla mätningar av laddfarten försvinner efter 14 dagar även när inga nya kommer.
+- **Laddströmmen:** flera sänkningar i rad behåller den första, högre strömmen i budgeten i två minuter, och den första sänkningen utan återläsning (Easee) räknar med laddboxens största ström.
+
 ## 3.8.0 (2026-12-27)
 
 - **Dashboarden behöver inget från HACS längre.** AXOS har egna kort som ritar exakt samma dashboard: `axos-tile-card` (rutorna), `axos-graph-card` (diagrammen) och `axos-style-card` (ramen på Home Assistants egna kort). button-card, apexcharts-card och card-mod behövs inte. Har du dem installerade gör det inget.

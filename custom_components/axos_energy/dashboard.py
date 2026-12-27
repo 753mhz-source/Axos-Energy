@@ -180,6 +180,7 @@ def _axos_ids(hass: HomeAssistant, conf: dict[str, Any]) -> dict[str, str]:
     for suffix, entity_id in by_suffix.items():
         if suffix.startswith("flow_"):
             ids["AXT_F_" + suffix[5:]] = entity_id
+        ids["AXT_U_" + suffix] = entity_id      # alla AXOS egna entiteter, även om kunden döpt om dem
     # FoxESS arbetsläge och lägsta nivå visas om de finns (annars visar kortet –).
     for token, name in (("AXT_INV_MODE", "select.foxess_modbus_work_mode"),
                         ("AXT_INV_MINSOC", "number.foxess_modbus_min_soc_on_grid")):

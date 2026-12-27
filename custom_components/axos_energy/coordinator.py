@@ -181,7 +181,19 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Växelriktare som har separata sensorer för laddning/urladdning och köp/sälj (till exempel FoxESS:
         battery_charge och battery_discharge, grid_consumption och feed_in). Båda i paret ska ha samma början och
         visa effekt (W eller kW). Då behövs ingen gissning om tecken."""
+        from homeassistant.helpers import entity_registry as er
+        wanted = (self.conf or {}).get("brand_device") or None     # växelriktaren som kunden valde
+        try:
+            reg = er.async_get(self.hass)
+        except Exception:   # noqa: BLE001 - utan register: ingen enhet att jämföra med
+            reg = None
+
+        def device(eid: str) -> str | None:
+            entry = reg.async_get(eid) if reg is not None else None
+            return getattr(entry, "device_id", None)
+
         def pair(first: str, second: str) -> tuple[str, str] | None:
+            found = []
             for st in self.hass.states.async_all("sensor"):
                 eid = st.entity_id
                 unit = str(st.attributes.get("unit_of_measurement") or "").lower()
@@ -189,8 +201,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     other = eid[: -len(first)] + second
                     o = self.hass.states.get(other)
                     if o is not None and str(o.attributes.get("unit_of_measurement") or "").lower() in ("w", "kw"):
-                        return eid, other
-            return None
+                        found.append((eid, other))
+            if wanted:
+                # Bara den valda växelriktarens sensorer (aldrig en annans).
+                mine = [p for p in found if device(p[0]) == wanted]
+                return mine[0] if mine else None
+            return found[0] if len(found) == 1 else None      # flera växelriktare och ingen vald: gissa inte
         return {"battery": pair("battery_charge", "battery_discharge"), "grid": pair("grid_consumption", "feed_in")}
 
     def month_summary(self) -> dict[str, Any]:
@@ -200,6 +216,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         out = {}
         for month, m in self.energy.all_months().items():
             imp, buy, sell = m.get("import_kwh", 0.0), m.get("buy_sek", 0.0), m.get("sell_sek", 0.0)
+            priced = m.get("import_priced_kwh", imp)     # bara köp med känt pris räknas i snittpriset
             saving = None
             month_days = [d for k, d in days.items() if k.startswith(month)]
             if month_days:
@@ -211,7 +228,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     return tot
                 saving = round(net("self_use") - net("axos"), 2)
             out[month] = {
-                "measured_hours": m.get("hours", 0.0), "avg_paid_sek_kwh": round(buy / imp, 3) if imp > 0.05 else None,
+                "measured_hours": m.get("hours", 0.0), "avg_paid_sek_kwh": round(buy / priced, 3) if priced > 0.05 else None,
                 "net_cost_sek": round(buy - sell, 2), "saving_vs_self_use_sek": saving,
                 "import_kwh": round(imp, 2), "export_kwh": round(m.get("export_kwh", 0.0), 2),
                 "sell_revenue_sek": round(sell, 2), "solar_kwh": round(m.get("solar_kwh", 0.0), 2),
@@ -269,8 +286,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             g = _kw(hass, conf.get(CONF_PEAK_GRID_ENTITY))
             if g is not None and g < -0.05:
                 self._grid_signed = True
-            if g is not None and (self._grid_signed or battery is None):
+            # En mätare som visar köp är alltid rätt när den visar köp. Visar den noll kan det vara en mätare som bara
+            # räknar köp medan huset säljer: då används balansen, tills mätaren en gång visat försäljning (minus).
+            if g is not None and (self._grid_signed or battery is None or g > 0.05):
                 grid = g
+        # Saknar den inställda solsensorn värde går nätet inte att räkna ut ur balansen (solen kan vara vad som helst).
+        solar_missing = bool(conf.get(CONF_SOLAR_ENTITY)) and solar is None
         ev = _kw(hass, conf.get(CONF_EV_ENTITY)) if conf.get(CONF_EV_ENTITY) else None
         self.energy.ev_kw = max(0.0, ev) if ev is not None else None
         from .controller import current_decision
@@ -278,7 +299,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         buy, sell = decision.get("buy_price_sek_kwh"), decision.get("sell_price_sek_kwh")
         self.energy.feed(dt_util.as_local(now), solar_kw=solar, load_kw=load, battery_kw=battery, grid_kw=grid,
                          buy_price=float(buy) if buy is not None else None,
-                         sell_price=float(sell) if sell is not None else None)
+                         sell_price=float(sell) if sell is not None else None, infer_grid=not solar_missing)
         await self.async_save_energy()
         self.async_update_listeners()
 

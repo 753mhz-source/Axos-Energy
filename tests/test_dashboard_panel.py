@@ -98,7 +98,9 @@ def test_sensor_names_used_by_the_full_dashboard_all_exist():
     from custom_components.axos_energy.sensor import FLOW_SENSORS
     tokens = set(re.findall(r"AXT_[A-Za-z0-9_]+", FULL_TEMPLATE.read_text(encoding="utf-8")))
     known = set(UNIQUE) | {"AXT_F_" + k for k, *_ in FLOW_SENSORS} | {"AXT_SOC", "AXT_WEATHER", "AXT_INV_MODE", "AXT_INV_MINSOC"}
-    assert tokens <= known, tokens - known
+    # AXT_U_<ändelse>: AXOS egna entiteter, slagna upp på unique_id (finns de inte visar kortet –).
+    assert {t for t in tokens if not t.startswith("AXT_U_")} <= known, tokens - known
+    assert "AXT_U_control" in tokens and "AXT_U_show_ev" in tokens
 
 
 async def test_full_dashboard_in_a_real_home_assistant_without_any_add_ons(hass):
@@ -125,3 +127,15 @@ async def test_full_dashboard_in_a_real_home_assistant_without_any_add_ons(hass)
     assert "sensor.axos_solproduktion_idag" in text and "sensor.axos_elpris" in text and "select.axos_period" in text
     assert hass.states.get("select.axos_period").state == "Idag"
     assert hass.states.get("sensor.axos_elpris") is not None
+
+
+def test_renamed_axos_entities_are_used_everywhere_and_regional_chinese_works():
+    import re
+    from custom_components.axos_energy.dashboard import FULL_TEMPLATE, build_full_config
+    from custom_components.axos_energy.i18n import dashboard_phrases
+    src = FULL_TEMPLATE.read_text(encoding="utf-8")
+    ids = {k: "sensor.renamed_" + k.lower() for k in set(re.findall(r"AXT_[A-Za-z0-9_]+", src))}
+    text = json.dumps(build_full_config({"soc_entity": "sensor.soc"}, ids, "weather.home"), ensure_ascii=False)
+    left = set(re.findall(r"(?:sensor|switch|number|select|binary_sensor|datetime|time)\.axos_[a-z0-9_]+", text)) - {"sensor.axos_saknas"}
+    assert not left, left
+    assert dashboard_phrases("zh-TW") == dashboard_phrases("zh-Hant") != dashboard_phrases("en")

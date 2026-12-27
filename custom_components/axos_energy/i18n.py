@@ -29,6 +29,16 @@ def dashboard_phrases(language: str | None) -> dict[str, str] | None:
     lang = str(language or "sv")
     if lang.lower().startswith("sv"):
         return None
+    # Regionala koder: zh-TW/zh-HK → traditionell kinesiska, zh-CN/zh-SG → förenklad, no → bokmål, sr-* latin.
+    low = lang.replace("_", "-").lower()
+    alias = {"zh-tw": "zh-Hant", "zh-hk": "zh-Hant", "zh-mo": "zh-Hant", "zh-cn": "zh-Hans", "zh-sg": "zh-Hans",
+             "zh": "zh-Hans", "no": "nb", "pt-pt": "pt", "es-mx": "es-419", "es-ar": "es-419", "en-us": "en"}
+    if low in alias:
+        lang = alias[low]
+    elif low.startswith("zh-hant"):
+        lang = "zh-Hant"
+    elif low.startswith("zh-hans"):
+        lang = "zh-Hans"
     for candidate in (lang, lang.split("-")[0], "en"):
         book = _load(candidate)
         if book:

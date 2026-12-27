@@ -28,9 +28,16 @@ class ChargeZones:
 
     def observe(self, now: datetime, commanded_kw: float, actual_kw: float | None, soc_pct: float | None,
                 efficiency: float = 0.95) -> None:
+        # Gamla observationer gäller i keep_days dagar, även för zoner som inte mätts på länge.
+        cutoff = now - timedelta(days=self.keep_days)
+        for i in self._samples:
+            if self._samples[i] and self._samples[i][0][0] < cutoff:
+                self._samples[i] = [s for s in self._samples[i] if s[0] >= cutoff]
         if actual_kw is None or soc_pct is None or commanded_kw < self.min_command_kw:
             return
         delivered = abs(actual_kw) / max(0.5, min(1.0, efficiency))     # samma skala som det AXOS begär
+        if delivered < max(0.2, commanded_kw * 0.1):
+            return      # batteriet laddade inte alls: kommandot verkade inte (inte att det bromsade), lär inget
         limited = delivered < commanded_kw * self.limited_ratio
         for i, (lo, hi, _) in enumerate(ZONES):
             if lo <= soc_pct < hi or (hi == 100.0 and soc_pct >= 100.0):

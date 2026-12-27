@@ -81,12 +81,20 @@ class EvCurrentControl:
     LOWER_HOLD_S = 120     # så länge den tidigare, högre strömmen reserveras efter en sänkning
 
     async def _write(self, amps: int) -> None:
-        before = self.actual()
-        before = max(x for x in (before, self.sent, 0.0) if x is not None)
-        if amps < before:
+        actual = self.actual()
+        if actual is None and self.sent is None:
+            before = float(self.max_a)       # inget skrivet och inget att läsa (t.ex. Easee): kan ladda med allt
+        else:
+            before = max(x for x in (actual, self.sent, 0.0) if x is not None)
+        now = dt_util.utcnow()
+        held = self.lowered_from if self.lowered_at is not None and self.lowered_from is not None and \
+            (now - self.lowered_at).total_seconds() < self.LOWER_HOLD_S else None
+        if held is not None and held >= before:
+            pass        # flera sänkningar i rad: den första, högre strömmen reserveras tills dess tid gått ut
+        elif amps < before:
             # En sänkning syns i Home Assistant innan laddboxen och bilen hunnit följa (ofta 10–30 s). Den
             # tidigare strömmen reserveras i budgeten tills husets mätning hunnit visa den nya.
-            self.lowered_from, self.lowered_at = before, dt_util.utcnow()
+            self.lowered_from, self.lowered_at = before, now
         await self._write_now(amps)
 
     async def _write_now(self, amps: int) -> None:

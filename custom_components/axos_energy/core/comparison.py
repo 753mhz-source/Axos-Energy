@@ -247,11 +247,16 @@ class ComparisonEngine:
                                      "from": keys[0] if keys else None, "cheapest": cheapest, "systems": rows}
         # Per dag (de senaste RECENT_DAYS dagarna), kortfattat: köpt, sålt, slitage och nettokostnad per system.
         recent: dict[str, Any] = {}
+        # Fjärde värdet är justerat för batteriets nivå på samma sätt som perioderna ovan, så att en vald dag och
+        # "Idag" visar samma siffra för samma dygn.
         for k in sorted(days)[-RECENT_DAYS:]:
             row = {}
-            for name, tot in days[k].get("t", {}).items():
+            d = days[k]
+            stored = (d.get("buy_h", 0.0) / d["h"] if d.get("h") else 0.0) * p["discharge_eff"] * STORED_FACTOR
+            for name, tot in d.get("t", {}).items():
                 buy, sell, deg = (tot.get("buy_sek", 0.0), tot.get("sell_sek", 0.0), tot.get("deg_sek", 0.0))
-                row[name] = [round(buy, 2), round(sell, 2), round(deg, 2), round(buy - sell + deg, 2)]
+                adjusted = buy - sell + deg - tot.get("dsoc_pct", 0.0) / 100 * p["capacity_kwh"] * stored
+                row[name] = [round(buy, 2), round(sell, 2), round(deg, 2), round(adjusted, 2)]
             if row:
                 recent[k] = row
         out["days"] = recent

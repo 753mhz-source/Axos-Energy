@@ -58,3 +58,101 @@ def test_battery_sign_is_learned_from_the_battery_level():
     assert s.charge_positive is True and s.signed_discharge(3.0) == -3.0
     assert BatterySign.from_dict(s.to_dict()).charge_positive is True
     assert BatterySign().signed_discharge(3.0) is None    # okänt tecken: ingen gissning
+
+
+# --- 3.8.1: rättningar efter fristående test -------------------------------------------------------------------
+from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+
+def _feed(e, t, **kw):
+    d = dict(solar_kw=0.0, load_kw=4.0, battery_kw=0.0, buy_price=2.0, sell_price=0.5)
+    d.update(kw)
+    e.feed(t, **d)
+
+
+def test_interval_over_midnight_is_split_between_the_months():
+    from custom_components.axos_energy.core.energy_day import EnergyDay
+    e = EnergyDay()
+    t = _dt(2026, 6, 30, 23, 59, tzinfo=_tz.utc)
+    _feed(e, t, load_kw=6)
+    _feed(e, t + _td(minutes=2), load_kw=6)
+    assert abs(e.months["2026-06"]["import_kwh"] - 0.1) < 1e-9 and abs(e.this_month["import_kwh"] - 0.1) < 1e-9
+
+
+def test_part_before_a_quarter_change_costs_the_old_price():
+    from custom_components.axos_energy.core.energy_day import EnergyDay
+    e = EnergyDay()
+    t = _dt(2026, 6, 1, 12, 14, 30, tzinfo=_tz.utc)
+    _feed(e, t, load_kw=6, buy_price=1)
+    _feed(e, t + _td(minutes=1), load_kw=6, buy_price=3)
+    assert abs(e.today["buy_sek"] - 0.2) < 1e-9
+
+
+def test_unknown_price_does_not_lower_the_average_and_coverage_is_reported():
+    from custom_components.axos_energy.core.energy_day import EnergyDay
+    e = EnergyDay()
+    t = _dt(2026, 6, 1, 12, tzinfo=_tz.utc)
+    _feed(e, t, load_kw=6)
+    _feed(e, t + _td(minutes=1), load_kw=6)
+    _feed(e, t + _td(minutes=2), load_kw=6, buy_price=None)
+    assert abs(e.average_buy_price() - 2) < 1e-9 and abs(e.price_coverage() - 0.5) < 1e-9
+
+
+def test_impossible_power_is_not_booked():
+    from custom_components.axos_energy.core.energy_day import EnergyDay
+    e = EnergyDay()
+    t = _dt(2026, 6, 1, 12, tzinfo=_tz.utc)
+    _feed(e, t)
+    _feed(e, t + _td(minutes=1), load_kw=1500)
+    assert e.today["load_kwh"] == 0.0
+
+
+def test_grid_is_not_guessed_when_solar_is_missing():
+    from custom_components.axos_energy.core.energy_day import EnergyDay
+    e = EnergyDay()
+    t = _dt(2026, 6, 1, 12, tzinfo=_tz.utc)
+    _feed(e, t, solar_kw=None, infer_grid=False)
+    _feed(e, t + _td(minutes=1), solar_kw=None, infer_grid=False)
+    assert e.grid_kw is None and e.today["import_kwh"] == 0.0
+
+
+def test_battery_sign_needs_three_continuous_observations():
+    from custom_components.axos_energy.core.energy_day import BatterySign
+    s = BatterySign()
+    for i in range(11):
+        s.feed(1000 + i * 60, 2, 50 + i * 0.2)
+    assert s.votes == 1 and s.signed_discharge(2) is None         # en observation räcker inte
+    gap = BatterySign()
+    gap.feed(1000, 2, 50)
+    gap.feed(1600, 2, 52)                                          # tio minuters glapp: ingen observation
+    assert gap.votes == 0
+    for k in range(1, 3):
+        for i in range(11):
+            s.feed(1000 + k * 660 + i * 60, 2, 50 + i * 0.2)
+    assert s.votes == 3 and s.signed_discharge(2) == -2
+
+
+def test_old_charge_zones_expire_and_zero_readings_are_not_a_taper():
+    from custom_components.axos_energy.core.charge_zones import ChargeZones
+    t = _dt(2026, 6, 1, 12, tzinfo=_tz.utc)
+    z = ChargeZones()
+    for i in range(12):
+        z.observe(t + _td(minutes=i), 7.6, 0.0, 84)
+    assert z.zone_kw(0) is None
+    for i in range(12):
+        z.observe(t + _td(minutes=i), 7.6, 4.2 * 0.95, 84)
+    assert z.zone_kw(0) is not None
+    z.observe(t + _td(days=20), 7.6, 7.6 * 0.95, 50)
+    assert z.zone_kw(0) is None
+
+
+def test_selected_day_and_today_show_the_same_adjusted_cost():
+    from custom_components.axos_energy.core.comparison import ComparisonEngine, KEYS
+    t = _dt(2026, 6, 1, 12, tzinfo=_tz.utc)
+    row = dict.fromkeys(KEYS, 0.0)
+    row.update(buy_sek=10.0, dsoc_pct=25.0)
+    e = ComparisonEngine()
+    e.state["days"] = {t.strftime("%Y-%m-%d"): {"h": 1.0, "buy_h": 2.0, "hp": 0.0, "buy_hp": 0.0,
+                                                "t": {k: dict(row) for k in ("no_battery", "self_use", "axos")}, "tp": {}}}
+    s = e.summary(t, {"capacity_kwh": 16, "discharge_eff": 0.95}, False)
+    assert abs(s["days"][t.strftime("%Y-%m-%d")]["axos"][3] - s["windows"]["today"]["systems"]["axos"]["adjusted_net_cost_sek"]) < 0.01
