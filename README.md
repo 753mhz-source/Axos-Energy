@@ -2,429 +2,506 @@
 
 # AXOS Energy
 
-*English: [README_EN.md](README_EN.md) · Jämförelse med EMHASS: [docs/AXOS-vs-EMHASS.md](docs/AXOS-vs-EMHASS.md)*
+**English** · [Svenska](README.sv.md) · Comparison with EMHASS: [docs/AXOS-vs-EMHASS.md](docs/AXOS-vs-EMHASS.md)
 
-**Ett öppet energisystem för hemmet i Home Assistant.** AXOS tittar på elpriset, solprognosen och hur ditt hus förbrukar el, och styr hemmabatteriet så att du köper el när den är billig, använder din egen sol när den finns och säljer när det lönar sig. Sedan planerar den billaddningen så att bilen alltid hinner bli klar, på de billigaste timmarna och med husbatteriet orört.
+**An open home energy system for Home Assistant.** AXOS looks at electricity prices, the solar forecast and how your house uses power, and controls your home battery. It buys power when it is cheap, uses your own solar when it is there, and sells when it pays off. It also plans EV charging so the car is always ready in time, on the cheapest hours and without touching the home battery.
 
-Byggt av Joakim Höökvide. Öppen källkod (GPL-3.0) och gratis. Allt körs lokalt i din Home Assistant, och du behöver varken konto eller molntjänst hos oss. Byggt i Sverige och provat här (elområden SE1–SE4, Nord Pool och svenska avgifter). Från 4.0 läser AXOS också andra länders prisintegrationer, valuta och moms; se [Länder och priskällor](#länder-och-priskällor).
+Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs locally in your Home Assistant, with no account or cloud service from us. Built and tested in Sweden (bidding zones SE1–SE4, Nord Pool and Swedish fees). From 4.0, AXOS also reads other countries' price integrations, currency and VAT; see [Countries and price sources](#countries-and-price-sources).
 
-> **Status: tidig version.** Det mesta är testat mot simulerad hårdvara och låtsasenheter. Styrningen har provats på en riktig anläggning sedan december 2026. Exakt vad som är provat på riktiga anläggningar står i tabellen "Testat med". Börja i skuggläge (se nedan).
+> **Status: early release.** Most of it is tested against simulated hardware and mock devices. The optimizer has controlled a real battery since September 2026 (as AXOS since December 2026). Exactly what has been tried on real installations is listed under "Tested with". Start in shadow mode (see below).
 
-## Innehåll
+## Contents
 
-1. [Vad AXOS gör, i prioritetsordning](#vad-axos-gör-i-prioritetsordning)
-2. [Så fungerar det](#så-fungerar-det)
-3. [Krav](#krav)
-4. [Installation](#installation)
-5. [Första veckan: skuggläge](#första-veckan-kör-i-skuggläge)
-   - [Dashboard](#dashboard) och [Jämförelse med andra system](#jämförelse-med-andra-system-till-exempel-emhass)
-6. [Sol](#sol)
-7. [Batteriet](#batteriet)
-8. [Billaddning](#billaddning-i-detalj)
-   - [Effektavgift: kapa effekttoppar](#effektavgift-kapa-effekttoppar)
-9. [Säkerhet: vad som händer när något går fel](#säkerhet-vad-som-händer-när-något-går-fel)
-10. [Testat med och vad som stöds i dag](#testat-med)
-11. [Tester, diagnostik och bidrag](#tester-diagnostik-och-bidrag)
-12. [Vår princip om jämförelser](#vår-princip-om-jämförelser)
-13. [Licens och ansvar](#licens-och-ansvar)
+1. [What AXOS does, in order of priority](#what-axos-does-in-order-of-priority)
+2. [How it works](#how-it-works)
+3. [Requirements](#requirements)
+4. [Countries and price sources](#countries-and-price-sources)
+5. [Installation](#installation)
+6. [The first week: shadow mode](#the-first-week-run-in-shadow-mode)
+   - [Dashboard](#dashboard) and [Comparison with other systems](#comparison-with-other-systems-for-example-emhass)
+7. [Solar](#solar)
+8. [The battery](#the-battery)
+9. [Peak fee: shaving power peaks](#peak-fee-shaving-power-peaks)
+10. [Safety: what happens when something goes wrong](#safety-what-happens-when-something-goes-wrong)
+11. [Tested with and what is supported today](#tested-with)
+12. [EV charging in detail](#ev-charging-in-detail)
+13. [Tests, diagnostics and contributing](#tests-diagnostics-and-contributing)
+14. [Our principle on comparisons](#our-principle-on-comparisons)
+15. [License and liability](#license-and-liability)
 
-## Vad AXOS gör, i prioritetsordning
+## What AXOS does, in order of priority
 
-AXOS är byggt i tre led. Sol och batteri är kärnan, och bilen kommer ovanpå. Bilen planeras alltid efter de två första.
+AXOS is built in three layers. Solar and battery are the core, and the car comes on top. The car is always planned after the first two.
 
-### 1. Sol
+### 1. Solar
 
-- **Prognos för din anläggning.** Solprognosen kommer från Forecast.Solar, Open-Meteo eller medelvärdet av båda, med dina panelers lutning, riktning och effekt.
-- **AXOS lär sig dina paneler.** Den jämför prognosen med vad anläggningen faktiskt producerade (upp till ett år bakåt, nyare dagar väger tyngre) och rättar prognosen därefter. Stryper växelriktaren själv produktionen blir inlärningen lite försiktigare.
-- **Egen sol först.** Planen låter solen ladda batteriet och täcka huset i första hand. Hinner solen fylla batteriet, väntar AXOS in solen i stället för att köpa el.
-- **Sälj när det lönar sig.** Överskottet exporteras när försäljningspriset är bättre än att spara det. Dina avdrag och din nätnytta för såld el räknas in.
-- **Två källor, en reserv.** Har du valt båda solkällorna och en av dem slutar svara, använder AXOS den andra. Kommer ingen prognos alls planerar AXOS försiktigt, som om solen inte skiner.
+- **A forecast for your installation.** The solar forecast comes from Forecast.Solar, Open-Meteo or the average of both, using your panels' tilt, direction and power.
+- **AXOS learns your panels.** It compares the forecast with what the installation actually produced (up to a year back, with recent days weighing more) and corrects the forecast accordingly. If the inverter curtails production itself, learning becomes a little more cautious.
+- **Own solar first.** The plan lets solar charge the battery and cover the house first. If the sun will fill the battery, AXOS waits for it instead of buying power.
+- **Sell when it pays off.** Surplus is exported when the sell price beats storing it. Your deductions and grid benefit for sold power are included.
+- **Two sources, one backup.** If you choose both solar sources and one stops responding, AXOS uses the other. With no forecast at all, AXOS plans cautiously, as if the sun does not shine.
 
-### 2. Batteriet
+### 2. The battery
 
-- **En plan för varje kvart.** AXOS räknar ut vad batteriet ska göra under varje 15-minutersperiod så långt framåt som priserna är kända (normalt till i morgon kväll när morgondagens priser kommit). Det är en optimering: planen ger lägsta totala kostnad med den solprognos, den förbrukningsprognos och de priser som finns just nu. Planen räknas om var 15:e minut från batteriets faktiska nivå, så den rättar sig själv om något går annorlunda än väntat.
-- **Fyra lägen.** Normalläge (batteriet täcker huset), håll nivån (spara batteriet till dyrare timmar), ladda från nätet när elen är billig, och sälj till nätet när det lönar sig.
-- **Riktiga priser.** Planen räknar med hela elpriset: spotpriset från din prisintegration, moms, elhandelsavgift, nätets överföringsavgift och energiskatt, och för såld el dina avdrag och din nätnytta. Din faktura avgör vad som är rätt: [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md) hjälper dig läsa ut siffrorna.
-- **Slitage och förluster räknas in.** Varje kWh som går genom batteriet kostar slitage (förvalt 0,25 kr per kWh åt varje håll) och förlorar lite energi i laddning och urladdning. AXOS laddar och laddar ur när vinsten är större än slitage och förluster tillsammans. Verkningsgraden mäter AXOS själv ur batteriets energiräknare (se tabellen under [Första veckan](#första-veckan-kör-i-skuggläge)). Tills den är uppmätt räknar planen med 95 % in och 95 % ut.
-- **Förbrukningsprognos.** AXOS läser husets historik ur Home Assistant och bygger en prognos efter klockslag, veckodag och kalender. Har huset ännu ingen historik räknar AXOS med nuvarande förbrukning.
-- **Lugn styrning.** Korta växlingar på under 30 minuter jämnas ut, så att växelriktaren får arbeta i lugna block. En ensam dyr kvart där urladdning verkligen lönar sig behålls. AXOS skriver till växelriktaren bara när något ska ändras.
-- **Effekttoppar kapas** (valfritt). Har ditt nätbolag en effektavgift håller AXOS koll på månadens toppar, låter batteriet täcka huset när det annars blir en ny dyr topp och lägger nätladdning och billaddning så att de inte skapar nya toppar. Se [Effektavgift](#effektavgift-kapa-effekttoppar).
-- **Säkringen skyddas.** Planen håller nätladdningen inom huvudsäkringen, och belastningsskyddet följer husets verkliga last (per fas om elmätarens strömsensorer finns) och sänker laddningen direkt om till exempel bastun slås på.
-- **AXOS lär sig batteriet.** Verklig kapacitet mäts ur energiräknare och batterinivå och följer batteriets åldrande. AXOS skiljer vinterkyla från slitage. Faller kapaciteten onormalt snabbt får du en varning. Verklig maxeffekt hittas genom att AXOS försiktigt provar uppåt och sänker direkt om batteriet levererar mindre. Det sker när AXOS styr (se [Vad AXOS lär sig](#vad-axos-lär-sig-i-skuggläge-och-när-den-styr)).
-- **Nattlås och tysta timmar.** Du kan låsa batteriet under vissa timmar, till exempel natten, så att det bara laddas ur utanför dem.
-- **Batterityp.** Välj LFP, annat litium eller vet inte. AXOS varnar om den högsta nivån du valt passar dåligt för typen.
+- **A plan for every quarter hour.** AXOS works out what the battery should do in every 15-minute period as far ahead as prices are known (normally until tomorrow evening once tomorrow's prices are out). It is an optimization: the plan gives the lowest total cost with the solar forecast, the consumption forecast and the prices available right now. The plan is recalculated every 15 minutes from the battery's actual level, so it corrects itself when things go differently than expected.
+- **Four modes.** Normal (the battery covers the house), hold (save the battery for more expensive hours), charge from the grid when power is cheap, and sell to the grid when it pays off.
+- **Real prices.** The plan uses the full electricity price: the spot price from your price integration, VAT, retailer fee, grid transfer fee and energy tax, and for sold power your deductions and grid benefit. Your bill decides what is right: [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md) (Swedish) helps you read out the numbers.
+- **Wear and losses are included.** Every kWh through the battery costs wear (default 0.25 SEK per kWh each way, converted to your currency) and loses a little energy in charging and discharging. AXOS charges and discharges when the gain is larger than wear and losses together. AXOS measures efficiency itself from the battery's energy counters (see the table under [The first week](#the-first-week-run-in-shadow-mode)). Until it is measured, the plan uses 95 % in and 95 % out.
+- **Consumption forecast.** AXOS reads the house's history from Home Assistant and builds a forecast by time of day, weekday and calendar, always in your Home Assistant time zone. If the house has no history yet, AXOS uses the current consumption.
+- **Calm control.** Short switches under 30 minutes are smoothed out, so the inverter works in calm blocks. A single expensive quarter where discharging really pays off is kept. AXOS only writes to the inverter when something should change.
+- **Power peaks are shaved** (optional). If your grid company has a peak fee, AXOS tracks the month's peaks, lets the battery cover the house when a new expensive peak would otherwise occur, and places grid and EV charging so they do not create new peaks. See [Peak fee](#peak-fee-shaving-power-peaks).
+- **The main fuse is protected.** The plan keeps grid charging within the main fuse, and the overload guard follows the house's real load (per phase if the meter's current sensors are available) and lowers charging immediately, for example when the sauna is switched on.
+- **AXOS learns the battery.** Real capacity is measured from energy counters and battery level and follows the battery's ageing. AXOS tells winter cold from wear. If capacity drops abnormally fast you get a warning. Real maximum power is found by carefully trying higher and lowering immediately if the battery delivers less. This happens when AXOS controls the battery (see [What AXOS learns](#what-axos-learns-in-shadow-mode-and-when-it-controls)).
+- **Night lock and quiet hours.** You can lock the battery during certain hours, for example at night, so it only discharges outside them.
+- **Battery type.** Choose LFP, other lithium or don't know. AXOS warns if your chosen maximum level suits the type poorly.
 
-### 3. Bilen
+### 3. The car
 
-Bilen planeras sist, och husbatteriet används till huset. Planen låter husbatteriet täcka husets egen last och laddar bilen från nät och sol. "Skydda batteriet när bilen laddas" fryser dessutom batteriet i realtid när bilen laddar vid sidan av planen, till exempel via laddboxens egen app.
+The car is planned last, and the home battery is used for the house. The plan lets the home battery cover the house's own load and charges the car from grid and solar. "Protect the battery while the car charges" also freezes the battery in real time when the car charges outside the plan, for example via the charger's own app.
 
-- Laddning på de billigaste kvartarna så att bilen är klar i tid, med marginal.
-- Mål i procent, klar-tid (egen på helger), engångsmål, miniminivå som laddas direkt oavsett pris, och "Ladda bilen direkt".
-- Formuläret förklarar sina invändningar om något går ihop dåligt, och en kryssruta döljer förklaringarna om billaddning när du läst dem.
-- Eget maxpris, tidsfönster, ett sammanhängande block (för bilar som vill ladda i ett svep), flera bilar på en laddbox, bara solöverskott, stopp vid målet och extra laddning när elen är nästan gratis.
-- Valfritt: AXOS ställer in laddströmmen så att bilen och husbatteriet tillsammans håller sig under huvudsäkringen och effektgränsen, per fas.
-- Bilen blir alltid laddad: vid minsta osäkerhet släpper AXOS laddboxen, och den laddar som den alltid gjort. Säkringen gäller ändå.
+- Charging on the cheapest quarters so the car is ready in time, with margin.
+- Target in percent, ready time (separate on weekends), one-off target, minimum level charged immediately regardless of price, and "Charge the car now".
+- The form explains its objections if something does not add up, and a checkbox hides the EV charging explanations once you have read them.
+- Your own maximum price, time window, one continuous block (for cars that prefer to charge in one go), several cars on one charger, solar surplus only, stop at target and extra charging when power is nearly free.
+- Optional: AXOS sets the charging current so the car and the home battery together stay below the main fuse and the peak limit, per phase.
+- The car always gets charged: at the slightest uncertainty AXOS releases the charger, and it charges as it always has. The fuse protection still applies.
 
-Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
+Details under [EV charging in detail](#ev-charging-in-detail).
 
-### Övrigt som AXOS gör
+### Other things AXOS does
 
-- **Hittar dina sensorer** själv i installationsguiden och frågar efter resten.
-- **Förklarar sig.** Planen, bilens status och eventuella problem syns som sensorer på AXOS-enheten, bland annat "Batteriplan", "Billaddning", "Billaddning problem", "Inlärda värden" och "Jämförelse".
-- **Varnar.** Notis i Home Assistant, och pushnotis till telefonen om du väljer en notifieringstjänst: när bilen riskerar att bli för lite laddad, när laddboxen försvann under en paus, när AXOS har släppt styrningen, när batteriets kapacitet avviker och när avgifterna ser fel ut (till exempel öre i stället för kronor).
-- **Kontrollerar dina inställningar.** Formuläret förklarar direkt om något verkar orimligt eller motsäger något annat.
-- **Diagnostik.** En fil du själv kan ladda ner och bifoga i ett ärende. Den innehåller bara sensorernas namn, enhet och typ.
+- **Finds your sensors** itself in the setup wizard and asks for the rest.
+- **Explains itself.** The plan, the car's status and any problems show up as sensors on the AXOS device, among them "Battery plan", "EV charging", "EV charging problem", "Learned values" and "Comparison".
+- **Warns.** A notification in Home Assistant, and a push to your phone if you choose a notify service: when the car risks being undercharged, when the charger disappeared during a pause, when AXOS has released control, when battery capacity deviates and when fees look wrong (for example cents instead of whole currency units).
+- **Checks your settings.** The form explains straight away if something seems unreasonable or contradicts something else.
+- **Diagnostics.** A file you download yourself and attach to an issue. It only contains the sensors' names, units and types.
 
-## Så fungerar det
+## How it works
 
-- Installation via Marketplace och en kort guide i Home Assistant. Integrationen ställs in i formulär.
-- AXOS startar i **skuggläge**: den planerar och visar planen, och styr först när du slår på "Styr batteriet". Vi rekommenderar skuggläge första veckan, och du kan slå på styrningen när du vill.
-- Planeringen är en optimering som löses lokalt i din Home Assistant (PuLP och HiGHS). Allt stannar hos dig.
-- Går något fel släpper AXOS styrningen, och växelriktaren går tillbaka till sitt vanliga läge.
-- Två lager: `core/` är ren Python (planerare, prognoser, inlärning) och kan testas för sig, och `drivers/` översätter planens beslut till en viss växelriktare. Se [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Installed via HACS and a short wizard in Home Assistant. The integration is configured in forms.
+- AXOS starts in **shadow mode**: it plans and shows the plan, and only controls once you switch on "Control the battery". We recommend shadow mode for the first week, and you can switch control on whenever you like.
+- Planning is an optimization solved locally in your Home Assistant (PuLP and HiGHS). Everything stays with you.
+- If something goes wrong, AXOS releases control and the inverter returns to its usual mode.
+- Two layers: `core/` is plain Python (planner, forecasts, learning) and can be tested on its own, and `drivers/` translates the plan's decisions to a given inverter. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Krav
+## Requirements
 
 - Home Assistant
-- En solprognos: Forecast.Solar (integration i Home Assistant) med dina panelers lutning, riktning och effekt, eller Open-Meteo som källa i AXOS egna inställningar. Med solprognos kan AXOS räkna med din egen sol.
-- Elpris från en prisintegration i Home Assistant. I Sverige: HACS-integrationen [custom-components/nordpool](https://github.com/custom-components/nordpool) eller den officiella [Nord Pool-integrationen](https://www.home-assistant.io/integrations/nordpool) (Tibber fungerar också). Andra länder: se [Länder och priskällor](#länder-och-priskällor). AXOS väljer själv den som passar ditt elområde.
-- En växelriktare som går att styra. FoxESS styrs via Modbus eller FoxESS Cloud (testat). Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen och GivEnergy finns som egna val i guiden men är inte provade på riktigt än, se [docs/MARKEN.md](docs/MARKEN.md). Andra märken väljer "Annan växelriktare" i guiden: har växelriktaren en väljare (select) för arbetsläge i Home Assistant, och gärna en laddeffekt och en lägsta nivå, kan AXOS styra den. Den vägen är ny och väntar på sitt första riktiga märke.
-- För billaddning (valfritt): en på/av-brytare för laddboxen, helst en effektsensor för laddboxen och bilens batterinivå.
+- A solar forecast: Forecast.Solar (integration in Home Assistant) with your panels' tilt, direction and power, or Open-Meteo as a source in AXOS's own settings. With a solar forecast, AXOS can count on your own solar.
+- Electricity prices from a price integration in Home Assistant. In Sweden: the HACS integration [custom-components/nordpool](https://github.com/custom-components/nordpool) or the official [Nord Pool integration](https://www.home-assistant.io/integrations/nordpool) (Tibber works too). Other countries: see [Countries and price sources](#countries-and-price-sources). AXOS picks the one that matches your bidding zone.
+- A controllable inverter. FoxESS is controlled via Modbus or FoxESS Cloud (tested). Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen and GivEnergy have their own choices in the wizard but have not been tried on real hardware yet; see [docs/MARKEN.md](docs/MARKEN.md) (Swedish). Other brands choose "Other inverter" in the wizard: if the inverter has a work-mode select in Home Assistant, and ideally a charge power and a minimum level, AXOS can control it. That path is new and waiting for its first real brand.
+- For EV charging (optional): an on/off switch for the charger, ideally a power sensor for the charger and the car's battery level.
 
+## Countries and price sources
 
-## Länder och priskällor
+AXOS asks as little as possible. From Home Assistant (Settings → System → General) it reads:
 
-AXOS frågar så lite som möjligt. Ur Home Assistant (Inställningar → System → Allmänt) läser den:
+- country and currency,
+- time zone,
+- your home's location, which gives the bidding zone (SE1–SE4, NO1–NO5, DK1/DK2, Italy's zones; one zone in other countries),
+- which price integrations are installed.
 
-- land och valuta,
-- tidszon,
-- hemmets position, som ger elområdet (SE1–SE4, NO1–NO5, DK1/DK2, Italiens zoner; ett område i övriga länder),
-- vilka prisintegrationer som är installerade.
+That turns into suggestions in the setup: the price source for your bidding zone, the VAT for your country and fee fields in your currency. You can change everything. Near a border between bidding zones the suggestion can be wrong. A price source for your zone wins over one that clearly belongs to another zone or currency.
 
-Det blir förslag i installationen: priskällan för ditt elområde, momsen för landet och avgiftsfält i din valuta. Du kan ändra allt. Nära en gräns mellan elområden kan förslaget bli fel. En priskälla för ditt område går före en som tydligt gäller ett annat område eller en annan valuta.
+**Energy tax** is only built in for Sweden (36.0 öre/kWh in 2026, 45 öre including VAT). North of the 64th parallel, where every municipality has a reduced rate, the reduced level is suggested (33 öre including VAT). Between 61.5 and 64 degrees the standard level is suggested with a reminder that it may be lower. In other countries, or if Home Assistant does not use Swedish kronor, the tax is not filled in. There it often depends on grid company and contract, and AXOS prefers not to guess. AXOS cannot see when a tax or fee changes. In the first week of January a notification therefore reminds you to check the values against the year's first bill. The Swedish figure is updated in new releases. The value you enter yourself always applies.
 
-**Energiskatten** finns bara inbyggd för Sverige (36,0 öre/kWh 2026, 45 öre med moms). Norr om 64:e breddgraden, där alla kommuner har nedsatt skatt, föreslås den nedsatta nivån (33 öre med moms). Mellan 61,5 och 64 grader föreslås den vanliga nivån med en påminnelse om att den kan vara lägre. I andra länder, eller om Home Assistant inte räknar i kronor, fylls skatten inte i. Den beror där ofta på nätbolag och avtal, och AXOS gissar hellre inte. AXOS kan inte själv se när en skatt eller avgift ändras. Den första veckan i januari kommer därför en notis som påminner om att kontrollera värdena mot årets första faktura. Den svenska siffran uppdateras i nya versioner. Det värde du själv skrivit in gäller alltid.
-
-| Priskälla | Länder | Vad AXOS läser | Pris som |
+| Price source | Countries | What AXOS reads | Price as |
 |---|---|---|---|
-| Nord Pool (officiell och HACS) | Norden, Baltikum, delar av Europa | tjänsten `get_prices_for_date` / attributet `raw_today` | spot (AXOS lägger på avgifter) |
-| Tibber | SE, NO, DE, NL | tjänsten `tibber.get_prices` | Tibbers totalpris med moms |
-| Energi Data Service | DK | attributet `raw_today` | med moms |
-| EPEX Spot | DE, AT, FR, BE, NL, GB | Market Price-sensorns `data` | spot utan moms |
-| ENTSO-E | hela Europa | `prices_today` / `prices_tomorrow` | spot utan moms |
-| EnergyZero, easyEnergy | NL | tjänsterna `get_energy_prices` / `get_energy_usage_prices` | spot utan moms |
-| Frank Energie | NL | marknadsprissensorns `prices` | spot utan moms |
-| OMIE (HACS och officiell) | ES, PT | `today_hours` / `tomorrow_hours`, eller tjänsten `omie.get_prices_for_date` | spot utan moms |
-| PVPC | ES | `price_00h` … | energipris utan moms |
-| Octopus Energy | GB | händelserna `*_current_day_rates` / `*_next_day_rates` | hela priset (inga avgifter läggs på) |
-| Amber Electric | AU | prognosen `forecasts`, säljpris från `feed_in` | hela priset |
+| Nord Pool (official and HACS) | Nordics, Baltics, parts of Europe | the `get_prices_for_date` action / the `raw_today` attribute | spot (AXOS adds fees) |
+| Tibber | SE, NO, DE, NL | the `tibber.get_prices` action | Tibber's total price incl. VAT |
+| Energi Data Service | DK | the `raw_today` attribute | incl. VAT |
+| EPEX Spot | DE, AT, FR, BE, NL, GB | the Market Price sensor's `data` | spot excl. VAT |
+| ENTSO-E | all of Europe | `prices_today` / `prices_tomorrow` | spot excl. VAT |
+| EnergyZero, easyEnergy | NL | the `get_energy_prices` / `get_energy_usage_prices` actions | spot excl. VAT |
+| Frank Energie | NL | the market price sensor's `prices` | spot excl. VAT |
+| OMIE (HACS and official) | ES, PT | `today_hours` / `tomorrow_hours`, or the `omie.get_prices_for_date` action | spot excl. VAT |
+| PVPC | ES | `price_00h` … | energy price excl. VAT |
+| Octopus Energy | GB | the `*_current_day_rates` / `*_next_day_rates` events | full price (no fees added) |
+| Amber Electric | AU | the `forecasts` attribute, sell price from `feed_in` | full price |
 
-Med "hela priset" lägger AXOS inte på några avgifter. Säljpriset tas från källans exportserie. Finns ingen räknas såld el som 0.
+With "full price", AXOS adds no fees. The sell price comes from the source's export series. If there is none, sold power counts as 0.
 
-Priskällans valuta måste vara samma som Home Assistants, eftersom avgifterna anges i den. Annars planerar AXOS inte och säger varför. Avgifterna sparas med valutan de skrevs in i. Byter du valuta i Home Assistant ber AXOS dig kontrollera och spara om avgifterna innan den planerar igen. Sparade kostnader nollas vid ett valutabyte i stället för att blandas.
+The price source's currency must match Home Assistant's, because fees are entered in it. Otherwise AXOS does not plan and says why. Fees are stored with the currency they were entered in. If you change currency in Home Assistant, AXOS asks you to check and re-save the fees before it plans again. Stored costs are reset on a currency change instead of being mixed.
 
-**Ärligt läge:** formaten är byggda efter varje integrations källkod och testade mot den, inte mot riktiga installationer i de länderna. I Sverige är Nord Pool provat på riktigt. Övriga källor behöver en användare som provar innan de kallas provade.
+**Honest status:** the formats are built from each integration's source code and tested against it, not against real installations in those countries. In Sweden, Nord Pool has been tried for real. The other sources need a user who tries them before they are called tested.
 
 ## Installation
 
-1. *Inställningar > Marketplace > Lägg till från länk* och skriv `753mhz-source/Axos-Energy` (typ: Integration). Installera AXOS Energy och starta om Home Assistant. Har du Home Assistant 2026.10 eller äldre lägger du i stället till `https://github.com/753mhz-source/Axos-Energy` som anpassat arkiv i HACS.
-2. *Inställningar > Enheter och tjänster > Lägg till integration > AXOS Energy* och följ guiden: växelriktare, sensorer, batteri, huvudsäkring, effektavgift och avgifter. Varje sida har högst fem frågor och visar hur många steg som är kvar. AXOS har gissat det mesta, så oftast kontrollerar du bara och trycker Skicka.
-3. Läs sista sidan i guiden ("Klart – läs detta"). Kör i skuggläge en vecka.
-4. Under *Konfigurera* finns en meny med korta avdelningar: avgifter, såld el och slitage, batteri, växelriktaren (bara för märken där flera kan finnas), huvudsäkring, effektavgift, sol, bil och laddbox, laddregler, tider, sol och billig el, laddström till laddboxen, fler bilar, jämförelse och notiser. Ändringarna sparas när du väljer *Spara och stäng*.
+1. In HACS, add `https://github.com/753mhz-source/Axos-Energy` as a custom repository (type: Integration), install AXOS Energy and restart Home Assistant. (Newer Home Assistant versions can also add it from *Settings > Marketplace > Add from link*.)
+2. *Settings > Devices & services > Add integration > AXOS Energy* and follow the wizard: inverter, sensors, battery, main fuse, peak fee and fees. Each page has at most five questions and shows how many steps remain. AXOS has guessed most of it, so usually you just check and press Submit.
+3. Read the last page of the wizard ("Done – read this"). Run in shadow mode for a week.
+4. Under *Configure* there is a menu with short sections: fees, sold power and wear, battery, inverter (only for brands where several can exist), main fuse, peak fee, solar, car and charger, charging rules, times, solar and cheap power, charging current, more cars, comparison and notifications. Changes are saved when you choose *Save and close*.
 
-Efter ett dygn kommer en notis, **Kontroll efter installationen**, som säger vad som ser rätt ut och vad du bör kontrollera. Guiden, Konfigurera och notiserna finns på svenska och engelska och följer språket i din Home Assistant-profil (övriga språk får engelska).
+After a day a notification, **Check after installation**, tells you what looks right and what you should check. The wizard, Configure and the notifications are available in Swedish and English and follow the language in your Home Assistant profile (other languages get English).
 
-Förvalen är försiktiga. Vill du läsa ut avgifterna ur din elfaktura finns en färdig hjälp i [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md).
+The defaults are cautious. If you want to read the fees from your electricity bill, there is a ready-made helper in [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md) (Swedish).
 
-### Kör du redan HEOS?
+## The first week: run in shadow mode
 
-AXOS är samma program som HEOS under nytt namn. Lägg till AXOS som vanligt, så hittar guiden din HEOS och frågar om den ska flytta inställningarna och allt HEOS har lärt sig. HEOS lämnas orört, så du kan alltid gå tillbaka. AXOS startar i skuggläge. Stäng av Styr batteriet i HEOS och slå på det i AXOS (AXOS vägrar så länge HEOS styr), byt `sensor.heos_...` mot `sensor.axos_...` i din dashboard, och ta bort HEOS när allt fungerar.
+The "Control the battery" switch is off when AXOS is installed. AXOS then plans and shows the plan, and the inverter behaves as usual. We recommend about a week like that: AXOS learns your house, your solar and your battery, and you can compare the plan with what actually happens. If you switch control on earlier, you get a reminder of the recommendation.
 
-## Första veckan: kör i skuggläge
+After a day you get a notification, **Check after installation**, that tells you what looks right and what to check: a battery level that never changes or lies outside 0–100 %, house power that is always 0 or seems to be in W although the unit says kW, solar in the middle of the night and missing electricity prices. It comes once.
 
-Brytaren "Styr batteriet" är av när AXOS installeras. Då planerar AXOS och visar planen, och växelriktaren sköter sig som vanligt. Vi rekommenderar ungefär en vecka så: AXOS lär sig ditt hus, din sol och ditt batteri, och du kan jämföra planen med vad som faktiskt händer. Slår du på styrningen tidigare får du en påminnelse om rekommendationen.
+### What AXOS learns in shadow mode, and when it controls
 
-Efter ett dygn får du en notis, **Kontroll efter installationen**, som säger vad som ser rätt ut och vad du bör kontrollera: batterinivån som aldrig ändras eller ligger utanför 0–100 %, husets effekt som alltid är 0 eller verkar vara i W fast enheten säger kW, sol mitt i natten och elpris som saknas. Den kommer en gång.
+This is the complete list, and it is tested (`tests/test_shadow_learning.py`):
 
-### Vad AXOS lär sig i skuggläge, och när den styr
-
-Det här är hela listan, och den testas (`tests/test_shadow_learning.py`):
-
-| Vad AXOS lär sig | I skuggläge (Styr batteriet av) | När AXOS styr |
+| What AXOS learns | In shadow mode (control off) | When AXOS controls |
 |---|---|---|
-| **Din förbrukning** (mönster efter klockslag och veckodag) | Ja. Läses ur Home Assistants egen statistik, även bakåt i tiden. | Ja, samma. |
-| **Solen** (prognos mot vad panelerna faktiskt gav) | Ja, med en solprognos och en sensor för solproduktion. | Ja, samma. |
-| **Batteriets kapacitet och hälsa** | Ja, med energiräknarna för laddat och urladdat samt batterinivån (AXOS hittar dem själv eller så pekar du ut dem). En mätning görs när nivån ändrats minst 20 procentenheter, vem som än styr batteriet. Efter tre mätningar använder planen det uppmätta värdet. | Ja, samma. |
-| **Bilens laddprofil** | Ja, med laddboxens effektsensor. AXOS ser vad bilen faktiskt drar. | Ja. Dessutom används den inlärda laddningströskeln i styrningen. |
-| **Batteriets maxeffekt** | Startvärdet gäller (det du skrev in eller det som hämtades). Maxeffekten mäts under nätladdningar som AXOS själv begär, och sådana sker när AXOS styr. `max_power_settled` står därför på `false` i skuggläge. | Ja. AXOS provar uppåt i steg om 5 % under nätladdningar, sänker direkt om batteriet levererar mindre, och provar uppåt igen efter en vecka. Efter en tydlig sänkning (till exempel en mycket kall natt med batteriet i ett kallt utrymme) provar AXOS igen redan nästa dygn, och sedan varje vecka. Planen räknar med den effekt batteriet bevisligen har levererat, så ett försök uppåt påverkar bara styrningen. AXOS räknar med att batteriet får lite mindre än det växelriktaren tar från nätet (omvandlingsförlusten, ofta 3–6 %) och lär sig den verkliga förlusten. |
-| **Verkningsgraden** (förluster vid laddning och urladdning) | Ja, ur energiräknarna, vem som än styr batteriet. AXOS väntar på ett helt varv (minst tre fjärdedelar av kapaciteten in och ut, och batterinivån tillbaka nära där den började) och räknar förlusten. Efter fem sådana varv, ofta 1–3 veckor, börjar planen använda det uppmätta värdet. Tills dess gäller 95 % in och 95 % ut. | Ja, samma. |
-| **Elpriserna** | Hämtas färska varje dag. | Samma. |
-| **Hur väl växelriktaren följer kommandona** | Visas när AXOS styr, eftersom det är då AXOS skickar kommandon. | Syns direkt: sensorerna visar vad AXOS bad om och vad växelriktaren gör, och AXOS larmar om växelriktaren slutar svara. |
+| **Your consumption** (patterns by time of day and weekday) | Yes. Read from Home Assistant's own statistics, also backwards in time. | Yes, the same. |
+| **Solar** (forecast against what the panels actually gave) | Yes, with a solar forecast and a sensor for solar production. | Yes, the same. |
+| **Battery capacity and health** | Yes, with the energy counters for charged and discharged energy plus the battery level (AXOS finds them itself or you point them out). A measurement is made when the level has changed at least 30 percentage points, or when several windows of at least 20 points in the same direction add up to 30 (so even a battery that only cycles between 40 and 60 % gets measured), whoever controls the battery. After three measurements the plan uses the measured value. | Yes, the same. |
+| **The car's charging profile** | Yes, with the charger's power sensor. AXOS sees what the car actually draws. | Yes. The learned charging threshold is also used in control. |
+| **The battery's maximum power** | The starting value applies (what you entered or what was fetched). Maximum power is measured during grid charges that AXOS requests itself, and those happen when AXOS controls. `max_power_settled` therefore stays `false` in shadow mode. | Yes. AXOS tries higher in 5 % steps during grid charges. If the plan does not want full power (common in a winter with flat prices), AXOS does a short test charge at most once a day, below 65 % and never with more energy than the plan wanted to buy in that block anyway. If charging is lowered by the peak fee or the fuse, nothing is learned. AXOS lowers immediately if the battery delivers less, and tries higher again after a week. After a clear drop (for example a very cold night with the battery in a cold space) AXOS tries again the next day, then weekly. The plan uses the power the battery has proven it delivers, so an attempt upwards only affects control. AXOS expects the battery to get a little less than the inverter takes from the grid (the conversion loss, often 3–6 %) and learns the real loss. |
+| **Efficiency** (losses when charging and discharging) | Yes, from the energy counters, whoever controls the battery. AXOS waits for a full cycle (at least three quarters of the capacity in and out, with the battery level back near where it started) and calculates the loss. After five such cycles, often 1–3 weeks, the plan starts using the measured value. Until then 95 % in and 95 % out applies. | Yes, the same. |
+| **Electricity prices** | Fetched fresh every day. | The same. |
+| **How well the inverter follows commands** | Shown when AXOS controls, because that is when AXOS sends commands. | Visible straight away: the sensors show what AXOS asked for and what the inverter does, and AXOS alerts if the inverter stops responding. |
 
-### Allt AXOS lär sig är synligt
+### Everything AXOS learns is visible
 
-Vår princip: **allt AXOS lär sig om din anläggning visas för dig.** Det finns på tre ställen:
+Our principle: **everything AXOS learns about your installation is shown to you.** It is in three places:
 
-1. **Dashboard-kortet "Vad AXOS har lärt sig om din anläggning"** visar varje värde i klartext, inklusive de enskilda mätningarna (de senaste fem av varje sort).
-2. **`sensor.axos_inlarda_varden`** har alla värden som attribut: batteriets kapacitet med varje mätning (tid, kWh, varmt eller kallt väder), verkningsgraden med varje mätning, maxeffekten (det planen räknar med, det batteriet senast klarade, omvandlingsförlusten och när nästa försök uppåt sker) och om den är uppmätt eller ett startvärde, bilens laddningar och profiler, solinlärningen (hur mycket AXOS rättar prognosen och hur säker den är), förbrukningsunderlaget och AXOS egen bokföring (vilka aviseringar som skickats). Sensorn visar de 20 senaste mätningarna av varje sort och alltid det totala antalet.
-3. **Filerna AXOS sparar** ligger i Home Assistants `.storage` och är vanlig läsbar text:
-   - `axos_energy_model_<id>`: batteriets kapacitet, verkningsgrad, maxeffekt, bilens laddningar och AXOS bokföring över aviseringar. Allt detta visas på sensorn ovan.
-   - `axos_solar_state.json`: solhistoriken (prognos mot verklig produktion, upp till ett år). Syns som antal, kvalitet och rättning på sensorn.
-   - `axos_energy_comparison_<id>`: jämförelsens räknare. Syns i jämförelsekortet och på `sensor.axos_jamforelse`.
-   - `axos_energy_ev_charger_<id>`: att AXOS har pausat laddboxen, så att den slås på igen efter en omstart.
-   - `axos_energy_driver_<id>`: växelriktarens ursprungliga urladdningsgräns, så att AXOS kan sätta tillbaka den.
-   - `axos_energy_feedback`: att installationsnotisen redan har visats.
+1. **The dashboard card "What AXOS has learned about your installation"** shows every value in plain text, including the individual measurements (the latest five of each kind).
+2. **`sensor.axos_inlarda_varden`** has all values as attributes:
+   - battery capacity with every measurement (time, kWh, warm or cold weather),
+   - efficiency with every measurement,
+   - maximum power: what the plan uses, what the battery last managed, the conversion loss, when the next attempt upwards happens and the latest test charge,
+   - whether maximum power is measured or a starting value,
+   - the car's charging sessions and profiles,
+   - solar learning (how much AXOS corrects the forecast and how confident it is),
+   - the consumption data,
+   - AXOS's own bookkeeping (which notifications have been sent).
 
-   Förbrukningen räknar AXOS fram från Home Assistants egen statistik varje gång, så den ligger kvar där den alltid legat.
+   The sensor shows the latest 20 measurements of each kind and always the total count.
+3. **The files AXOS saves** are in Home Assistant's `.storage` and are plain readable text:
+   - `axos_energy_model_<id>`: battery capacity, efficiency, maximum power, the car's charging sessions and AXOS's bookkeeping of notifications. All of it is shown on the sensor above.
+   - `axos_solar_state.json`: the solar history (forecast against real production, up to a year). Shown as count, quality and correction on the sensor.
+   - `axos_energy_comparison_<id>`: the comparison's counters. Shown in the comparison card and on `sensor.axos_jamforelse`.
+   - `axos_energy_ev_charger_<id>`: that AXOS has paused the charger, so it is switched back on after a restart.
+   - `axos_energy_driver_<id>`: the inverter's original discharge limit, so AXOS can restore it.
+   - `axos_energy_feedback`: that the installation notification has already been shown.
 
-Löftet testas: `tests/test_learned_visible.py` larmar om AXOS skulle spara en ny sorts inlärd data i modellfilen som sensorn inte visar.
+   AXOS calculates consumption from Home Assistant's own statistics every time, so it stays where it always was.
 
-Om verkningsgraden: det uppmätta värdet är vad räknarna visar, alltså **den verkliga förlusten för din ekonomi**, inklusive batteriets egen förbrukning. Den kan därför bli lite lägre än tillverkarens datablad, som mäter under idealiska förhållanden. AXOS sorterar bort fysiskt omöjliga mätningar och håller värdet som planen får inom tio procentenheter från 95 % per håll (högst 99,5 %). Kapacitetsmätningen och jämförelsen mellan system använder samma värde som planen, så att allt räknar likadant.
+The promise is tested: `tests/test_learned_visible.py` fails if AXOS would save a new kind of learned data in the model file that the sensor does not show.
 
-I praktiken: planen i skuggläge räknar med startvärdet för maxeffekten, så ett lågt startvärde ger en lite försiktigare plan. En vecka i skuggläge visar att planerna är rimliga. Hur din växelriktare reagerar ser du första gången du slår på styrningen, så gör det gärna dagtid och följ den första nätladdningen.
+About efficiency: the measured value is what the counters show, i.e. **the real loss for your economy**, including the battery's own consumption. It can therefore be a little lower than the manufacturer's data sheet, which measures under ideal conditions. AXOS discards physically impossible measurements and keeps the value the plan gets within ten percentage points of 95 % each way (at most 99.5 %). Capacity measurement and the comparison between systems use the same value as the plan, so everything calculates the same way.
+
+In practice: the plan in shadow mode uses the starting value for maximum power, so a low starting value gives a slightly more cautious plan. A week in shadow mode shows that the plans are reasonable. How your inverter reacts you see the first time you switch control on, so preferably do that in daytime and watch the first grid charge.
 
 ## Dashboard
 
-**AXOS i sidomenyn:** efter installationen finns "AXOS" i Home Assistants sidomeny: fem flikar (Live, Energi, Strategi, Styrning och Mer) med flytande meny längst ner, elpris med plan, batteri, ekonomi per dag, vecka, månad och år, strategijämförelse, väder och månadssammanfattning. **Inget behöver installeras från HACS.** Korten följer med AXOS (`axos-tile-card`, `axos-graph-card` och `axos-style-card`). Diagrammen ritas med ApexCharts 3.50 (MIT-licens), som följer med integrationen. Diagrammens CSS kommer från apexcharts-card 2.1.2 (MIT-licens), så att de ser likadana ut. Går den stora dashboarden inte att bygga visar AXOS en enklare dashboard i stället.
+**AXOS in the sidebar:** after installation there is "AXOS" in Home Assistant's sidebar. It has five tabs (Live, Energy, Strategy, Control and More) with a floating menu at the bottom, and shows:
+- electricity price with the plan,
+- the battery,
+- economy per day, week, month and year,
+- the strategy comparison,
+- weather,
+- a monthly summary.
 
-Dashboarden byggs när du öppnar den, med dina sensorer ifyllda. Inget behöver klistras in, och den kan inte redigeras (gör en egen enligt nedan om du vill ändra). AXOS räknar själv ut effekter och dagens energi (sol, huset, köpt, sålt, laddat, urladdat, nätkostnad och exportintäkt) som egna sensorer, så dashboarden fungerar oavsett märke på växelriktaren. Batteriets tecken (laddning eller urladdning) lär sig AXOS av hur batterinivån ändras. Dashboarden stängs av under **Konfigurera → Notiser → Visa AXOS i sidomenyn**.
+**Nothing needs to be installed from HACS.** The cards ship with AXOS (`axos-tile-card`, `axos-graph-card` and `axos-style-card`). Charts are drawn with ApexCharts 3.50 (MIT license), which ships with the integration. The chart CSS comes from apexcharts-card 2.1.2 (MIT license), so they look the same. If the big dashboard cannot be built, AXOS shows a simpler one instead.
 
-**Språk:** korten och dashboarden finns på alla språk som Home Assistant har (64 stycken) och följer språket i din Home Assistant-profil. Datum och tal skrivs på ditt språks sätt. Flaggan uppe till höger i AXOS-huvudet växlar mellan två språk: ditt språk och engelska. Har du engelska i Home Assistant blir det andra språket ditt lands språk (enligt **Inställningar → System → Allmänt → Land**), om det finns, annars visas bara engelska. Rubriker, knappar, statusord och nyckeltal är översatta till alla språk. Längre förklarande meningar finns på svenska och engelska, och på övriga språk visas de på engelska. Guiden, Konfigurera och notiserna finns på svenska och engelska (övriga språk får engelska). Texter som AXOS själv skriver i sensorerna, till exempel varför AXOS gör något, är på svenska. Översättningarna är gjorda med AI och inte granskade av personer som har språken som modersmål. Rättelser tas gärna emot på GitHub.
+The dashboard is built when you open it, with your sensors filled in. Nothing needs to be pasted, and it cannot be edited (make your own as below if you want changes). AXOS itself calculates power and today's energy (solar, house, bought, sold, charged, discharged, grid cost and export income) as its own sensors, so the dashboard works whatever your inverter brand. AXOS learns the battery's sign (charging or discharging) from how the battery level changes. The dashboard is switched off under **Configure → Notifications → Show AXOS in the sidebar**.
 
-Färdig dashboard finns också i `dashboard/axos-dashboard.yaml`. Den använder Home Assistants egna kort och fungerar direkt efter installationen.
+**Languages:** the cards and the dashboard exist in all languages Home Assistant has (64) and follow the language in your Home Assistant profile. Dates and numbers are written your language's way. The flag at the top right of the AXOS header switches between two languages: yours and English. If you use English in Home Assistant, the second language becomes your country's language (according to **Settings → System → General → Country**), if it exists; otherwise only English is shown. Headings, buttons, status words and key figures are translated into all languages. Longer explanatory sentences exist in Swedish and English, and are shown in English in other languages. The wizard, Configure and the notifications are in Swedish and English (other languages get English). Texts that AXOS writes itself in the sensors, for example why AXOS does something, are in Swedish. Translations are made with AI and not reviewed by native speakers. Corrections are welcome on GitHub.
 
-1. Gå till **Inställningar → Dashboards → Lägg till dashboard** och skapa en tom dashboard.
-2. Öppna den, tryck **⋮ → Redigera**, sedan **⋮ → Rå konfigurationseditor**.
-3. Markera allt, klistra in innehållet i `axos-dashboard.yaml` och tryck **Spara**.
+A ready-made dashboard is also in `dashboard/axos-dashboard.yaml`. It uses Home Assistant's own cards and works straight after installation.
 
-Dashboarden visar vad AXOS gör just nu, planen, billaddningen (alla bilar, nivåer och reglage), jämförelsen och vad AXOS har lärt sig om din anläggning. **Du väljer själv vad som syns**: längst ner finns kortet "Anpassa vad som syns" med en strömbrytare per kort och per bilknapp. Allt är på från början. Valen styr vad dashboarden visar, och AXOS planerar och styr likadant oavsett. (Strömbrytarna ligger också på AXOS-enheten under Konfiguration.)
+1. Go to **Settings → Dashboards → Add dashboard** and create an empty dashboard.
+2. Open it, press **⋮ → Edit**, then **⋮ → Raw configuration editor**.
+3. Select everything, paste the contents of `axos-dashboard.yaml` and press **Save**.
 
-Entitetsnamnen i filen (`sensor.axos_batteriplan` och så vidare) bygger på att enheten heter "AXOS". Har du bytt namn på en entitet ändrar du samma namn i filen. Reglaget "Vilken bil laddas" visas när du har mer än en bil.
+The dashboard shows what AXOS is doing right now, the plan, EV charging (all cars, levels and controls), the comparison and what AXOS has learned about your installation. **You choose what is shown**: at the bottom there is the card "Customize what is shown" with a switch per card and per car button. Everything is on from the start. The choices only affect what the dashboard shows; AXOS plans and controls the same either way. (The switches are also on the AXOS device under Configuration.)
 
-### AXOS egna kort
+The entity names in the file (`sensor.axos_batteriplan` and so on) assume the device is called "AXOS". If you renamed an entity, change the same name in the file. The "Which car is charging" control appears when you have more than one car.
 
-AXOS har egna dashboard-kort som följer med integrationen, så inget behöver installeras från HACS. Färdig dashboard med korten finns i `dashboard/axos-kort.yaml` (fem flikar: LIVE, ENERGI, AXOS, STYRNING och MER, med huset, dagens nyckeltal, historik, AXOS just nu, planen, elpris och nätflöde, jämförelsen, vad AXOS har lärt sig och en meny längst ner). Byt sensornamnen i kortet för huset mot dina egna. Korten läser AXOS sensorer och visar "–" när ett värde saknas.
+### AXOS's own cards
 
-| Kort | Visar |
+AXOS has its own dashboard cards that ship with the integration, so nothing needs to be installed from HACS. A ready-made dashboard with the cards is in `dashboard/axos-kort.yaml`. It has five tabs (LIVE, ENERGY, AXOS, CONTROL and MORE) and shows:
+- the house and today's key figures,
+- history,
+- what AXOS is doing now and the plan,
+- electricity price and grid flow,
+- the comparison and what AXOS has learned,
+- a menu at the bottom.
+
+Replace the sensor names in the house card with your own. The cards read AXOS's sensors and show "–" when a value is missing.
+
+| Card | Shows |
 |---|---|
-| `custom:axos-header-card` | Logga, flikens namn, om AXOS styr eller står i skuggläge, väder och klocka |
-| `custom:axos-flow-card` | Sol, hus, batteri och elnät just nu |
-| `custom:axos-now-card` | Vad AXOS gör, varför, elpriset och nästa ändring |
-| `custom:axos-plan-card` | Planen som tidslista med batteriets nivå efter varje period |
-| `custom:axos-chart-card` | Elpris, nätladdning och batterinivå i planen |
-| `custom:axos-comparison-card` | Jämförelsen mellan system |
-| `custom:axos-learned-card` | Det viktigaste AXOS har lärt sig |
-| `custom:axos-nav-card` | Menyn längst ner |
-| `custom:axos-kpi-card` | Producerat och förbrukat idag, batteriets nivå och egen solandel |
-| `custom:axos-energy-card` | Produktion och förbrukning som staplar: Dag (per timme), Vecka och Månad (per dygn) |
-| `custom:axos-soc-card` | Batteriets nivå bakåt i tiden |
-| `custom:axos-power-card` | Husets effekt (och solens) de senaste timmarna |
-| `custom:axos-feedback-card` | Frågor och idéer: öppnar ett färdigt ärende på GitHub |
+| `custom:axos-header-card` | Logo, tab name, whether AXOS controls or is in shadow mode, weather and clock |
+| `custom:axos-flow-card` | Solar, house, battery and grid right now |
+| `custom:axos-now-card` | What AXOS is doing, why, the price and the next change |
+| `custom:axos-plan-card` | The plan as a time list with the battery level after each period |
+| `custom:axos-chart-card` | Price, grid charging and battery level in the plan |
+| `custom:axos-comparison-card` | The comparison between systems |
+| `custom:axos-learned-card` | The most important things AXOS has learned |
+| `custom:axos-nav-card` | The menu at the bottom |
+| `custom:axos-kpi-card` | Produced and consumed today, battery level and own solar share |
+| `custom:axos-energy-card` | Production and consumption as bars: Day (per hour), Week and Month (per day) |
+| `custom:axos-soc-card` | Battery level back in time |
+| `custom:axos-power-card` | The house's power (and solar's) over the last hours |
+| `custom:axos-feedback-card` | Questions and ideas: opens a ready-made issue on GitHub |
 
-Historikkorten läser Home Assistants egen statistik för de sensorer du anger (samma statistik som energipanelen använder). Effekt i W eller kW räknas om till kWh. Egen solandel är den del av husets förbrukning som kom från egen sol (producerat minus sålt).
+The history cards read Home Assistant's own statistics for the sensors you specify (the same statistics the energy panel uses). Power in W or kW is converted to kWh. Own solar share is the part of the house's consumption that came from your own solar (produced minus sold).
 
-## Jämförelse med andra system (till exempel EMHASS)
+## Comparison with other systems (for example EMHASS)
 
-AXOS räknar en gång i minuten vad ditt hus hade kostat med fyra olika batteristyrningar, alla på **samma hus, samma elpris och samma batterimodell**, var och en med ett eget virtuellt batteri:
+Once a minute AXOS calculates what your house would have cost with four different battery strategies, all on **the same house, the same prices and the same battery model**, each with its own virtual battery:
 
-| System | Vad det gör |
+| System | What it does |
 |---|---|
-| Utan batteri | Bara solcellerna |
-| Self Use | Batteriet täcker husets egen förbrukning (växelriktarens normalläge) |
-| AXOS | Följer AXOS plan, med samma regler som styrningen |
-| Annat system | Valfritt, t.ex. EMHASS: följer batterieffekten i en sensor du pekar ut |
+| No battery | Just the solar panels |
+| Self Use | The battery covers the house's own consumption (the inverter's normal mode) |
+| AXOS | Follows AXOS's plan, with the same rules as the control |
+| Other system | Optional, e.g. EMHASS: follows the battery power in a sensor you point out |
 
-Resultatet visas i dashboarden (i dag, 7 dagar, 30 dagar och sedan start) och finns som sensorn `sensor.axos_jamforelse`. Kostnaden är köpt el minus såld el plus batteriets slitage, **justerad för hur fullt batteriet är** när perioden slutar. En kWh som ligger kvar värderas till 80 % av snittpriset, så att ett system som sparat ström till senare får rättvis kredit för det.
+The result is shown in the dashboard (today, 7 days, 30 days and since start) and is available as `sensor.axos_jamforelse`. The cost is bought power minus sold power plus battery wear, **adjusted for how full the battery is** when the period ends. A kWh left in the battery is valued at 80 % of the average price, so a system that saved power for later gets fair credit for it.
 
-**EMHASS hittas av sig självt.** Finns EMHASS i ditt Home Assistant (AXOS letar efter dess batterisensor `sensor.p_batt_forecast`) tas det med i jämförelsen direkt. Vill du jämföra med ett annat system, eller har du döpt om EMHASS sensor: *Inställningar → Enheter och tjänster → AXOS → Konfigurera* och fyll i "Jämförelse: annat system" (sensorn med systemets batterieffekt, ett namn, och om ett positivt värde betyder urladdning, som hos EMHASS). Sensorn får anges i W eller kW.
+**EMHASS is found automatically.** If EMHASS is in your Home Assistant (AXOS looks for its battery sensor `sensor.p_batt_forecast`), it is included in the comparison straight away. To compare with another system, or if you renamed the EMHASS sensor: *Settings → Devices & services → AXOS → Configure* and fill in "Comparison: other system" (the sensor with the system's battery power, a name, and whether a positive value means discharging, as with EMHASS). The sensor may be in W or kW.
 
-**Så räknar vi, öppet och rättvist:**
-- Det andra systemet följer batterieffekten i sin sensor, det värde en automation skulle läsa. Är värdet gammalt används systemets eget schema (`battery_scheduled_power`) för just den tidpunkten. Finns ingen av dem väntar AXOS på nästa färska värde.
-- Det andra systemet räknas de minuter då det har ett färskt värde, och då jämförs **alla system över exakt samma minuter**. Ett uppehåll hos det andra systemet påverkar alltså ingen sida. Kortet visar hur många timmar som räknats.
-- Alla system får samma hus, samma elpris och samma batteri (storlek, effekt, verkningsgrad och slitage). Det testas: gör det andra systemet exakt som Self Use får det exakt samma kostnad, och är det bättre än AXOS vinner det i tabellen.
-- Lika resultat ger lika placering, och dashboarden skriver "för tidigt för slutsatser" de första dygnen.
+**How we calculate, openly and fairly:**
+- The other system follows the battery power in its sensor, the value an automation would read. If the value is old, the system's own schedule (`battery_scheduled_power`) for that moment is used. If neither exists, AXOS waits for the next fresh value.
+- The other system is counted in the minutes where it has a fresh value, and then **all systems are compared over exactly the same minutes**. A gap on the other system's side therefore affects no side. The card shows how many hours were counted.
+- All systems get the same house, the same prices and the same battery (size, power, efficiency and wear). It is tested: if the other system does exactly what Self Use does, it gets exactly the same cost, and if it is better than AXOS it wins in the table.
+- Equal results give equal placing, and the dashboard says "too early for conclusions" for the first days.
 
-**Det här är en simulering.** Den visar vad varje strategi hade gett under samma förutsättningar. Därför går den att jämföra rättvist, även när AXOS står i skuggläge. Raden för ett annat system visar vad dess batteriplan hade gett **om batteriet fått följa den**. Systemet bedöms på batterieffekten det publicerar. Styr det även annat, som värmepump eller bil, räknas den delen för sig.
+**This is a simulation.** It shows what each strategy would have given under the same conditions. That is why it can be compared fairly, even when AXOS is in shadow mode. The row for another system shows what its battery plan would have given **if the battery had been allowed to follow it**. The system is judged on the battery power it publishes. If it also controls other things, such as a heat pump or a car, that part counts separately.
 
-## Sol
+## Solar
 
-Standard är Forecast.Solar (https://www.home-assistant.io/integrations/forecast_solar/). Under AXOS → Konfigurera kan du i stället välja **Open-Meteo** (https://open-meteo.com/) eller **medel av båda**. Open-Meteo använder samma panelparametrar som Forecast.Solar: lutning, riktning (0 = norr, 90 = öst, 180 = syd, 270 = väst) och toppeffekt i kWp. Lämnar du kWp på 0 läser AXOS värdena ur din Forecast.Solar-inställning, inklusive flera panelgrupper. Växelriktarens maxeffekt kapar prognosen, och förluster (standard 14 %) och paneltemperatur räknas in. Med båda källorna valda fungerar den ena som reserv för den andra. AXOS lär sig sedan hur din anläggning faktiskt producerar jämfört med prognosen, oavsett källa.
+The default is Forecast.Solar (https://www.home-assistant.io/integrations/forecast_solar/). Under AXOS → Configure you can choose **Open-Meteo** (https://open-meteo.com/) or **the average of both** instead. Open-Meteo uses the same panel parameters as Forecast.Solar: tilt, direction (0 = north, 90 = east, 180 = south, 270 = west) and peak power in kWp. If you leave kWp at 0, AXOS reads the values from your Forecast.Solar setup, including several panel groups. The inverter's maximum power caps the forecast, and losses (default 14 %) and panel temperature are included. With both sources chosen, one is the backup for the other. AXOS then learns how your installation actually produces compared with the forecast, whatever the source.
 
-Open-Meteo är gratis för icke-kommersiellt bruk och kräver att källan anges: väderdata från Open-Meteo.com (CC BY 4.0).
+Open-Meteo is free for non-commercial use and requires attribution: weather data from Open-Meteo.com (CC BY 4.0).
 
-## Batteriet
+## The battery
 
-Se [Vad AXOS gör](#2-batteriet) för vad planen räknar med. Praktiskt:
+See [What AXOS does](#2-the-battery) for what the plan accounts for. In practice:
 
-- **Fart nära fullt:** batteriet tar mindre effekt när det börjar bli fullt. AXOS mäter hur mycket i två zoner (78–90 % och 90–100 %) och planen räknar med det.
-- **Kapacitet:** skriv den användbara kapaciteten från batteriets datablad. Det värdet är måttstocken för batteriets hälsa (100 % = det du skriver). Planen räknar med det tills AXOS har mätt kapaciteten själv (tre mätningar), sedan alltid med det uppmätta.
-- **Lägsta och högsta nivå** sätter du i guiden. AXOS håller sig inom dem.
-- **Max laddeffekt** kan vara 0 (auto): då börjar AXOS på ett försiktigt värde och provar sig fram till batteriets verkliga tak när AXOS styr. I skuggläge gäller startvärdet.
-- **Frys batteriet under vissa timmar** och **Skydda batteriet när bilen laddas** finns under *Konfigurera*.
-- **Sensorer:** AXOS letar själv upp batteriets effekt, totalt laddade och urladdade energi och temperatur. Du kan välja dem själv under *Konfigurera*. Med energiräknarna mäter AXOS kapaciteten, och fram till dess gäller det inskrivna värdet.
+- **Speed near full:** the battery takes less power as it gets full. AXOS measures how much in two zones (78–90 % and 90–100 %) and the plan accounts for it.
+- **Capacity:** enter the usable capacity from the battery's data sheet. That value is the yardstick for the battery's health (100 % = what you enter). The plan uses it until AXOS has measured the capacity itself (three measurements), then always the measured value.
+- **Minimum and maximum level** are set in the wizard. AXOS stays within them.
+- **Max charge power** can be 0 (auto): AXOS then starts at a cautious value and works its way up to the battery's real limit when AXOS controls. In shadow mode the starting value applies.
+- **Freeze the battery during certain hours** and **Protect the battery while the car charges** are under *Configure*.
+- **Sensors:** AXOS finds the battery's power, total charged and discharged energy and temperature itself. You can choose them yourself under *Configure*. With the energy counters AXOS measures capacity, and until then the entered value applies.
 
-## Effektavgift: kapa effekttoppar
+## Peak fee: shaving power peaks
 
-Har ditt nätbolag en effektavgift, alltså en avgift per kW för månadens högsta timmar, kan AXOS hålla nere topparna. Slå på det i guidens kapitel **Effektavgift** (eller under *Konfigurera*) och fyll i ditt nätbolags regler:
+If your grid company has a peak fee, i.e. a fee per kW for the month's highest hours, AXOS can keep the peaks down. Switch it on in the wizard's **Peak fee** chapter (or under *Configure*) and fill in your grid company's rules:
 
-| Inställning | Exempel | Vad det betyder |
+| Setting | Example | What it means |
 | --- | --- | --- |
-| Pris per kW och månad | 81,25 kr | Det som står på elnätsfakturan, inklusive moms. |
-| Högsäsongsmånader och pris övriga månader | nov–mar, 0 kr | Priset gäller under högsäsong. Övriga månader gäller det andra priset (0 = ingen avgift då). |
-| Antal toppar i snittet | 3 | Avgiften räknas på snittet av så många av månadens högsta toppar. |
-| Högst en topp per dygn | på | Topparna måste komma från olika dagar. |
-| Bara vardagar, timmar | vardagar 07–19 | Bara de här timmarna räknas. Helgdagar behandlas som vardagar, vilket aldrig gör det dyrare. |
-| Andel som räknas kl 22–06 | 0,5 | Hos vissa nätbolag räknas natten bara till en del. 1 = hela. |
-| Mätperiod | timme | Medeleffekt per timme (vanligast) eller per kvart. |
-| Egen maxnivå | 5 kW | Valfritt. Toppar upp till den nivån låter AXOS vara, och batteriet sparas till det som går över. |
-| Nätets effekt | sensor | Valfritt. Utan den används summan av effekten per fas (under huvudsäkring och faser). |
+| Price per kW and month | 81.25 SEK | What is on the grid bill, including VAT. |
+| High-season months and price other months | Nov–Mar, 0 | The price applies in high season. Other months the second price applies (0 = no fee then). |
+| Number of peaks in the average | 3 | The fee is based on the average of this many of the month's highest peaks. |
+| At most one peak per day | on | The peaks must come from different days. |
+| Weekdays only, hours | weekdays 07–19 | Only these hours count. Public holidays are treated as weekdays, which never makes it more expensive. |
+| Share counted 22–06 | 0.5 | Some grid companies only count part of the night. 1 = all. |
+| Measurement period | hour | Average power per hour (most common) or per quarter. |
+| Own maximum level | 5 kW | Optional. AXOS leaves peaks up to this level alone and saves the battery for what goes above. |
+| Grid power | sensor | Optional. Without it, the sum of the power per phase is used (under main fuse and phases). |
 
-**Så tänker AXOS.** Bara en topp som hamnar bland månadens N högsta kostar något. Allt under den lägsta av dem (tröskeln) är gratis. Har en dag redan blivit dyr räknas den bara som en av N, så det lönar sig fortfarande att hålla de andra dagarna nere. AXOS gör tre saker:
+**How AXOS thinks.** Only a peak that ends up among the month's N highest costs anything. Everything below the lowest of them (the threshold) is free. A day that has already become expensive counts as only one of N, so it still pays off to keep the other days down. AXOS does three things:
 
-1. **Håller koll** på nätets medeleffekt varje timme och sparar månadens toppar, även över omstarter. I början av månaden finns ingen tröskel, så de första topparna räknas fullt ut.
-2. **Planerar** så att varje kW över dygnets gräns kostar priset delat med antalet toppar. Planen väger det mot elpriset: batteriet sparas till eftermiddagens topp, och nätladdning och billaddning flyttas till timmar som inte räknas eller hålls under gränsen.
-3. **Vaktar i realtid.** Varje minut räknar AXOS ut hur mycket nätet får ta resten av timmen utan att toppen blir högre än planerat. Laddning från nätet sänks, och tar huset ensamt mer än så får batteriet hjälpa till. Huvudsäkringen går alltid före.
+1. **Keeps track** of the grid's average power every hour and saves the month's peaks, also across restarts. At the start of the month there is no threshold, so the first peaks count in full.
+2. **Plans** so that every kW above the day's limit costs the price divided by the number of peaks. The plan weighs that against the electricity price: the battery is saved for the afternoon peak, and grid charging and EV charging are moved to hours that do not count or kept below the limit.
+3. **Guards in real time.** Every minute AXOS calculates how much the grid may take for the rest of the hour without the peak getting higher than planned. Grid charging is lowered, and if the house alone takes more than that, the battery helps. The main fuse always comes first.
 
-Sensorn **AXOS Effekttoppar** visar snittet av månadens toppar, topparna med tid, tröskeln, avgiften hittills, gränsen just nu och planerad topp i dag. Dashboarden har ett eget kort för det, och allt går att ändra under *Konfigurera* om nätbolaget ändrar sina regler. Uppdaterar du från en äldre version visar AXOS en notis en gång om var effektavgiften ställs in.
+The **AXOS Power peaks** sensor shows the average of the month's peaks, the peaks with times, the threshold, the fee so far, the current limit and today's planned peak. The dashboard has its own card for it, and everything can be changed under *Configure* if the grid company changes its rules. When you update from an older version, AXOS shows a notification once about where the peak fee is set.
 
-**Begränsningar.** Utan *Laddström till laddboxen* styrs laddboxen bara med av och på, så en pågående billaddning utanför planen stoppas inte av realtidsvakten. Med laddströmmen på sänks bilens ström när timmens gräns närmar sig. Om flera dagar i samma plan går över tröskeln räknar planen försiktigt. Effektavgiften är provad i simulering och med tester, men inte mot en riktig elnätsfaktura än.
+**Limitations.** Without *Charging current to the charger*, the charger is only switched on and off, so an ongoing EV charge outside the plan is not stopped by the real-time guard. With charging current on, the car's current is lowered as the hour's limit approaches. If several days in the same plan exceed the threshold, the plan calculates cautiously. The peak fee is tested in simulation and with tests, but not against a real grid bill yet.
 
-## Säkerhet: vad som händer när något går fel
+## Safety: what happens when something goes wrong
 
-AXOS är byggt så att ett fel leder till växelriktarens vanliga läge.
+AXOS is built so that a failure leads to the inverter's usual mode.
 
-- **Skuggläge som standard.** Styrningen börjar när du slår på den.
-- **Gammal plan:** blir planen äldre än 20 minuter släpper AXOS växelriktaren till normalläge.
-- **Växelriktaren svarar inte:** efter tre fel i rad pausar AXOS styrningen, larmar och släpper växelriktaren till normalläge. Behövs flera försök gör AXOS ett nytt var femte minut tills det lyckas, och tar sedan tillbaka styrningen av sig själv.
-- **Växelriktaren gör inte som den blivit tillsagd:** 45 sekunder efter varje skrivning jämför AXOS vad växelriktaren faktiskt står på med vad AXOS skrev (det kostar inga extra skrivningar). Har kommandot inte fastnat visas det som fel, och efter tre rundor i rad släpper AXOS växelriktaren och försöker igen senare. FoxESS Cloud läses tillbaka direkt efter varje ändring.
-- **Trasiga mätvärden** ("unavailable", NaN, orimligt stora eller negativa tal) räknas som saknade. AXOS skriver alltid värden inom det växelriktaren tillåter.
-- **Morgondagens priser dröjer:** AXOS planerar så långt priserna räcker och förlänger planen när de kommer.
-- **Du stänger av styrningen** eller startar om AXOS: växelriktaren släpps till normalläge och en pausad laddbox slås på. Går släppet inte fram, eller ignorerar växelriktaren det, försöker AXOS igen tills det är bekräftat. Var styrningen på före en omstart tar AXOS tillbaka den av sig själv när växelriktaren och planen är klara (upp till 15 minuter).
-- **Home Assistant ligger nere:** FoxESS behåller sitt senaste läge tills Home Assistant kommer tillbaka, och då tar AXOS vid igen. I simuleringarna kostar ett sådant avbrott högst 3 kr extra per dygn. Huawei, SolarEdge och SolaX får kommandon med en tidsgräns och går tillbaka av sig själva.
-- **Lägsta nivån:** batteriet drar lite ström själv (styrning, värme) som inte går genom växelriktaren. AXOS mäter det och fyller på i tid, och hamnar batteriet ändå under lägsta nivån laddas det upp direkt.
-- **Huvudsäkringen:** AXOS följer husets last och sänker batteriets laddning innan säkringen blir överbelastad, och låter batteriet hjälpa huset när ingen laddning ryms. Med ström eller effekt per fas (Konfigurera, AXOS föreslår FoxESS egna sensorer) skyddas varje fas, annars räknar AXOS på husets totala effekt. Skyddet reagerar så fort lasten ändras. En sänkning går alltid direkt till växelriktaren, och laddeffekten avrundas alltid nedåt. Försvinner mätvärdena ligger den senaste gränsen kvar och du får en notis efter en timme. Syns bara en del av faserna, eller inga mätvärden alls vid uppstart, laddar AXOS inte från nätet förrän huset syns. Märken som inte kan styra laddeffekten laddar bara när hela effekten ryms.
-- **Batteriet laddar inte trots kommando:** har AXOS beordrat nätladdning i sammanlagt en halvtimme men batterinivån står still, får du en avisering. Vanliga orsaker är att växelriktarens fjärrstyrning eller arbetsläge inte är aktiverat, ett larm i växelriktaren eller ett batteri som är för kallt för att ta emot laddning.
-- **Något annat ändrar växelriktaren** (appen, molnet, en automation eller ett annat styrsystem): efter tre ändringar inom en timme skriver AXOS högst var femtonde minut och säger till, så att två system inte slåss om växelriktaren.
-- **Sälj till nätet (Feed-in First)** slås på först när växelriktaren bekräftat att batteriets lägsta nivå ligger på nuvarande nivå, så att batteriet inte töms på nätet.
-- **Växelriktarens minne:** AXOS skriver bara när något ska ändras, och aldrig samma sak oftare än en gång i minuten. Ett vanligt dygn blir det ungefär 18 skrivningar med FoxESS (4–28 beroende på märke, se [docs/MARKEN.md](docs/MARKEN.md)).
-- **Dina egna inställningar** som AXOS ändrar (till exempel urladdningsgräns eller reservnivå hos vissa märken) sparas innan de ändras och ställs tillbaka när styrningen stängs av, även efter en omstart.
-- **Rätt växelriktare:** AXOS styr bara entiteter från den valda integrationen och samma enhet. Finns två växelriktare av samma märke vägrar AXOS styra tills du valt en under Konfigurera → Växelriktaren, och en vald växelriktare som försvinner ersätts aldrig av någon annan.
-- **Laddboxen och huvudsäkringen** (med *Laddström till laddboxen*): bilen och batteriet delar på samma marginal, räknat per fas, och bilens ström reserveras först. AXOS skiljer på vad den vill, vad den skickat och vad laddboxen bevisat visar. När något är okänt räknar AXOS aldrig med att effekt har frigjorts. Ryms inte bilens minsta ström pausas laddningen, även när planen är gammal, och laddboxen slås på igen först när den står på minsta ström och säkringen räckt i tre minuter. Alla vägar som slår på laddboxen går genom samma kontroll.
-- **API-nycklar** sparas i Home Assistants egen konfiguration.
+- **Shadow mode by default.** Control starts when you switch it on.
+- **Old plan:** if the plan gets older than 20 minutes, AXOS releases the inverter to normal mode.
+- **The inverter does not respond:** after three failures in a row AXOS pauses control, alerts and releases the inverter to normal mode. If several attempts are needed, AXOS tries again every five minutes until it succeeds, and then takes control back by itself.
+- **The inverter does not do what it was told:** 45 seconds after every write, AXOS compares what the inverter is actually set to with what AXOS wrote (this costs no extra writes). If the command did not stick it is shown as an error, and after three rounds in a row AXOS releases the inverter and tries again later. FoxESS Cloud is read back straight after every change.
+- **Broken measurements** ("unavailable", NaN, unreasonably large or negative numbers) count as missing. AXOS always writes values within what the inverter allows.
+- **Tomorrow's prices are late:** AXOS plans as far as the prices reach and extends the plan when they arrive.
+- **You switch control off** or restart AXOS: the inverter is released to normal mode and a paused charger is switched on. If the release does not get through, or the inverter ignores it, AXOS tries again until it is confirmed. If control was on before a restart, AXOS takes it back by itself once the inverter and the plan are ready (up to 15 minutes).
+- **Home Assistant is down:** FoxESS keeps its last mode until Home Assistant comes back, and then AXOS takes over again. In the simulations such an outage costs at most 3 SEK extra per day. Huawei, SolarEdge and SolaX get commands with a time limit and revert by themselves.
+- **Minimum level:** the battery draws a little power itself (control electronics, heating) that does not go through the inverter. AXOS measures it and tops up in time, and if the battery still ends up below the minimum level it is charged up immediately.
+- **Main fuse:** AXOS follows the house's load and lowers battery charging before the fuse is overloaded, and lets the battery help the house when no charging fits.
+  - With current or power per phase (Configure; AXOS suggests FoxESS's own sensors) every phase is protected; otherwise AXOS uses the house's total power.
+  - The guard reacts as soon as the load changes. A reduction always goes straight to the inverter, and charge power is always rounded down.
+  - If the measurements disappear, the last limit stays and you get a notification after an hour. If only some phases are visible, or there are no measurements at all at startup, AXOS does not charge from the grid until the house is visible.
+  - Brands that cannot control charge power only charge when the full power fits.
+- **The battery does not charge despite the command:** if AXOS has ordered grid charging for half an hour in total but the battery level stays still, you get an alert. Common causes are that the inverter's remote control or work mode is not enabled, an alarm in the inverter, or a battery too cold to accept charge.
+- **Something else changes the inverter** (the app, the cloud, an automation or another control system): after three changes within an hour, AXOS writes at most every fifteen minutes and tells you, so two systems do not fight over the inverter.
+- **Sell to the grid (Feed-in First)** is only switched on once the inverter has confirmed that the battery's minimum level is at the current level, so the battery is not drained to the grid.
+- **The inverter's memory:** AXOS only writes when something should change, and never the same thing more often than once a minute. A normal day is about 18 writes with FoxESS (4–28 depending on brand, see [docs/MARKEN.md](docs/MARKEN.md)).
+- **Your own settings** that AXOS changes (for example the discharge limit or reserve level on some brands) are saved before they are changed and restored when control is switched off, also after a restart.
+- **The right inverter:** AXOS only controls entities from the chosen integration and the same device. If there are two inverters of the same brand, AXOS refuses to control until you choose one under Configure → Inverter, and a chosen inverter that disappears is never replaced by another.
+- **The charger and the main fuse** (with *Charging current to the charger*): the car and the battery share the same margin, per phase, and the car's current is reserved first.
+  - AXOS distinguishes between what it wants, what it has sent and what the charger has proven.
+  - When something is unknown, AXOS never assumes power has been freed.
+  - If the car's minimum current does not fit, charging is paused, even when the plan is old.
+  - The charger is only switched back on when it is at minimum current and the fuse has had room for three minutes.
+  - All paths that switch the charger on go through the same check.
+- **API keys** are stored in Home Assistant's own configuration.
 
-## Testat med
+## Tested with
 
-En ärlig lista över vad som är provat. Har du en annan anläggning, hör gärna av dig.
+An honest list of what has been tried. If you have another installation, please get in touch.
 
-| Växelriktare | Anslutning | Batteri | Vad som är testat |
+| Inverter | Connection | Battery | What is tested |
 |---|---|---|---|
-| FoxESS | Modbus (`foxess_modbus`) | 15,6 kWh | Styr batteriet sedan december 2026. Bekräftat på riktig hårdvara: nätladdning (växelriktaren går till Force Charge med den begärda effekten), spara batteriet (Self Use med lägsta nivå på nuvarande nivå), att planen laddar på de billigaste kvartarna och låter bli när prisskillnaden inte täcker förluster och slitage, att styrningen slår på sig själv efter en omstart, att maxeffektens inlärning klättrar uppåt (7,5 → 7,9 kW första natten), skyddsnätet som laddar upp batteriet när det hamnat under lägsta nivån (från 6 % till 10 %) och flytten från HEOS till AXOS. Nästa att bekräfta: drift över längre tid och säkringsskyddet vid hög last på en fas. |
-| FoxESS H3 | FoxESS Cloud | ca 16,6 kWh | Nattladdning och hold med en tidigare version. Den aktuella versionen är inte provad där än. |
-| Laddbox (Easee och andra) | Brytare, och valfritt laddström | – | Billaddningen och laddströmmen är provade i simulering och med fristående tester av paus, omstart, ignorerade kommandon och faser. **Inte provade med riktig bil och laddbox än.** |
-| Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen, GivEnergy | Respektive integration i Home Assistant | – | Byggda i 3.4.0 efter integrationernas källkod, rättade i 3.4.1 och 3.6.1 efter fristående tester, och testade mot låtsasenheter med 30 slumpade dygn per märke. **Inte provade på en riktig anläggning än.** Se [docs/MARKEN.md](docs/MARKEN.md). |
+| FoxESS | Modbus (`foxess_modbus`) | 15.6 kWh | The battery has been controlled by AXOS's own optimizer since September 2026 (first by its predecessor, by AXOS itself since December 2026). See "Confirmed on real hardware" below. |
+| FoxESS H3 | FoxESS Cloud | approx. 16.6 kWh | Night charging and hold with an earlier version. The current version has not been tried there yet. |
+| Charger (Easee and others) | Switch, and optionally charging current | – | EV charging and charging current are tested in simulation and with independent tests of pause, restart, ignored commands and phases. **Not tried with a real car and charger yet.** |
+| Huawei, Sungrow, SolarEdge, GoodWe, SolaX, Deye/Sunsynk, Victron, Enphase, Tesla Powerwall, sonnen, GivEnergy | Each integration in Home Assistant | – | Built in 3.4.0 from the integrations' source code, fixed in 3.4.1 and 3.6.1 after independent tests, and tested against mock devices with 30 random days per brand. **Not tried on a real installation yet.** See [docs/MARKEN.md](docs/MARKEN.md). |
 
-**Provat i simulering och med låtsasenheter (hela sviten, drygt 1 450 tester, plus en fristående testares sviter som körs mot varje version):** en simulator som kör hela dygn med den riktiga planeraren och styrningen över olika priskurvor (svenska, platta, negativa, spikiga, stigande), olika väder (perfekt, mulet, prognos som slår fel åt båda hållen, helt mörkt), årstider, hus och batterier av olika storlek, avbrott i planeringen, sena morgondagspriser, växelriktare som slutar svara och kommer tillbaka, samt Home Assistant som ligger nere i timmar. En simulering minut för minut har riktig fysik för växelriktare och batteri: omvandlingsförlust, uppstartstid, batterier som bromsar mot fullt (mjukt eller i trappsteg), kyla, brus, batterinivå som släpar eller hoppar, kommandon som når fram flera minuter sent via moln, skrivningar som nekas, batterier som vaknar långsamt, sensorer som fastnar och en växelriktare som tar emot kommandon men aldrig laddar, för tolv påhittade batterier från 5 till 20 kWh. En "kaosapa" ger varje sensor slumpvärden och kontrollerar att Home Assistant alltid får ett ordnat svar och att allt som skrivs håller sig inom tillåtna gränser. Testerna kräver bland annat att AXOS i simuleringen som mest blir någon krona dyrare än ett hus med vanlig Self Use när solprognosen stämmer, att en felaktig solprognos kostar högst 6 kr den sämsta dagen (i snitt högst en krona), och att ett simulerat vinterdygn med pristoppar sparar mer än 10 kr. Det är en modell, och riktiga anläggningar kan avvika.
+**Confirmed on real hardware (FoxESS via Modbus):**
+- grid charging: the inverter switches to Force Charge with the requested power,
+- saving the battery: Self Use with the minimum level at the current level,
+- the plan charges on the cheapest quarters, and skips charging when the price difference does not cover losses and wear,
+- control switches itself back on after a restart,
+- maximum power learning climbs upwards (7.5 → 7.9 kW the first night),
+- the safety net charges the battery up when it has fallen below the minimum level (from 6 % to 10 %).
 
-**Lärdom från första riktiga körningen:** växelriktaren tar mer från nätet än batteriet får. AXOS bad om 7,5 kW och batteriet fick 7,14 kW, alltså ungefär 5 % omvandlingsförlust. Simuleringen räknade med samma effekt på båda sidor, så inlärningen av maxeffekt tolkade förlusten som att batteriet hade nått sitt tak, och gränsen började sjunka. Det märktes inom några minuter och rättades i 2.3.5: nu räknar inlärningen med förlusten, lär sig den verkliga förlusten, och testerna innehåller just det fallet. Det är skälet till rådet: börja i skuggläge, och följ den första nätladdningen när du slår på styrningen.
+Next to confirm: operation over a longer time, and the fuse guard at high load on one phase.
 
-**Lärdom från första laddningen till 100 %:** när ett batteri närmar sig fullt bromsar det laddningen själv, i kyla redan under 90 %. Inlärningen tog inbromsningen för ett tak och sänkte gränsen från 7,9 till 3,9 kW. Nu lär sig AXOS bara under 78 % batterinivå, sänker först när två mätningar i rad visar samma tak, och känner igen inbromsning (effekten sjunker medan nivån stiger). Testerna innehåller den natten och tolv påhittade batterier som beter sig olika.
+**Tested in simulation and with mock devices (the full suite, over 1,450 tests, plus an independent tester's suites run against every version):**
+- **Whole-day simulator.** Runs full days with the real planner and control across:
+  - different price curves (Swedish, flat, negative, spiky, rising),
+  - different weather (perfect, overcast, a forecast that misses in both directions, completely dark),
+  - seasons, and houses and batteries of different sizes,
+  - outages in planning, late prices for tomorrow, inverters that stop responding and come back, and Home Assistant down for hours.
+- **Minute-by-minute simulation** with real inverter and battery physics, for twelve invented batteries from 5 to 20 kWh:
+  - conversion loss and start-up time,
+  - batteries that slow down towards full (smoothly or in steps), cold and noise,
+  - battery levels that lag or jump,
+  - commands that arrive several minutes late via the cloud, rejected writes, batteries that wake up slowly,
+  - sensors that get stuck, and an inverter that accepts commands but never charges.
+- **"Chaos monkey".** Gives every sensor random values and checks that Home Assistant always gets an orderly answer and that everything written stays within allowed limits.
+- **What the tests require**, among other things:
+  - in the simulation, AXOS is at most a few kronor more expensive than a house with plain Self Use when the solar forecast is right,
+  - a wrong solar forecast costs at most 6 SEK on the worst day (on average at most one krona),
+  - a simulated winter day with price spikes saves more than 10 SEK.
 
-**Lärdom från första omstarten med säkerhetsuppdatering:** en kapacitetsmätning blev 30,53 kWh för ett 16 kWh-batteri, eftersom energiräknaren hoppade medan Home Assistant startades om. Nu börjar mätfönstret om efter en omstart, och en mätning som avviker mer än 25 % från de tidigare kastas (tre överens i rad följs, så ett gammalt batteri hittas ändå).
+It is a model, and real installations can differ.
 
-**Provas härnäst:** belastningsskyddet mot riktiga fassensorer (det är provat i simulering och med låtsassensorer), andra märken än FoxESS (den generella drivrutinen är testad mot låtsashårdvara), flera batterier eller växelriktare, elpriser utanför Sverige, billaddning med riktig bil och laddbox, samt Open-Meteo och den officiella Nord Pool-integrationen mot de riktiga tjänsterna.
+**Lesson from the first real run:** the inverter takes more from the grid than the battery gets. AXOS asked for 7.5 kW and the battery got 7.14 kW, about 5 % conversion loss. The simulation used the same power on both sides, so maximum power learning interpreted the loss as the battery having reached its limit, and the limit started to drop. It was noticed within minutes and fixed in 2.3.5: learning now accounts for the loss, learns the real loss, and the tests include exactly that case. That is the reason for the advice: start in shadow mode, and watch the first grid charge when you switch control on.
 
-**Det här stöds i dag:** en laddbox och en bil åt gången (flera bilar kan dela laddboxen). Laddboxen styrs med på/av, och valfritt med laddström. Husbatteriet antas vara trefas och ta lika mycket från alla faser. Sverige. Solöverskott för bilen bygger på prognosen. Under ett avbrott i Home Assistant behåller växelriktaren sitt senaste läge.
+**Lesson from the first charge to 100 %:** when a battery approaches full it slows charging itself, in the cold already below 90 %. Learning took the slowdown for a limit and lowered the limit from 7.9 to 3.9 kW. Now AXOS only learns below 78 % battery level, lowers only when two measurements in a row show the same limit, and recognizes slowdown (power falling while the level rises). The tests include that night and twelve invented batteries that behave differently.
 
-## Billaddning i detalj
+**Lesson from the first restart with a security update:** a capacity measurement came out at 30.53 kWh for a 16 kWh battery, because the energy counter jumped while Home Assistant restarted. Now the measurement window starts over after a restart, and a measurement that deviates more than 25 % from the earlier ones is discarded (three in agreement in a row are followed, so an old battery is still found).
 
-AXOS planerar bilens laddning på de billigaste kvartarna så att bilen blir klar i tid, och husbatteriet används till huset.
-Det enklaste: ge AXOS bilens batterinivå (sensor) och batteristorlek under Konfigurera. Då räknar AXOS själv. Du väljer ett standardmål ("Bilens standardmål", t.ex. 80 %) och en klar-tid ("Bilen ska vara klar", t.ex. 07:00) som gäller varje dag. Ska bilen en gång vara extra full, t.ex. 100 % till 16:00 i morgon, sätter du "Bilens engångsmål" och "klart senast". Det gäller en gång. Har bilen ingen nivåsensor anger du "Bilen behöver ladda" i kWh för hand.
-Är behovet 0 låter AXOS laddboxen vara. Vill du att AXOS också slår laddboxen av och på väljer du laddboxens på/av-brytare under Konfigurera och slår på
-"Styr billaddning". Har AXOS slagit av laddningen för att vänta på billigare kvartar slår den alltid på den igen när styrningen släpps, planen blir
-gammal eller behovet är uppfyllt. Har du en sensor för laddboxens effekt räknar AXOS ner behovet själv medan bilen laddar.
-Laddboxen styrs med på/av, och valfritt med laddström (se nedan).
+**Next to try:** the overload guard against real phase sensors (tested in simulation and with mock sensors), brands other than FoxESS (the generic driver is tested against mock hardware), several batteries or inverters, price sources outside Sweden, EV charging with a real car and charger, and Open-Meteo and the official Nord Pool integration against the real services.
 
-### Bilen blir alltid laddad (säkerhetsregler)
+**Supported today:**
+- one charger and one car at a time (several cars can share the charger),
+- the charger is controlled with on/off, and optionally with charging current,
+- the home battery is assumed to be three-phase and draw equally from all phases,
+- Sweden is tried for real; other countries in simulation (see [Countries and price sources](#countries-and-price-sources)),
+- solar surplus for the car is based on the forecast,
+- during a Home Assistant outage the inverter keeps its last mode.
 
-- AXOS **fördröjer** laddning bara när den är säker på att bilen ändå hinner bli klar. Vid minsta osäkerhet (planen saknas eller är gammal, laddboxen svarar inte, bilens nivå är okänd) släpper AXOS, och laddboxen laddar som den alltid gjort.
-- AXOS **låter en pågående laddning fortsätta.** Målet är en miniminivå till klar-tiden. Bilen och laddboxen bestämmer var laddningen slutar. Marginalen (30 min) gäller när AXOS startar. Drar du ur sladden tidigare eller åker senare än planerat fortsätter laddningen som vanligt.
-- **Kom hem mitt på dagen med lågt batteri och åk om två timmar?** Räcker tiden precis laddar AXOS direkt. Du kan också slå på **"Ladda bilen direkt"** (släpps automatiskt efter 12 timmar eller när målet är nått).
-- **Miniminivå:** "Bilens miniminivå (laddas direkt)" (standard 30 %, 0 = av). Ligger bilens nivå under den laddar AXOS direkt, oavsett pris. Kräver att AXOS ser bilens nivå.
-- **Kommer du hem 18:00 när elen är dyr och åker 07:00?** AXOS väntar på billigare kvartar så länge bilen hinner bli klar med god marginal.
-- **Status syns alltid:** sensorn "Billaddning" och "Billaddning problem" (på/av) visar t.ex. *BILEN LADDAR INTE*, *INGEN LADDNING PLANERAD AV AXOS* eller *VARNING: BILEN HINNER INTE BLI FULL*, och du får en notis i Home Assistant (med "Pushnotis" valt i Konfigurera även en push till telefonen).
-- **Brytaren försvinner under en paus:** blir laddboxens brytare otillgänglig i Home Assistant medan AXOS har pausat laddningen, slår AXOS på den så fort den kommer tillbaka. AXOS larmar (*LADDBOXEN FÖRSVANN UNDER PAUS*) och är försiktigare i 14 dagar efteråt (kräver 3 timmars marginal i stället för 45 minuter). Laddboxens egen app kan alltid starta laddningen.
-- **Strömavbrott och Home Assistant som ligger nere:** när AXOS startar igen släpper den en pausad laddning.
-- **Inkopplad bil:** med en sensor för laddboxens effekt ser AXOS skillnad på "bilen väntar på billig el" och "bilen är inte ansluten".
-- Pushnotis: välj din notifieringstjänst (t.ex. `notify.mobile_app_din_telefon`) under Konfigurera.
-- **En laddbox och en bil åt gången.** Flera bilar kan dela laddboxen (se nedan).
+## EV charging in detail
 
-### Bilens batterinivå
+AXOS plans the car's charging on the cheapest quarters so the car is ready in time, and the home battery is used for the house.
 
-De flesta bilmärken har en integration i Home Assistant: Tesla (Tesla Fleet, Teslemetry, Tessie), Volvo, Renault och Nissan Leaf, Kia/Hyundai/Genesis (Kia Connect / Hyundai Bluelink), BMW/Mini, Mercedes-Benz, Polestar, Volkswagen-koncernen (We Connect ID) och Ford (FordPass), de flesta via HACS. Sök på ditt märke under *Lägg till integration* och i HACS, och välj sensorn för batterinivå i procent. Hos Kia och Hyundai heter den *EV Battery Level* (*Car Battery Level* är 12 V-batteriet). Bilintegrationerna väntar på sitt första prov med AXOS.
+The simplest way:
+- **With a level sensor.** Give AXOS the car's battery level (sensor) and battery size under Configure, and AXOS calculates the need itself.
+- **Every day.** Choose a default target ("Car's default target", e.g. 80 %) and a ready time ("Car must be ready", e.g. 07:00).
+- **Once.** If the car needs to be extra full one time, e.g. 100 % by 16:00 tomorrow, set "Car's one-off target" and "ready by". It applies once.
+- **Without a level sensor.** Enter "Car needs to charge" in kWh by hand.
 
-### Hitta laddboxens effektsensor
+If the need is 0, AXOS leaves the charger alone. If you want AXOS to also switch the charger on and off, choose the charger's on/off switch under Configure and switch on "Control EV charging". If AXOS has switched charging off to wait for cheaper quarters, it always switches it back on when control is released, the plan gets old or the need is met. If you have a sensor for the charger's power, AXOS counts down the need itself while the car charges. The charger is controlled with on/off, and optionally with charging current (see below).
 
-Öppna *Inställningar > Enheter och tjänster*, klicka på din laddbox och titta under *Sensorer* efter en som visar W eller kW och ändras när bilen laddar. Har laddboxen ingen effektmätning fungerar en smart kontakt med effektmätning mellan vägguttaget och laddboxen.
+### The car always gets charged (safety rules)
 
-### Billaddning: dina egna önskemål
+- AXOS **delays** charging only when it is sure the car will still be ready in time. At the slightest uncertainty (the plan is missing or old, the charger does not respond, the car's level is unknown) AXOS lets go, and the charger charges as it always has.
+- AXOS **lets an ongoing charge continue.** The goal is a minimum level by the ready time. The car and the charger decide where charging ends. The margin (30 min) applies when AXOS starts. If you unplug earlier or leave later than planned, charging continues as usual.
+- **Home in the middle of the day with a low battery and leaving in two hours?** If the time is just enough, AXOS charges immediately. You can also switch on **"Charge the car now"** (released automatically after 12 hours or when the target is reached).
+- **Minimum level:** "Car's minimum level (charged immediately)" (default 30 %, 0 = off). If the car's level is below it, AXOS charges immediately, regardless of price. Requires that AXOS sees the car's level.
+- **Home at 18:00 when power is expensive and leaving at 07:00?** AXOS waits for cheaper quarters as long as the car can be ready with good margin.
+- **Status is always visible:** the "EV charging" and "EV charging problem" (on/off) sensors show for example *CAR NOT CHARGING*, *NO CHARGING PLANNED BY AXOS* or *WARNING: CAR WILL NOT BE FULL IN TIME*, and you get a notification in Home Assistant (and, with "Push notification" chosen in Configure, a push to your phone).
+- **The switch disappears during a pause:** if the charger's switch becomes unavailable in Home Assistant while AXOS has paused charging, AXOS switches it on as soon as it comes back. AXOS alerts (*CHARGER DISAPPEARED DURING PAUSE*) and is more cautious for 14 days afterwards (requires 3 hours of margin instead of 45 minutes). The charger's own app can always start charging.
+- **Power cuts and Home Assistant down:** when AXOS starts again it releases a paused charge.
+- **Plugged-in car:** with a sensor for the charger's power, AXOS can tell "the car is waiting for cheap power" from "the car is not connected".
+- Push notifications: choose your notify service (e.g. `notify.mobile_app_your_phone`) under Configure.
+- **One charger and one car at a time.** Several cars can share the charger (see below).
 
-Allt nedan ställer du in under AXOS → Konfigurera. Önskemålen är **mjuka**: bilen ska alltid hinna bli klar, så behövs de förbjudna timmarna för att nå målet används de ändå, och AXOS skriver det i bilens status. Bilens miniminivå och "Ladda bilen direkt" går alltid först.
+### The car's battery level
 
-- **Maxpris:** AXOS laddar när hela elpriset (det du betalar, som i planen) ligger på eller under ditt värde i kr/kWh. 0 = ingen gräns.
-- **Tidsfönster:** ladda inom ett fönster, till exempel 22:00–06:00. Fönster över midnatt fungerar.
-- **Klar-tid på helger:** en annan klar-tid när klar-tiden faller på lördag eller söndag.
-- **Extra marginal:** AXOS siktar på att vara klar så här många minuter före klar-tiden (standard 30).
-- **Ett sammanhängande block:** AXOS startar laddningen en gång och låter den gå i ett svep, för bilar som helst laddar utan avbrott.
-- Mål i procent, klar-tid, miniminivå, engångsmål och "Ladda bilen direkt" finns som egna reglage och fält på AXOS-enheten.
+Most car brands have an integration in Home Assistant, most of them via HACS:
+- Tesla (Tesla Fleet, Teslemetry, Tessie),
+- Volvo, Polestar,
+- Renault and Nissan Leaf,
+- Kia/Hyundai/Genesis (Kia Connect / Hyundai Bluelink),
+- BMW/Mini, Mercedes-Benz,
+- the Volkswagen group (We Connect ID),
+- Ford (FordPass).
 
-**Husbatteriet är husets.** Planen låter husbatteriet täcka husets egen last, och bilen laddas från nät och sol. Låt "Skydda batteriet när bilen laddas" vara på (standard): då fryser AXOS batteriet även när bilen laddar vid sidan av planen, till exempel med laddboxens egen app. Det kräver att laddboxens effekt syns som en sensor i Home Assistant.
+Search for your brand under *Add integration* and in HACS, and choose the battery level sensor in percent. On Kia and Hyundai it is called *EV Battery Level* (*Car Battery Level* is the 12 V battery). The car integrations are waiting for their first trial with AXOS.
 
-### Flera bilar, solöverskott och extra laddning
+### Finding the charger's power sensor
 
-- **Flera bilar på en laddbox:** fyll i bil 2–4 (namn, batteri, laddeffekt och nivåsensor). Då finns reglaget "Vilken bil laddas" på AXOS-enheten, och AXOS räknar med den valda bilens batteri, laddeffekt och nivå. Du väljer själv bil när du kopplar in den. Mål, klar-tid och miniminivå är gemensamma.
-- **Ladda helst på solöverskott:** AXOS lägger laddningen på kvartar där solen enligt prognosen ger minst ditt värde i kW över efter husets last. Behöver bilen mer tid för att bli klar laddar AXOS även andra kvartar.
-- **Stoppa laddningen när bilen nått målet:** AXOS stoppar när den sett bilens nivå ändras under en laddning (så att den vet att sensorn lever), nivån är färsk och målet är nått. Det kräver laddboxens effektsensor och bilens batterinivå. Är något osäkert laddar bilen som vanligt tills den själv är full.
-- **Laddström till laddboxen** (valfritt, Konfigurera → Laddström till laddboxen): AXOS ställer in hur många ampere bilen laddar med.
-  - **Så styrs strömmen:** den sänks direkt när huvudsäkringen eller timmens effektgräns kräver det, höjs högst en gång i minuten och följer solöverskottet om bilen ska ladda på sol. Aldrig över laddboxens största ström och aldrig under bilens minsta (ofta 6 A).
-  - **Ryms inte minsta ström** pausas laddningen. Pausen går före planen, även när planen är gammal. Laddboxen slås på igen först när minsta ström har rymts med marginal i tre minuter och laddboxen visar minsta ström. Saknas mätvärden för säkringen laddar bilen bara med minsta ström.
-  - **Batteriet och bilen delar marginalen** under huvudsäkringen, räknat per fas: bilens ström reserveras först (en bil på en fas räknas på den mest belastade fasen) och batteriet laddar med det som blir över.
-  - **Bara bekräftat räknas:** budgeten räknar med den ström laddboxen visar, inte den AXOS skickat, och efter en sänkning med den gamla strömmen i två minuter. Ett stopp räknas först när brytaren visar av och bilens effektmätare visar att den slutat ladda (eller brytaren visat av i två minuter). Lyder laddboxen inte skriver AXOS igen, och ignorerar den en sänkning flera gånger pausas laddningen.
-  - **Laddboxar:** med Easee används laddboxens dynamiska gräns, som släpper av sig själv efter 15 minuter om AXOS slutar svara. Andra laddboxar: välj talet (number) för laddströmmen. När styrningen stängs av får laddboxen full ström igen.
-  - **Status:** provat i simulering och med fristående tester, men ännu inte mot en riktig laddbox.
-- **Ladda extra när elen är billig:** tillsammans med "stoppa vid målet". När hela elpriset är under din gräns (0 betyder gratis eller negativ el) laddar AXOS vidare upp till din extra-nivå och pausar igen när priset stiger. Det kan ge några fler av och på under natten.
+Open *Settings > Devices & services*, click your charger and look under *Sensors* for one that shows W or kW and changes when the car charges. If the charger has no power measurement, a smart plug with power measurement between the wall socket and the charger works.
 
-## Tester, diagnostik och bidrag
+### EV charging: your own preferences
 
-| Mapp | Innehåll |
+Everything below is set under AXOS → Configure. The preferences are **soft**: the car must always be ready in time, so if forbidden hours are needed to reach the target they are used anyway, and AXOS says so in the car's status. The car's minimum level and "Charge the car now" always come first.
+
+- **Maximum price:** AXOS charges when the full electricity price (what you pay, as in the plan) is at or below your value per kWh. 0 = no limit.
+- **Time window:** charge within a window, for example 22:00–06:00. Windows across midnight work.
+- **Ready time on weekends:** a different ready time when it falls on Saturday or Sunday.
+- **Extra margin:** AXOS aims to be done this many minutes before the ready time (default 30).
+- **One continuous block:** AXOS starts charging once and lets it run in one go, for cars that prefer to charge without interruptions.
+- Target in percent, ready time, minimum level, one-off target and "Charge the car now" are their own controls and fields on the AXOS device.
+
+**The home battery belongs to the house.** The plan lets the home battery cover the house's own load, and the car is charged from grid and solar. Leave "Protect the battery while the car charges" on (default): AXOS then freezes the battery even when the car charges outside the plan, for example with the charger's own app. This requires the charger's power to be visible as a sensor in Home Assistant.
+
+### Several cars, solar surplus and extra charging
+
+- **Several cars on one charger:** fill in car 2–4 (name, battery, charging power and level sensor). The "Which car is charging" control then appears on the AXOS device, and AXOS uses the selected car's battery, charging power and level. You choose the car yourself when you plug it in. Target, ready time and minimum level are shared.
+- **Prefer charging on solar surplus:** AXOS places charging on quarters where, according to the forecast, solar gives at least your value in kW above the house's load. If the car needs more time to be ready, AXOS charges on other quarters too.
+- **Stop charging when the car has reached its target:** AXOS stops when it has seen the car's level change during a charge (so it knows the sensor is alive), the level is fresh and the target is reached. It requires the charger's power sensor and the car's battery level. If anything is uncertain, the car charges as usual until it is full by itself.
+- **Charging current to the charger** (optional, Configure → Charging current to the charger): AXOS sets how many amperes the car charges with.
+  - **How the current is controlled:** it is lowered immediately when the main fuse or the hour's peak limit requires it, raised at most once a minute, and follows solar surplus if the car should charge on solar. Never above the charger's maximum current and never below the car's minimum (often 6 A).
+  - **If the minimum current does not fit**, charging is paused. The pause comes before the plan, even when the plan is old. The charger is only switched back on when the minimum current has fit with margin for three minutes and the charger shows minimum current. Without fuse measurements the car only charges at minimum current.
+  - **The battery and the car share the margin** under the main fuse, per phase: the car's current is reserved first (a single-phase car is counted on the most loaded phase) and the battery charges with what is left.
+  - **Only what is confirmed counts:** the budget uses the current the charger shows, not what AXOS sent, and after a reduction the old current for two minutes. A stop only counts once the switch shows off and the car's power meter shows it has stopped charging (or the switch has shown off for two minutes). If the charger does not obey, AXOS writes again, and if it ignores a reduction several times, charging is paused.
+  - **Chargers:** with Easee the charger's dynamic limit is used, which releases by itself after 15 minutes if AXOS stops responding. Other chargers: choose the number entity for the charging current. When control is switched off, the charger gets full current again.
+  - **Status:** tested in simulation and with independent tests, but not yet against a real charger.
+- **Charge extra when power is cheap:** together with "stop at target". When the full price is below your limit (0 means free or negative power), AXOS keeps charging up to your extra level and pauses again when the price rises. It can mean a few more on/off switches during the night.
+
+## Tests, diagnostics and contributing
+
+| Folder | Contents |
 |---|---|
-| `custom_components/axos_energy/core/` | Planeraren, prognoser och inlärning som ren Python, fristående från Home Assistant |
-| `custom_components/axos_energy/drivers/` | Växelriktardrivrutiner: FoxESS via Modbus, FoxESS Cloud, elva märken till i `brands.py` och generell (via entiteter) |
-| `custom_components/axos_energy/` | Integrationen: guide, plansensor, styrning, billaddning, diagnostik |
-| `tests/` | Tester: `pip install -r requirements-dev.txt && python -m pytest tests`. Snabbtest (under en minut): `python -m pytest -m "not slow"`. Hela sviten med de långa simuleringarna: `AXOS_FULL=1 python -m pytest tests`. `tests/facit/` har facit för varje test och exakta simuleringssiffror, och `python -m tests.golden check <facit>` jämför mot dem. |
-| `tests/stress/` | Fristående stresstester som en utomstående skrivit mot AXOS (riktade fall, slumpade beslut, ett simulerat driftår, märkestester). De körs i vår egen svit, och bara kända och beskrivna begränsningar får underkännas. |
-| `docs/` | Arkitektur, [märken](docs/MARKEN.md), [jämförelse med EMHASS](docs/AXOS-vs-EMHASS.md) och hjälp att läsa ut avgifter ur fakturan |
+| `custom_components/axos_energy/core/` | The planner, forecasts and learning as plain Python, independent of Home Assistant |
+| `custom_components/axos_energy/drivers/` | Inverter drivers: FoxESS via Modbus, FoxESS Cloud, eleven more brands in `brands.py` and a generic one (via entities) |
+| `custom_components/axos_energy/` | The integration: wizard, plan sensor, control, EV charging, diagnostics |
+| `tests/` | Tests: `pip install -r requirements-dev.txt && python -m pytest tests`. Quick test (under a minute): `python -m pytest -m "not slow"`. The full suite with the long simulations: `AXOS_FULL=1 python -m pytest tests`. `tests/facit/` has the expected results for every test and exact simulation figures, and `python -m tests.golden check <facit>` compares against them. |
+| `tests/stress/` | Independent stress tests that an outsider wrote against AXOS (targeted cases, random decisions, a simulated year of operation, brand tests). They run in our own suite, and only known and described limitations may fail. |
+| `docs/` | Architecture, [brands](docs/MARKEN.md), [comparison with EMHASS](docs/AXOS-vs-EMHASS.md) and help reading fees from your bill |
 
-**Frågor och idéer:** kortet *Frågor och idéer* på fliken MER öppnar ett färdigt ärende på GitHub (fråga, idé eller fel) med AXOS-versionen ifylld. Du kan också skapa ett ärende direkt på GitHub.
+**Questions and ideas:** the *Questions and ideas* card on the MORE tab opens a ready-made issue on GitHub (question, idea or bug) with the AXOS version filled in. You can also create an issue directly on GitHub.
 
-**Hjälp oss att bli bättre på din anläggning.** AXOS gissar sensorerna, och med andra växelriktare kan gissningen behöva hjälp. Öppna *Inställningar > Enheter & tjänster > AXOS Energy* och klicka på **Ladda ner diagnostikdata**. Filen sparas på din egen dator, och du väljer själv om du bifogar den i ett ärende. Den innehåller bara sensorernas namn, enhet och typ.
+**Help us get better on your installation.** AXOS guesses the sensors, and with other inverters the guess may need help. Open *Settings > Devices & services > AXOS Energy* and click **Download diagnostics**. The file is saved on your own computer, and you decide whether to attach it to an issue. It only contains the sensors' names, units and types.
 
-Vill du lägga till stöd för en annan växelriktare skriver du en drivrutin i `drivers/` som ärver `Driver` i `drivers/base.py`. Tre funktioner är obligatoriska: ladda från nät, håll nivå och gå tillbaka till normalläge. Sälj solöverskott och begränsad urladdning är valfria. Bidrag och ärenden är välkomna.
+To add support for another inverter, write a driver in `drivers/` that inherits `Driver` in `drivers/base.py`. Three functions are mandatory: charge from the grid, hold the level and return to normal mode. Selling solar surplus and limited discharge are optional. Contributions and issues are welcome.
 
-## Vår princip om jämförelser
+## Our principle on comparisons
 
-AXOS är gratis och öppen källkod, och det är även EMHASS. Vi respekterar arbetet som ligger bakom det. Vi vill att du ska kunna välja det som är bäst för din ekonomi och din investering. Därför gäller:
+AXOS is free and open source, and so is EMHASS. We respect the work behind it. We want you to be able to choose what is best for your economy and your investment. Therefore:
 
-- **Ärliga siffror.** Jämförelsen använder riktiga sensorer och samma villkor för alla system, och siffrorna visas som de är. Är ett annat system bättre hos dig visar tabellen det. En skriven jämförelse sida vid sida finns i [docs/AXOS-vs-EMHASS.md](docs/AXOS-vs-EMHASS.md).
-- **Allt är öppet.** Räknereglerna står i den här filen och koden finns i `core/comparison.py`. Kortet i dashboarden berättar vilken sensor som används och hur många timmar som räknats.
-- **Vi respekterar andras arbete.** EMHASS kan ge samma resultat som AXOS med rätt inställningar. AXOS försöker anpassa sig till ditt hus av sig själv, och det är dina siffror som avgör.
-- **Vi jämför med det du har.** Har du ett annat system installerat tar AXOS med det i jämförelsen.
+- **Honest numbers.** The comparison uses real sensors and the same conditions for all systems, and the numbers are shown as they are. If another system is better for you, the table shows it. A written side-by-side comparison is in [docs/AXOS-vs-EMHASS.md](docs/AXOS-vs-EMHASS.md).
+- **Everything is open.** The calculation rules are in this file and the code is in `core/comparison.py`. The dashboard card tells you which sensor is used and how many hours were counted.
+- **We respect others' work.** EMHASS can give the same result as AXOS with the right settings. AXOS tries to adapt to your house by itself, and your numbers decide.
+- **We compare with what you have.** If you have another system installed, AXOS includes it in the comparison.
 
-## Licens och ansvar
+## License and liability
 
-Copyright © 2026 Joakim Höökvide. GPL-3.0, se `LICENSE`. Den som sprider en egen version delar den öppet under samma licens.
+Copyright © 2026 Joakim Höökvide. GPL-3.0, see `LICENSE`. Anyone who distributes their own version shares it openly under the same license.
 
-AXOS styr din växelriktare. Börja i skuggläge, läs gärna koden, och använd AXOS på eget ansvar. Programmet levereras i befintligt skick, enligt GPL-3.0.
+AXOS controls your inverter. Start in shadow mode, feel free to read the code, and use AXOS at your own risk. The software is provided as is, under GPL-3.0.
 
 ---
 
-AXOS är gratis och byggt på fritiden. Gillar du det? Allt som kommer in går raka vägen till min tandläkarräkning. 🦷 [Stötta AXOS](https://ko-fi.com/axosenergy)
+AXOS is free and built in my spare time. Like it? Everything that comes in goes straight to my dentist bill. 🦷 [Support AXOS](https://ko-fi.com/axosenergy)
