@@ -6,7 +6,7 @@
 
 **Ett öppet energisystem för hemmet i Home Assistant.** AXOS tittar på elpriset, solprognosen och hur ditt hus förbrukar el, och styr hemmabatteriet så att du köper el när den är billig, använder din egen sol när den finns och säljer när det lönar sig. Sedan planerar den billaddningen så att bilen alltid hinner bli klar, på de billigaste timmarna och med husbatteriet orört.
 
-Byggt av Joakim Höökvide. Öppen källkod (GPL-3.0) och gratis. Allt körs lokalt i din Home Assistant, och du behöver varken konto eller molntjänst hos oss. Byggt i Sverige och provat här (elområden SE1–SE4, Nord Pool och svenska avgifter). Från 4.0 läser AXOS också andra länders prisintegrationer, valuta och moms; se [Länder och priskällor](#länder-och-priskällor).
+Byggt av Joakim Höökvide. Öppen källkod (AGPL-3.0) och gratis. Allt körs lokalt i din Home Assistant, och du behöver varken konto eller molntjänst hos oss. Byggt i Sverige och provat här (elområden SE1–SE4, Nord Pool och svenska avgifter). Från 4.0 läser AXOS också andra länders prisintegrationer, valuta och moms; se [Länder och priskällor](#länder-och-priskällor).
 
 > **Status: tidig version.** Det mesta är testat mot simulerad hårdvara och låtsasenheter. Optimeraren har styrt ett riktigt batteri sedan september 2026 (som AXOS sedan december 2026). Exakt vad som är provat på riktiga anläggningar står i tabellen "Testat med". Börja i skuggläge (se nedan).
 
@@ -417,9 +417,9 @@ AXOS är gratis och öppen källkod, och det är även EMHASS. Vi respekterar ar
 
 ## Licens och ansvar
 
-Copyright © 2026 Joakim Höökvide. GPL-3.0, se `LICENSE`. Den som sprider en egen version delar den öppet under samma licens.
+Copyright © 2026 Joakim Höökvide. AGPL-3.0, se `LICENSE` (versioner till och med 4.0.0 släpptes under GPL-3.0). Den som sprider en egen version, eller låter andra använda en ändrad version över nätet (till exempel som molntjänst), måste dela hela källkoden under samma licens.
 
-AXOS styr din växelriktare. Börja i skuggläge, läs gärna koden, och använd AXOS på eget ansvar. Programmet levereras i befintligt skick, enligt GPL-3.0.
+AXOS styr din växelriktare. Börja i skuggläge, läs gärna koden, och använd AXOS på eget ansvar. Programmet levereras i befintligt skick, enligt AGPL-3.0.
 
 ---
 

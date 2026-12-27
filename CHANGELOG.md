@@ -8,7 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
-## 4.0.0 (ej släppt)
+## 4.0.1 (2026-12-28)
+
+- **Licensen byts till AGPL-3.0.** Den är som GPL-3.0, men gäller också den som kör en ändrad AXOS som tjänst över nätet: de måste då erbjuda användarna källkoden. För dig som kör AXOS i din egen Home Assistant ändras ingenting. Versioner till och med 4.0.0 är fortfarande GPL-3.0.
+
+## 4.0.0 (2026-12-27)
 
 Rättningar efter extremtestet av 3.9.0 och första steget mot andra länder. Det nya testet hade 640 fall: 511 godkända och 128 underkända på 3.9.0.
 

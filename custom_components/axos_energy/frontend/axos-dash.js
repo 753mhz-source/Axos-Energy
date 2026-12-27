@@ -8,7 +8,7 @@
  * Inget behöver installeras: korten följer med integrationen. Diagrammen ritas med ApexCharts 3.54.1
  * (MIT-licens, se vendor/apexcharts.LICENSE), som laddas först när ett diagram visas.
  *
- * Copyright (C) 2026 Joakim Höökvide. GPL-3.0.
+ * Copyright (C) 2026 Joakim Höökvide. AGPL-3.0.
  */
 
 /* ------------------------------------------------------------------------------------------------ hjälp */

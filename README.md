@@ -6,7 +6,7 @@
 
 **An open home energy system for Home Assistant.** AXOS looks at electricity prices, the solar forecast and how your house uses power, and controls your home battery. It buys power when it is cheap, uses your own solar when it is there, and sells when it pays off. It also plans EV charging so the car is always ready in time, on the cheapest hours and without touching the home battery.
 
-Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs locally in your Home Assistant, with no account or cloud service from us. Built and tested in Sweden (bidding zones SE1–SE4, Nord Pool and Swedish fees). From 4.0, AXOS also reads other countries' price integrations, currency and VAT; see [Countries and price sources](#countries-and-price-sources).
+Built by Joakim Höökvide. Free and open source (AGPL-3.0). Everything runs locally in your Home Assistant, with no account or cloud service from us. Built and tested in Sweden (bidding zones SE1–SE4, Nord Pool and Swedish fees). From 4.0, AXOS also reads other countries' price integrations, currency and VAT; see [Countries and price sources](#countries-and-price-sources).
 
 > **Status: early release.** Most of it is tested against simulated hardware and mock devices. The optimizer has controlled a real battery since September 2026 (as AXOS since December 2026). Exactly what has been tried on real installations is listed under "Tested with". Start in shadow mode (see below).
 
@@ -498,9 +498,9 @@ AXOS is free and open source, and so is EMHASS. We respect the work behind it. W
 
 ## License and liability
 
-Copyright © 2026 Joakim Höökvide. GPL-3.0, see `LICENSE`. Anyone who distributes their own version shares it openly under the same license.
+Copyright © 2026 Joakim Höökvide. AGPL-3.0, see `LICENSE` (versions up to 4.0.0 were released under GPL-3.0). Anyone who distributes their own version, or lets others use a modified version over a network (for example as a cloud service), must share its full source code under the same license.
 
-AXOS controls your inverter. Start in shadow mode, feel free to read the code, and use AXOS at your own risk. The software is provided as is, under GPL-3.0.
+AXOS controls your inverter. Start in shadow mode, feel free to read the code, and use AXOS at your own risk. The software is provided as is, under AGPL-3.0.
 
 ---
 
