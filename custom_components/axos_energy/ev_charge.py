@@ -39,6 +39,10 @@ class EvChargerControl:
         self.vanished_while_paused = False
         self._last_write: datetime | None = None
         self.last_reason = ""
+        # Säkerhetslagret: anropas innan AXOS slår på en laddbox som AXOS själv slagit av, vilken väg i koden det än
+        # sker (planen, släpp, stopp vid målet, extra laddning, avstängd styrning). Returnerar det False väntar
+        # påslaget (till exempel tills laddboxen visar minsta ström, eller säkringen räcker).
+        self.before_on = None
 
     async def async_load(self) -> None:
         """Efter en omstart: kom ihåg att det var AXOS som pausade, så att laddningen kan slås på igen."""
@@ -94,6 +98,8 @@ class EvChargerControl:
             return
         if want_on and not self.we_turned_off:
             return              # laddboxen var avstängd av kunden, inte av AXOS: rör den inte
+        if want_on and self.before_on is not None and not await self.before_on(reason):
+            return              # säkerhetslagret säger vänta
         await self._call(want_on)
         self._last_write = now
         if want_on:
@@ -116,6 +122,8 @@ class EvChargerControl:
         if st is None or st.state in ("unknown", "unavailable"):
             return              # brytaren syns inte: behåll ägarskapet (sparat) och slå på när den kommer tillbaka
         if st.state == "off":
+            if self.before_on is not None and not await self.before_on("släpper laddboxen"):
+                return          # säkerhetslagret säger vänta: behåll ägarskapet och försök igen
             await self._call(True)
             st = self.hass.states.get(self.entity_id)
             if st is None or st.state != "on":

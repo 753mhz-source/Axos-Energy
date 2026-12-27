@@ -8,6 +8,15 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.6.5 (2026-12-27)
+
+Rättningar efter ett fristående test av bekräftelser och laddning på egen hand (6 nya tester: 1 godkänt före, 6 efter).
+
+- **Ett gemensamt säkerhetslager för påslag.** Varje väg som slår på laddboxen (planen, när AXOS släpper laddboxen, stopp vid målet, extra laddning vid billig el, avstängd styrning) går genom samma kontroll: ingen säkringspaus får pågå, och laddboxen ska visa minsta ström. Förut kunde extra laddningen slå på laddboxen förbi kontrollen.
+- **Bilens ström reserveras tills stoppet är bekräftat**, även under en säkringspaus som laddboxen inte lytt. Batteriet börjar inte ladda från nätet på bilens marginal.
+- **Laddar bilen på egen hand** (planen är gammal eller AXOS har släppt laddboxen) räknas den som laddande tills brytaren visar av, även om mätaren visar 0 kW den första minuten. Strömmen hålls inom säkringen.
+- **Ett ogiltigt värde från laddboxen** (NaN, oändligt eller negativt) räknas som okänt: då räknar budgeten med laddboxens största ström.
+
 ## 3.6.4 (2026-12-27)
 
 Rättningar efter ett fristående test av övergångar där laddboxen inte gör som AXOS säger (6 nya tester: 0 godkända före, 6 efter). Grundregeln nu: AXOS skiljer på vad den vill, vad den skickat och vad laddboxen bevisat visar. När det är okänt räknar AXOS aldrig med att någon effekt har frigjorts.

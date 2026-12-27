@@ -186,3 +186,40 @@ async def test_assumed_current_is_what_the_charger_shows_not_what_axos_sent():
     assert c.assumed_a() == 16
     hass.services.shown["number.box"] = "6"
     assert c.assumed_a() == 6
+
+
+async def test_every_switch_on_path_goes_through_the_safety_gate():
+    from types import SimpleNamespace
+    from datetime import datetime, timezone
+    from custom_components.axos_energy.ev_charge import EvChargerControl
+    calls = []
+    state = {"v": "off"}
+
+    class Services:
+        async def async_call(self, domain, service, data, blocking=False):
+            calls.append(service)
+            state["v"] = "on" if service == "turn_on" else "off"
+    hass = SimpleNamespace(services=Services(),
+                           states=SimpleNamespace(get=lambda e: SimpleNamespace(state=state["v"], attributes={})))
+    ch = EvChargerControl(hass, "switch.box")
+    ch.we_turned_off = True
+    allowed = {"v": False}
+
+    async def gate(reason):
+        return allowed["v"]
+    ch.before_on = gate
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    await ch.apply(now, True, "planen")
+    await ch.release()
+    assert calls == [] and ch.we_turned_off            # spärren höll: ingen väg slog på
+    allowed["v"] = True
+    await ch.release()
+    assert calls == ["turn_on"] and not ch.we_turned_off
+
+
+def test_nan_current_counts_as_unknown():
+    hass = FakeHass()
+    c = EvCurrentControl(hass, switch_entity=None, current_entity="number.box", max_a=16)
+    hass.services.shown["number.box"] = "nan"
+    c.sent = 6
+    assert c.actual() is None and c.assumed_a() == 16

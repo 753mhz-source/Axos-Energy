@@ -98,9 +98,10 @@ class EvCurrentControl:
             return None
         st = self.hass.states.get(self.current_entity)
         try:
-            return float(st.state) if st is not None else None
+            value = float(st.state) if st is not None else None
         except (TypeError, ValueError):
             return None
+        return value if value is not None and math.isfinite(value) and value >= 0 else None   # NaN/oändligt = okänt
 
     def assumed_a(self) -> float:
         """Den ström budgeten ska räkna med: det laddboxen bevisat visar, aldrig bara det AXOS skickat. Visar den mer

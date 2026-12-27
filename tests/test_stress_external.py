@@ -131,7 +131,7 @@ def test_external_362_phase_suite_only_known_timing_case_remains(tmp_path):
 def test_external_363_phase_and_transition_suites_pass_completely(tmp_path):
     """3.6.4: testarens fasbudget/återstart (med tidpunkten anpassad till 3.6.3) och övergångar där laddboxen inte gör
     som AXOS säger (ignorerade kommandon, okänd brytare, omstart med gammal plan). Alla ska gå igenom."""
-    for script in ("axos_363_phase_retest", "axos_363_transition_tests"):
+    for script in ("axos_363_phase_retest", "axos_363_transition_tests", "axos_364_confirmation_tests"):
         report = _run_tester361(tmp_path, script)
         failing = [c["name"] for c in report["cases"] if c["status"] != "PASS"]
         assert not failing, (script, failing)
