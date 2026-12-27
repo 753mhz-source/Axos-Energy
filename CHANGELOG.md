@@ -8,6 +8,15 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.7.0 (2026-12-27)
+
+- **Fullständig dashboard i sidomenyn.** Med **button-card**, **apexcharts-card** och **card-mod** från HACS får du den stora dashboarden: fem flikar (Live, Energi, Strategi, Styrning och Mer), flytande meny längst ner, elpris med planen, batteri, ekonomi per dag, vecka, månad, 3, 6 och 12 månader och från start, strategijämförelse, väder och månadssammanfattning. Saknas något av korten används den enkla dashboarden med AXOS egna kort, och en notis talar om vilka kort som behövs.
+- **Nya sensorer som AXOS räknar ut själv:** soleffekt, husets effekt, laddboxens effekt, batteriets och nätets effekt (och uppdelat på laddar/laddar ur och köper/säljer), dagens solproduktion, förbrukning, köpt, sålt, laddat, urladdat och egen solel (kWh), nätkostnad och exportintäkt idag och denna månad, snittpris idag, elpris med alla kända priser, och en månadssammanfattning. Batteriets tecken lärs in från hur batterinivån ändras. FoxESS-sensorer för laddning/urladdning och köp/försäljning hittas automatiskt.
+- **Väljare för dashboarden:** Period (Idag, Igår, Datum, Vecka, Månad, 3 mån, 6 mån, 1 år, Från start), Flik och Datum.
+- **Jämförelsen** har nu också igår, 90, 180 och 365 dagar, och sparar de senaste 31 dagarna per system.
+- **Alla språk som Home Assistant har (64).** Korten och dashboarden följer språket i Home Assistant-profilen, med datum och tal på språkets sätt. Flaggan växlar mellan ditt språk och engelska. Har du engelska i Home Assistant blir det andra språket ditt lands språk, om det finns. Rubriker, knappar, statusord och nyckeltal är översatta till alla språk. Längre förklaringar finns på svenska och engelska (engelska på övriga språk). Guiden och Konfigurera finns fortfarande på svenska och engelska. Översättningarna är gjorda med AI och inte granskade av personer som har språken som modersmål.
+- Med i versionen: korten blir högst 760 pixlar breda på datorskärm (3.6.7).
+
 ## 3.6.7 (2026-12-27)
 
 - **Korten på datorskärm:** AXOS-korten blir högst 760 pixlar breda och centreras. Förut drogs de ut över hela skärmen i dashboardens helsidesvyer, så diagrammen blev väldigt höga och texten i dem jättestor. I mobilen ser allt ut som förut.

@@ -29,7 +29,9 @@ KEEP_DAYS = 400
 STORED_FACTOR = 0.8             # hur mycket av inköpspriset en kWh i batteriet räknas värd vid periodens slut
 TIE_SEK = 0.01                 # leder det bästa systemet med mindre än en bråkdel av en krona finns ingen ensam vinnare
 MODES = ("grid_charge", "self_use", "feed_in", "hold")
-WINDOWS = {"today": 1, "7d": 7, "30d": 30, "total": None}
+WINDOWS = {"today": 1, "yesterday": 1, "7d": 7, "30d": 30, "90d": 90, "180d": 180, "365d": 365, "total": None}
+OFFSETS = {"yesterday": 1}      # fönster som slutar tidigare än idag (antal dagar bakåt)
+RECENT_DAYS = 31               # per dag för dashboardens "Datum": justerad nettokostnad per system
 
 
 def _finite(value: Any, default: float = 0.0) -> float:
@@ -211,7 +213,8 @@ class ComparisonEngine:
             if count is None:
                 keys = sorted(days)
             else:
-                keys = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(count)]
+                off = OFFSETS.get(label, 0)
+                keys = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(off, off + count)]
                 keys = sorted(k for k in keys if k in days)
             all_hours = sum(days[k]["h"] for k in keys)
             paired_hours = sum(days[k].get("hp", 0.0) for k in keys)
@@ -242,4 +245,14 @@ class ComparisonEngine:
             out["windows"][label] = {"hours": round(hours, 2), "all_hours": round(all_hours, 2),
                                      "other_hours": round(paired_hours, 2), "paired": paired,
                                      "from": keys[0] if keys else None, "cheapest": cheapest, "systems": rows}
+        # Per dag (de senaste RECENT_DAYS dagarna), kortfattat: köpt, sålt, slitage och nettokostnad per system.
+        recent: dict[str, Any] = {}
+        for k in sorted(days)[-RECENT_DAYS:]:
+            row = {}
+            for name, tot in days[k].get("t", {}).items():
+                buy, sell, deg = (tot.get("buy_sek", 0.0), tot.get("sell_sek", 0.0), tot.get("deg_sek", 0.0))
+                row[name] = [round(buy, 2), round(sell, 2), round(deg, 2), round(buy - sell + deg, 2)]
+            if row:
+                recent[k] = row
+        out["days"] = recent
         return out

@@ -39,6 +39,9 @@ from .core.power_learn import resolve_start_kw
 from .core.charge_watch import NOT_CHARGING, OK, ChargeWatch
 from .core.fuse_guard import FuseGuard
 from .core.install_check import InstallCheck
+from .core.energy_day import BatterySign, EnergyDay
+
+CO2_G_PER_KWH = 59     # IVL, nordisk elmix (g CO2e per kWh): visas i månadssammanfattningen
 from .ev_current import EvCurrentControl, target_amps
 from .drivers.brands import BRANDS, make_brand_driver
 from .core.peak import PeakGuard, PeakRules, PeakTracker, plan_input
@@ -115,6 +118,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._ev_fuse_pause = None
         self._ev_fuse_calm = None
         self._install_store = Store(hass, 1, f"axos_energy_install_check_{entry.entry_id}")
+        self.energy = EnergyDay()
+        self.battery_sign = BatterySign()
+        self._energy_store = Store(hass, 1, f"axos_energy_energy_day_{entry.entry_id}")
+        self._energy_saved: datetime | None = None
+        self._grid_signed = False
+        self._flow_pairs: dict[str, tuple[str, str] | None] | None = None
         self._fuse_partial_told = False
         self._tick_lock = asyncio.Lock()    # en styrrunda i taget, även när belastningsskyddet väcker en extra
         self._fuse_fast_at: datetime | None = None
@@ -152,6 +161,126 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.install_check = InstallCheck.from_dict(await self._install_store.async_load())
         except Exception:   # noqa: BLE001
             self.install_check = InstallCheck()
+        try:
+            saved = await self._energy_store.async_load() or {}
+            self.energy = EnergyDay.from_dict(saved.get("energy"))
+            self.battery_sign = BatterySign.from_dict(saved.get("sign"))
+            self._grid_signed = bool(saved.get("grid_signed", False))
+        except Exception:   # noqa: BLE001 - trasig sparfil: börja om
+            self.energy, self.battery_sign = EnergyDay(), BatterySign()
+
+    async def async_save_energy(self, force: bool = False) -> None:
+        now = dt_util.utcnow()
+        if not force and self._energy_saved and (now - self._energy_saved).total_seconds() < 600:
+            return
+        self._energy_saved = now
+        await self._energy_store.async_save({"energy": self.energy.to_dict(), "sign": self.battery_sign.to_dict(),
+                                             "grid_signed": self._grid_signed})
+
+    def _find_flow_pairs(self) -> dict[str, tuple[str, str] | None]:
+        """Växelriktare som har separata sensorer för laddning/urladdning och köp/sälj (till exempel FoxESS:
+        battery_charge och battery_discharge, grid_consumption och feed_in). Båda i paret ska ha samma början och
+        visa effekt (W eller kW). Då behövs ingen gissning om tecken."""
+        def pair(first: str, second: str) -> tuple[str, str] | None:
+            for st in self.hass.states.async_all("sensor"):
+                eid = st.entity_id
+                unit = str(st.attributes.get("unit_of_measurement") or "").lower()
+                if eid.endswith("_" + first) and unit in ("w", "kw"):
+                    other = eid[: -len(first)] + second
+                    o = self.hass.states.get(other)
+                    if o is not None and str(o.attributes.get("unit_of_measurement") or "").lower() in ("w", "kw"):
+                        return eid, other
+            return None
+        return {"battery": pair("battery_charge", "battery_discharge"), "grid": pair("grid_consumption", "feed_in")}
+
+    def month_summary(self) -> dict[str, Any]:
+        """Månadssammanfattning för dashboarden: det som verkligen hände (AXOS egen energiräkning) och vad AXOS
+        sparade mot Self Use (jämförelsen, samma hus och priser)."""
+        days = (getattr(self, "comparison", None) and self.comparison.state.get("days")) or {}
+        out = {}
+        for month, m in self.energy.all_months().items():
+            imp, buy, sell = m.get("import_kwh", 0.0), m.get("buy_sek", 0.0), m.get("sell_sek", 0.0)
+            saving = None
+            month_days = [d for k, d in days.items() if k.startswith(month)]
+            if month_days:
+                def net(name: str) -> float:
+                    tot = 0.0
+                    for d in month_days:
+                        r = d.get("t", {}).get(name, {})
+                        tot += r.get("buy_sek", 0.0) - r.get("sell_sek", 0.0) + r.get("deg_sek", 0.0)
+                    return tot
+                saving = round(net("self_use") - net("axos"), 2)
+            out[month] = {
+                "measured_hours": m.get("hours", 0.0), "avg_paid_sek_kwh": round(buy / imp, 3) if imp > 0.05 else None,
+                "net_cost_sek": round(buy - sell, 2), "saving_vs_self_use_sek": saving,
+                "import_kwh": round(imp, 2), "export_kwh": round(m.get("export_kwh", 0.0), 2),
+                "sell_revenue_sek": round(sell, 2), "solar_kwh": round(m.get("solar_kwh", 0.0), 2),
+                "solar_self_used_kwh": round(m.get("self_solar_kwh", 0.0), 2),
+                "battery_charged_kwh": round(m.get("charge_kwh", 0.0), 2),
+                "battery_discharged_kwh": round(m.get("discharge_kwh", 0.0), 2),
+                "co2_avoided_kg": round(m.get("solar_kwh", 0.0) * CO2_G_PER_KWH / 1000, 1),
+            }
+        return out
+
+    def note_prices(self) -> None:
+        """Kom ihåg dygnets fulla köppris per kvart (från planerna), så att dashboarden kan visa hela dygnet."""
+        plan = ((self.data or {}).get("optimizer") or {}).get("plan") or []
+        hist = getattr(self, "price_history", None)
+        if hist is None:
+            hist = self.price_history = {}
+        for slot in plan:
+            try:
+                ms = int(datetime.fromisoformat(str(slot["start"])).timestamp() * 1000)
+                hist[ms] = round(float(slot["buy_price_sek_kwh"]), 4)
+            except (KeyError, TypeError, ValueError):
+                continue
+        start = dt_util.start_of_local_day() - timedelta(days=1)
+        cut = int(start.timestamp() * 1000)
+        for ms in [k for k in hist if k < cut]:
+            del hist[ms]
+
+    async def _energy_tick(self, now: datetime) -> None:
+        """Husets energiflöden varje minut: batteriets och nätets effekt med rätt tecken, och dygnets och månadens
+        energi och kostnad (för dashboarden). Körs även i skuggläge."""
+        conf, hass = self.conf, self.hass
+        self.note_prices()
+        if self._flow_pairs is None:
+            self._flow_pairs = self._find_flow_pairs()
+        solar = _kw(hass, conf.get(CONF_SOLAR_ENTITY)) if conf.get(CONF_SOLAR_ENTITY) else None
+        load = _kw(hass, conf.get(CONF_LOAD_ENTITY))
+        soc = _num(hass, conf.get(CONF_SOC_ENTITY))
+        battery = None
+        bp = self._flow_pairs.get("battery")
+        if bp:
+            c, d = _kw(hass, bp[0]), _kw(hass, bp[1])
+            if c is not None and d is not None:
+                battery = abs(d) - abs(c)
+        if battery is None:
+            raw = _kw(hass, self.model.battery_power_entity())
+            self.battery_sign.feed(now.timestamp(), raw, soc)
+            battery = self.battery_sign.signed_discharge(raw)
+        grid = None
+        gp = self._flow_pairs.get("grid")
+        if gp:
+            i, e = _kw(hass, gp[0]), _kw(hass, gp[1])
+            if i is not None and e is not None:
+                grid = abs(i) - abs(e)
+        if grid is None and conf.get(CONF_PEAK_GRID_ENTITY):
+            g = _kw(hass, conf.get(CONF_PEAK_GRID_ENTITY))
+            if g is not None and g < -0.05:
+                self._grid_signed = True
+            if g is not None and (self._grid_signed or battery is None):
+                grid = g
+        ev = _kw(hass, conf.get(CONF_EV_ENTITY)) if conf.get(CONF_EV_ENTITY) else None
+        self.energy.ev_kw = max(0.0, ev) if ev is not None else None
+        from .controller import current_decision
+        decision = current_decision(self.data, now) or {}               # kvarten som pågår just nu
+        buy, sell = decision.get("buy_price_sek_kwh"), decision.get("sell_price_sek_kwh")
+        self.energy.feed(dt_util.as_local(now), solar_kw=solar, load_kw=load, battery_kw=battery, grid_kw=grid,
+                         buy_price=float(buy) if buy is not None else None,
+                         sell_price=float(sell) if sell is not None else None)
+        await self.async_save_energy()
+        self.async_update_listeners()
 
     @property
     def english(self) -> bool:
@@ -1184,6 +1313,11 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._peak_tick(now)
         except Exception as err:   # noqa: BLE001 - effektavgiften får aldrig störa styrningen
             _LOGGER.warning("Effektavgiften misslyckades: %s", err)
+        try:
+            if hasattr(self, "energy"):
+                await self._energy_tick(now)
+        except Exception as err:   # noqa: BLE001 - energiräkningen får aldrig störa styrningen
+            _LOGGER.debug("Energiräkningen: %s", err)
         try:
             if hasattr(self, "install_check"):
                 await self._install_tick(now)

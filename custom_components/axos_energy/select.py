@@ -15,8 +15,38 @@ from .coordinator import AxosCoordinator
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator = hass.data[DOMAIN][entry.entry_id]
+    entities = [AxosViewSelect(entry, "period", "Period", "mdi:calendar-range", PERIODS),
+                AxosViewSelect(entry, "flik", "Flik", "mdi:tab", TABS)]
     if len(coordinator.ev_cars()) > 1:
-        async_add_entities([AxosEvCarSelect(coordinator, entry)])
+        entities.append(AxosEvCarSelect(coordinator, entry))
+    async_add_entities(entities)
+
+
+# Dashboardens val (vilken period och vilken flik som visas). Värdena är nycklar som dashboarden läser; texten på
+# knapparna översätts i dashboarden.
+PERIODS = ["Idag", "Igår", "Datum", "Vecka", "Månad", "3 mån", "6 mån", "1 år", "Från start"]
+TABS = ["Översikt", "Elpris", "Batteri", "Ekonomi"]
+
+
+class AxosViewSelect(SelectEntity, RestoreEntity):
+    """Ett val som bara styr vad dashboarden visar. Påverkar aldrig styrningen."""
+    _attr_has_entity_name = True
+
+    def __init__(self, entry: ConfigEntry, key: str, name: str, icon: str, options: list[str]) -> None:
+        self._attr_name, self._attr_icon, self._attr_options = name, icon, options
+        self._attr_current_option = options[0]
+        self._attr_unique_id = f"{entry.entry_id}_view_{key}"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last and last.state in self._attr_options:
+            self._attr_current_option = last.state
+
+    async def async_select_option(self, option: str) -> None:
+        self._attr_current_option = option
+        self.async_write_ha_state()
 
 
 class AxosEvCarSelect(CoordinatorEntity[AxosCoordinator], SelectEntity, RestoreEntity):

@@ -43,8 +43,9 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 **Easy to set up**
 - A guide with at most five questions per page; every field says whether it must be filled in or may be left empty.
 - After the first day AXOS checks the sensors once and tells you what looks right and what to check (battery level that never changes, house power that looks like W in a kW sensor, solar at night, missing prices).
-- An **AXOS dashboard appears in the sidebar** by itself, with your own sensors filled in.
-- **English and Swedish:** the guide, Configure and the cards follow your Home Assistant profile language (Swedish for Swedish, English otherwise). A flag on the cards switches language. Texts AXOS writes about your system (reasons, news, battery measurements) are still in Swedish.
+- An **AXOS dashboard appears in the sidebar** by itself, with your own sensors filled in. With **button-card**, **apexcharts-card** and **card-mod** installed from HACS you get the full dashboard (five tabs: Live, Energy, Strategy, Control and More, with a floating menu, price and plan, battery, economy per day, week, month and year, strategy comparison, weather and a monthly summary). Without them you get a simpler dashboard built from AXOS's own cards, and a notification tells you which cards are missing.
+- AXOS calculates power flows and today's energy itself (solar, house, bought, sold, charged, discharged, grid cost and export income) as its own sensors, so the dashboard works whatever the inverter brand. AXOS learns the battery's sign (charging or discharging) from how the battery level changes.
+- **Every Home Assistant language (64):** the cards and the dashboard follow your Home Assistant profile language, with dates and numbers in your language's format. The flag switches between your language and English. If Home Assistant is set to English, the second language is your country's language (*Settings → System → General → Country*) when there is one, otherwise only English is shown. Headings, buttons, status words and key figures are translated into every language. Longer explanatory sentences exist in Swedish and English and are shown in English in the other languages. The setup guide, Configure and notifications are in Swedish and English (other languages get English). Texts AXOS writes about your system (reasons, news, battery measurements) are in Swedish. The translations were made with AI and have not been reviewed by native speakers. Corrections are welcome on GitHub.
 
 **Compare with other systems**
 - Every minute AXOS calculates what your house would have cost with AXOS, with another system such as EMHASS, with the inverter's Self Use mode, and without a battery, all with the same house, prices and battery. See [AXOS vs EMHASS](docs/AXOS-vs-EMHASS.md).
@@ -63,7 +64,7 @@ Built by Joakim Höökvide. Free and open source (GPL-3.0). Everything runs loca
 2. *Settings → Devices & services → Add integration → AXOS Energy* and follow the guide: inverter, sensors, battery, main fuse, capacity tariff and fees. Every page has at most five questions and shows how many steps are left. Later changes are made under *Configure*, a menu of short sections saved with *Save and close*.
 3. Run in shadow mode for about a week, then turn on *Styr batteriet*. After one day AXOS sends a post-install check telling you what looks right and what to check.
 
-The setup guide, Configure, the dashboard cards and the key notifications are in English and Swedish and follow your Home Assistant profile language. Texts AXOS writes about your system (reasons, news, battery measurements) are in Swedish.
+The setup guide, Configure and the key notifications are in English and Swedish and follow your Home Assistant profile language (other languages get English). The cards and the dashboard are available in every Home Assistant language. Texts AXOS writes about your system (reasons, news, battery measurements) are in Swedish.
 
 ## Tested with
 

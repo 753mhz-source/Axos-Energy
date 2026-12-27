@@ -53,116 +53,105 @@ const BASE_CSS = `
 
 
 /* ------------------------------------------------------------------------------------------------ språk */
-// Korten följer språket i din Home Assistant-profil (svenska eller engelska; andra språk visas på engelska).
-// Flaggan i AXOS-huvudet växlar språk i den här webbläsaren. Texter som AXOS själv skriver i sensorerna (till exempel
-// varför AXOS gör något) är på svenska.
+// Korten och AXOS-dashboarden följer språket i Home Assistant-profilen. Flaggan i AXOS-huvudet växlar mellan två
+// språk: profilens språk och engelska. Är profilen på engelska blir det andra språket landets språk (Inställningar →
+// System → Allmänt → Land), om AXOS har det. Finns inget sådant blir det bara engelska.
+// Frasböckerna (svenska → språket) hämtas från integrationen när de behövs: /axos_energy/i18n/<språk>.json.
+// Texter som AXOS själv skriver i sensorerna (till exempel varför AXOS gör något) är på svenska.
+const AXOS_LANGS = ["af", "ar", "bg", "bn", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "en-GB", "eo", "es",
+  "es-419", "et", "eu", "fa", "fi", "fr", "fy", "ga", "gl", "gsw", "he", "hi", "hr", "hu", "hy", "id", "is", "it",
+  "ja", "ka", "ko", "lb", "lt", "lv", "mk", "ml", "nb", "nl", "nn", "pl", "pt", "pt-BR", "ro", "ru", "sk", "sl", "sq",
+  "sr", "sr-Latn", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh-Hans", "zh-Hant"];
+const AXOS_COUNTRY_LANG = { SE: "sv", NO: "nb", DK: "da", FI: "fi", IS: "is", DE: "de", AT: "de", CH: "de", LI: "de",
+  NL: "nl", BE: "nl", FR: "fr", LU: "lb", ES: "es", MX: "es-419", AR: "es-419", CO: "es-419", CL: "es-419", PE: "es-419",
+  IT: "it", PT: "pt", BR: "pt-BR", PL: "pl", CZ: "cs", SK: "sk", HU: "hu", RO: "ro", BG: "bg", GR: "el", CY: "el",
+  TR: "tr", RU: "ru", UA: "uk", EE: "et", LV: "lv", LT: "lt", SI: "sl", HR: "hr", RS: "sr", BA: "bs", MK: "mk",
+  AL: "sq", CN: "zh-Hans", TW: "zh-Hant", HK: "zh-Hant", JP: "ja", KR: "ko", IL: "he", SA: "ar", AE: "ar", EG: "ar",
+  MA: "ar", IR: "fa", IN: "hi", BD: "bn", PK: "ur", TH: "th", VN: "vi", ID: "id", GE: "ka", AM: "hy", ZA: "af" };
+const AXOS_FLAGS = { sv: "🇸🇪", en: "🇬🇧", "en-GB": "🇬🇧", nb: "🇳🇴", nn: "🇳🇴", da: "🇩🇰", fi: "🇫🇮", is: "🇮🇸",
+  de: "🇩🇪", gsw: "🇨🇭", nl: "🇳🇱", fy: "🇳🇱", fr: "🇫🇷", lb: "🇱🇺", es: "🇪🇸", "es-419": "🇲🇽", gl: "🇪🇸",
+  it: "🇮🇹", pt: "🇵🇹", "pt-BR": "🇧🇷", pl: "🇵🇱", cs: "🇨🇿", sk: "🇸🇰", hu: "🇭🇺", ro: "🇷🇴", bg: "🇧🇬",
+  el: "🇬🇷", tr: "🇹🇷", ru: "🇷🇺", uk: "🇺🇦", et: "🇪🇪", lv: "🇱🇻", lt: "🇱🇹", sl: "🇸🇮", hr: "🇭🇷", sr: "🇷🇸",
+  "sr-Latn": "🇷🇸", bs: "🇧🇦", mk: "🇲🇰", sq: "🇦🇱", "zh-Hans": "🇨🇳", "zh-Hant": "🇹🇼", ja: "🇯🇵", ko: "🇰🇷",
+  he: "🇮🇱", ar: "🇸🇦", fa: "🇮🇷", hi: "🇮🇳", bn: "🇧🇩", ta: "🇮🇳", te: "🇮🇳", ml: "🇮🇳", ur: "🇵🇰", th: "🇹🇭",
+  vi: "🇻🇳", id: "🇮🇩", ka: "🇬🇪", hy: "🇦🇲", af: "🇿🇦", ga: "🇮🇪", cy: "🏴󠁧󠁢󠁷󠁬󠁳󠁿" };
+const AXOS_LOCALES = { sv: "sv-SE", en: "en-GB", nb: "nb-NO", nn: "nn-NO", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW",
+  "sr-Latn": "sr-Latn-RS", gsw: "de-CH", "es-419": "es-419", "pt-BR": "pt-BR" };
 let AXOS_LANG = null;
+let AXOS_PAIR = null;
+const AXOS_BOOKS = { sv: {} };
+
+function axosNorm(code) {
+  if (!code) return null;
+  const c = String(code);
+  const exact = AXOS_LANGS.find((l) => l.toLowerCase() === c.toLowerCase());
+  if (exact) return exact;
+  const base = c.split(/[-_]/)[0].toLowerCase();
+  if (base === "zh") return /tw|hk|hant/i.test(c) ? "zh-Hant" : "zh-Hans";
+  if (base === "no") return "nb";
+  return AXOS_LANGS.find((l) => l.toLowerCase() === base) || null;
+}
+function axosPair(hass) {
+  // [förstaspråk, andraspråk eller null]
+  const primary = axosNorm(hass?.locale?.language || hass?.language) || "en";
+  if (primary === "en" || primary === "en-GB") {
+    const country = axosNorm(AXOS_COUNTRY_LANG[String(hass?.config?.country || "").toUpperCase()]);
+    return [primary, country && country !== "en" && country !== "en-GB" ? country : null];
+  }
+  return [primary, "en"];
+}
 function axosLang(hass) {
-  try { const saved = localStorage.getItem("axos_lang"); if (saved === "sv" || saved === "en") return saved; } catch (e) { /* ingen lagring */ }
-  const l = String(hass?.locale?.language || hass?.language || "sv").toLowerCase();
-  return l.startsWith("sv") ? "sv" : "en";
+  AXOS_PAIR = axosPair(hass);
+  let saved = null;
+  try { saved = localStorage.getItem("axos_lang"); } catch (e) { /* ingen lagring */ }
+  return saved && AXOS_PAIR.includes(saved) ? saved : AXOS_PAIR[0];
+}
+function axosUseLang(lang) {
+  AXOS_LANG = lang;
+  window.axosLocale = AXOS_LOCALES[lang] || lang;
+  if (!AXOS_BOOKS[lang]) {
+    AXOS_BOOKS[lang] = null;                       // hämtas
+    fetch(`/axos_energy/i18n/${lang}.json?v=${AXOS_VERSION}`).then((r) => r.ok ? r.json() : {})
+      .then((book) => { AXOS_BOOKS[lang] = axosCompile(book); window.dispatchEvent(new CustomEvent("axos-lang")); })
+      .catch(() => { AXOS_BOOKS[lang] = axosCompile({}); });
+  }
 }
 function setAxosLang(lang) {
   try { localStorage.setItem("axos_lang", lang); } catch (e) { /* ingen lagring */ }
-  AXOS_LANG = lang;
+  axosUseLang(lang);
   window.dispatchEvent(new CustomEvent("axos-lang"));
 }
-// Hela fraser (byts var de än står i en text) och enstaka ord (byts bara när de är hela texten).
-const EN_PHRASES = [
-  ["AXOS är gratis och byggt på fritiden. Gillar du det? Allt som kommer in går raka vägen till min tandläkarräkning.", "AXOS is free and built in my spare time. Like it? Everything that comes in goes straight to my dentist bill."],
-  ["Öppnar ett färdigt ärende på GitHub. Bara AXOS-versionen följer med, och inget skickas förrän du själv trycker på knappen där.", "Opens a ready-made issue on GitHub. Only the AXOS version is included, and nothing is sent until you press the button there yourself."],
-  ["Lägre är bättre · justerat för batteriets nivå · samma hus och elpris för alla", "Lower is better · adjusted for the battery level · same house and price for all"],
-  ["AXOS planerar men styr inte (Styr batteriet är av).", "AXOS plans but doesn't control (Control the battery is off)."],
-  ["Varje enskild mätning finns på", "Every single measurement is on"],
-  ["Statistiken gick inte att hämta:", "The statistics couldn't be fetched:"],
-  ["Ingen statistik för sensorerna än.", "No statistics for the sensors yet."],
-  ["Ingen statistik för sensorn än.", "No statistics for the sensor yet."],
-  ["AXOS-kortet kunde inte visas:", "The AXOS card couldn't be shown:"],
-  ["startvärde, lärs när AXOS styr", "starting value, learned when AXOS controls"],
-  ["Vilken styrning är billigast?", "Which control is cheapest?"],
-  ["För tidigt för slutsatser:", "Too early for conclusions:"],
-  ["timmar räknade.", "hours counted."],
-  ["Vad AXOS har lärt sig", "What AXOS has learned"],
-  ["Produktion och förbrukning", "Production and consumption"],
-  ["Batteri efter kvarten", "Battery after the quarter"],
-  ["Planen räknar med", "The plan assumes"],
-  ["Hittar inte", "Can't find"],
-  ["Hämtar statistik…", "Fetching statistics…"],
-  ["Samlar data än.", "Still collecting data."],
-  ["Ingen plan än.", "No plan yet."],
-  ["Laddar från nätet", "Charging from the grid"],
-  ["Säljer överskott", "Selling surplus"],
-  ["Håller nivån", "Holding the level"],
-  ["Elpris och plan", "Price and plan"],
-  ["Elpris kr/kWh", "Price kr/kWh"],
-  ["Köp från nätet", "Bought from the grid"],
-  ["Nästa ändring", "Next change"],
-  ["Effekt just nu", "Power right now"],
-  ["Producerat idag", "Produced today"],
-  ["Förbrukat idag", "Consumed today"],
-  ["Egen solandel", "Own solar share"],
-  ["Batteriets kapacitet", "Battery capacity"],
-  ["% tur och retur", "% round trip"],
-  ["% per håll", "% each way"],
-  ["dagars historik", "days of history"],
-  ["prognosen rättas", "forecast corrected"],
-  ["Frågor och idéer", "Questions and ideas"],
-  ["Ställ en fråga", "Ask a question"],
-  ["Föreslå en idé", "Suggest an idea"],
-  ["Rapportera ett fel", "Report a bug"],
-  ["batteri efter", "battery after"],
-  ["Sedan start", "Since start"],
-  ["PAUS – FÖRSÖKER", "PAUSED – RETRYING"],
-  ["AXOS SAKNAS", "AXOS MISSING"],
-  ["SKUGGLÄGE", "SHADOW MODE"],
-  ["STYR LIVE", "CONTROLLING LIVE"],
-  ["AXOS just nu", "AXOS right now"],
-  ["Huset kW", "House kW"],
-  ["Sol kW", "Solar kW"],
-  ["Elpris nu", "Price now"],
-  ["Verkningsgrad", "Efficiency"],
-  ["Förbrukningen", "Consumption"],
-  ["Försäljning", "Sales"],
-  ["Förbrukning", "Consumption"],
-  ["Solproduktion", "Solar production"],
-  ["Batterinivå", "Battery level"],
-  ["mätningar", "measurements"],
-  ["hälsa", "health"],
-  ["lär sig:", "learning:"],
-  ["varv", "cycles"],
-  [" av ", " of "],
-  ["7 dagar", "7 days"],
-  ["30 dagar", "30 days"],
-  ["Köpt", "Bought"],
-  ["Sålt", "Sold"],
-  ["Slitage", "Wear"],
-  ["Laddar ur", "Discharging"],
-  [" kl ", " at "],
-  ["(imorgon)", "(tomorrow)"],
-  ["Nu ", "Now "],
-];
-const EN_WORDS = {
-  "Planen": "The plan", "Huset": "House", "Elnät": "Grid", "Batteri": "Battery", "Solen": "Solar", "Maxeffekt": "Max power",
-  "Laddar": "Charging", "Vilar": "Idle", "Köper": "Buying", "Säljer": "Selling", "Paus": "Paused", "Styr": "Controlling",
-  "Skuggläge": "Shadow mode", "Idag": "Today", "Dag": "Day", "Vecka": "Week", "Månad": "Month", "Nät": "Grid",
-  "uppmätt": "measured", "låg": "low", "medel": "medium", "hög": "high", "SNART": "SOON", "max": "max",
-};
-const EN_SORTED = EN_PHRASES.slice().sort((a, b) => b[0].length - a[0].length);
+function axosEsc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function axosCompile(book) {
+  // Längsta frasen först, och bara hela ord (så att "Av" aldrig byts inne i "Avdrag").
+  const keys = Object.keys(book || {}).filter((k) => book[k]).sort((a, b) => b.length - a.length);
+  if (!keys.length) return { re: null, book: {} };
+  return { re: new RegExp(`(?<![\\p{L}\\p{N}])(${keys.map(axosEsc).join("|")})(?![\\p{L}\\p{N}])`, "gu"), book };
+}
+// Engelska finns inbyggt så att korten är rätt direkt, innan frasboken hämtats.
+const EN_PHRASES = [];
+const EN_WORDS = {};
 function translateHtml(html) {
-  if ((AXOS_LANG || "sv") === "sv") return html;
-  return html.split(/(<[^>]*>)/).map((part) => {
+  const lang = AXOS_LANG || "sv";
+  if (lang === "sv") return html;
+  const c = AXOS_BOOKS[lang];
+  if (!c || !c.re) return html;
+  return String(html).split(/(<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]*>)/).map((part) => {
     if (part.startsWith("<") || !part.trim()) return part;
-    const lead = part.match(/^\s*/)[0], trail = part.match(/\s*$/)[0], core = part.trim();
-    if (EN_WORDS[core]) return lead + EN_WORDS[core] + trail;
-    let out = part;
-    for (const [sv, en] of EN_SORTED) if (out.includes(sv)) out = out.split(sv).join(en);
-    return out;
+    return part.replace(c.re, (m) => c.book[m] ?? m);
   }).join("");
 }
+window.axosTr = (html) => {
+  if (AXOS_LANG === null) {
+    const ha = document.querySelector("home-assistant");
+    if (ha && ha.hass) axosUseLang(axosLang(ha.hass));
+  }
+  return translateHtml(html);
+};
 
 function st(hass, id) { return hass && id ? hass.states[id] : undefined; }
 function num(v) { const n = parseFloat(v); return Number.isFinite(n) ? n : null; }
-function fmt(n, d = 1) { return n === null || n === undefined ? "–" : Number(n).toLocaleString(AXOS_LANG === "en" ? "en-GB" : "sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+function fmt(n, d = 1) { return n === null || n === undefined ? "–" : Number(n).toLocaleString(window.axosLocale || "sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d }); }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function hhmm(iso) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "–" : d.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" }); }
 function dayLabel(iso) {
@@ -219,7 +208,7 @@ class AxosBase extends HTMLElement {
       + (this.extraSig ? this.extraSig() : "");
     if (sig === this._sig) return;
     this._sig = sig;
-    if (AXOS_LANG === null) AXOS_LANG = axosLang(this._hass);
+    if (AXOS_LANG === null) axosUseLang(axosLang(this._hass));
     try { this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css ? this.css() : ""}</style>${translateHtml(this.render())}`; this.after?.(); }
     catch (err) { this.shadowRoot.innerHTML = `<style>${BASE_CSS}</style><div class="card empty">${translateHtml("AXOS-kortet kunde inte visas:")} ${esc(err.message)}</div>`; }
   }
@@ -243,7 +232,9 @@ class AxosHeaderCard extends AxosBase {
       .flag { cursor:pointer; font-size: 18px; display:inline-block; margin-bottom: 4px; user-select:none; }`;
   }
   after() {
-    this.shadowRoot.querySelector(".flag")?.addEventListener("click", () => setAxosLang(AXOS_LANG === "en" ? "sv" : "en"));
+    this.shadowRoot.querySelector(".flag")?.addEventListener("click", () => {
+      if (AXOS_PAIR && AXOS_PAIR[1]) setAxosLang(AXOS_LANG === AXOS_PAIR[0] ? AXOS_PAIR[1] : AXOS_PAIR[0]);
+    });
   }
   render() {
     const sw = st(this.hass, "switch.axos_styr_batteriet");
@@ -259,7 +250,7 @@ class AxosHeaderCard extends AxosBase {
         <div class="sub">ADAPTIVE EXTENDED OPERATING SYSTEM</div>
         <div class="chips">${this.config.title ? `<span class="chip" style="color:${C.cyan}"><span class="dot"></span>${esc(this.config.title)}</span>` : ""}
           <span class="chip" style="color:${mode.c}"><span class="dot"></span>${mode.t}</span></div>
-      </div><div class="right"><span class="flag" title="Svenska / English">${AXOS_LANG === "en" ? "🇬🇧" : "🇸🇪"}</span>${temp !== null ? `<div class="temp">${fmt(temp, 0)}°</div>` : ""}
+      </div><div class="right">${AXOS_PAIR && AXOS_PAIR[1] ? `<span class="flag" title="${AXOS_PAIR.join(" / ")}">${AXOS_FLAGS[AXOS_LANG] || AXOS_LANG}</span>` : ""}${temp !== null ? `<div class="temp">${fmt(temp, 0)}°</div>` : ""}
         <div class="time">${new Date().toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" })}</div></div></div>`;
   }
   getCardSize() { return 2; }

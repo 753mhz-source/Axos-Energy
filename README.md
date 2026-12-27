@@ -98,7 +98,7 @@ Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
 3. Läs sista sidan i guiden ("Klart – läs detta"). Kör i skuggläge en vecka.
 4. Under *Konfigurera* finns en meny med korta avdelningar: avgifter, såld el och slitage, batteri, växelriktaren (bara för märken där flera kan finnas), huvudsäkring, effektavgift, sol, bil och laddbox, laddregler, tider, sol och billig el, laddström till laddboxen, fler bilar, jämförelse och notiser. Ändringarna sparas när du väljer *Spara och stäng*.
 
-Efter ett dygn kommer en notis, **Kontroll efter installationen**, som säger vad som ser rätt ut och vad du bör kontrollera. Guiden, Konfigurera och notiserna finns på svenska och engelska och följer språket i din Home Assistant-profil.
+Efter ett dygn kommer en notis, **Kontroll efter installationen**, som säger vad som ser rätt ut och vad du bör kontrollera. Guiden, Konfigurera och notiserna finns på svenska och engelska och följer språket i din Home Assistant-profil (övriga språk får engelska).
 
 Förvalen är försiktiga. Vill du läsa ut avgifterna ur din elfaktura finns en färdig hjälp i [docs/FAKTURA-PROMPT.md](docs/FAKTURA-PROMPT.md).
 
@@ -151,9 +151,14 @@ I praktiken: planen i skuggläge räknar med startvärdet för maxeffekten, så 
 
 ## Dashboard
 
-**AXOS i sidomenyn:** efter installationen finns "AXOS" i Home Assistants sidomeny, med AXOS egna kort och dina sensorer för sol, huset, nätet och batterinivån ifyllda. Inget behöver klistras in. Batteriets effekt fylls inte i (tecknet skiljer mellan märken), så batteriets ruta visar bara nivån. Den dashboarden byggs om vid varje start och kan inte redigeras. Vill du ändra i den gör du en egen enligt nedan. Den stängs av under **Konfigurera → Notiser → Visa AXOS i sidomenyn**.
+**AXOS i sidomenyn:** efter installationen finns "AXOS" i Home Assistants sidomeny. Den finns i två utföranden:
 
-**Språk:** guiden, Konfigurera och korten följer språket i din Home Assistant-profil: svenska på svenska, annars engelska. Flaggan (🇸🇪/🇬🇧) uppe till höger i AXOS-huvudet växlar språk på korten i den webbläsaren. Texter som AXOS själv skriver i sensorerna och de flesta notiser är på svenska.
+- **Fullständig dashboard** (fem flikar: Live, Energi, Strategi, Styrning och Mer, med flytande meny längst ner, elpris med plan, batteri, ekonomi per dag, vecka, månad och år, strategijämförelse, väder och månadssammanfattning). Den kräver tre kort från HACS: **button-card**, **apexcharts-card** och **card-mod**. Är de installerade används den här automatiskt.
+- **Enkel dashboard** med AXOS egna kort. Den används när något av de tre korten saknas, och då kommer en notis som talar om vilka som behövs.
+
+Dashboarden byggs när du öppnar den, med dina sensorer ifyllda. Inget behöver klistras in, och den kan inte redigeras (gör en egen enligt nedan om du vill ändra). AXOS räknar själv ut effekter och dagens energi (sol, huset, köpt, sålt, laddat, urladdat, nätkostnad och exportintäkt) som egna sensorer, så dashboarden fungerar oavsett märke på växelriktaren. Batteriets tecken (laddning eller urladdning) lär sig AXOS av hur batterinivån ändras. Dashboarden stängs av under **Konfigurera → Notiser → Visa AXOS i sidomenyn**.
+
+**Språk:** korten och dashboarden finns på alla språk som Home Assistant har (64 stycken) och följer språket i din Home Assistant-profil. Datum och tal skrivs på ditt språks sätt. Flaggan uppe till höger i AXOS-huvudet växlar mellan två språk: ditt språk och engelska. Har du engelska i Home Assistant blir det andra språket ditt lands språk (enligt **Inställningar → System → Allmänt → Land**), om det finns, annars visas bara engelska. Rubriker, knappar, statusord och nyckeltal är översatta till alla språk. Längre förklarande meningar finns på svenska och engelska, och på övriga språk visas de på engelska. Guiden, Konfigurera och notiserna finns på svenska och engelska (övriga språk får engelska). Texter som AXOS själv skriver i sensorerna, till exempel varför AXOS gör något, är på svenska. Översättningarna är gjorda med AI och inte granskade av personer som har språken som modersmål. Rättelser tas gärna emot på GitHub.
 
 Färdig dashboard finns också i `dashboard/axos-dashboard.yaml`. Den använder Home Assistants egna kort och fungerar direkt efter installationen.
 

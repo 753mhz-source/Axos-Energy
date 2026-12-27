@@ -9,6 +9,15 @@ def _enable_custom_integrations(enable_custom_integrations, hass):
     yield
 
 
+@pytest.fixture(autouse=True)
+async def _select_component_first(hass):
+    """3.7: AXOS har egna väljare (dashboardens period och flik), så select-komponenten laddas med AXOS. Den laddas
+    här först, så att testernas låtsastjänst select.select_option (för växelriktarens arbetsläge) inte skrivs över."""
+    from homeassistant.setup import async_setup_component
+    await async_setup_component(hass, "select", {})
+    yield
+
+
 # --- snabbtest och fullt facit --------------------------------------------------------------------------------------
 # Snabbtest medan vi sitter och jobbar:  python -m pytest -m "not slow"     (under en minut)
 # Fullt facit (allt, två gånger, plus 109 simulerade dygn) körs efter kvällens arbete och före varje offentlig release.

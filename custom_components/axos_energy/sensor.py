@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -18,7 +18,158 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
                             async_add_entities: AddEntitiesCallback) -> None:
     c = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([AxosPlanSensor(c, entry), AxosEvStatusSensor(c, entry), AxosComparisonSensor(c, entry),
-                        AxosLearnedSensor(c, entry), AxosPeakSensor(c, entry)])
+                        AxosLearnedSensor(c, entry), AxosPeakSensor(c, entry)]
+                       + [AxosFlowSensor(c, entry, *spec) for spec in FLOW_SENSORS]
+                       + [AxosPriceSensor(c, entry), AxosMonthSensor(c, entry)])
+
+
+class AxosPriceSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
+    """Hela elpriset (spot, moms, avgifter, skatt) just nu, och per kvart för i går, i dag och i morgon (attributet
+    prices: [millisekunder, kr/kWh]). Samma pris som planen räknar med."""
+    _attr_has_entity_name = True
+    _attr_name = "Elpris"
+    _attr_icon = "mdi:cash-clock"
+    _attr_native_unit_of_measurement = "SEK/kWh"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: AxosCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_price"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
+
+    def _rows(self) -> list[list[float]]:
+        hist = getattr(self.coordinator, "price_history", None) or {}
+        return [[ms, hist[ms]] for ms in sorted(hist)]
+
+    @property
+    def native_value(self) -> float | None:
+        import time
+        now = time.time() * 1000
+        rows = [r for r in self._rows() if r[0] <= now]
+        return rows[-1][1] if rows else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"prices": self._rows()}
+
+
+class AxosMonthSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
+    """Månadssammanfattning: köpt och såld el, sol, batteri, snittpris och vad AXOS sparat mot Self Use."""
+    _attr_has_entity_name = True
+    _attr_name = "Månadssammanfattning"
+    _attr_icon = "mdi:calendar-month"
+
+    def __init__(self, coordinator: AxosCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_month"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
+
+    @property
+    def native_value(self) -> str | None:
+        e = getattr(self.coordinator, "energy", None)
+        return e.month if e and e.month else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from .coordinator import CO2_G_PER_KWH
+        try:
+            months = self.coordinator.month_summary()
+        except Exception:   # noqa: BLE001
+            months = {}
+        return {"months": months, "co2_g_per_kwh": CO2_G_PER_KWH, "co2_source": "IVL, nordisk elmix"}
+
+
+# (nyckel, namn, enhet, ikon) – husets energiflöden som AXOS räknar själv (core/energy_day.py), för dashboarden.
+FLOW_SENSORS = [
+    ("solar_kw", "Soleffekt", "kW", "mdi:solar-power"),
+    ("load_kw", "Husets effekt", "kW", "mdi:home-lightning-bolt"),
+    ("ev_kw", "Laddboxens effekt", "kW", "mdi:ev-station"),
+    ("battery_kw", "Batterieffekt", "kW", "mdi:battery-charging"),
+    ("grid_kw", "Näteffekt", "kW", "mdi:transmission-tower"),
+    ("charge_kw", "Batteriet laddar", "kW", "mdi:battery-arrow-up"),
+    ("discharge_kw", "Batteriet laddar ur", "kW", "mdi:battery-arrow-down"),
+    ("import_kw", "Köper från nätet", "kW", "mdi:transmission-tower-import"),
+    ("export_kw", "Säljer till nätet", "kW", "mdi:transmission-tower-export"),
+    ("solar_kwh", "Solproduktion idag", "kWh", "mdi:white-balance-sunny"),
+    ("load_kwh", "Förbrukning idag", "kWh", "mdi:home-lightning-bolt"),
+    ("import_kwh", "Köpt idag", "kWh", "mdi:transmission-tower-import"),
+    ("export_kwh", "Sålt idag", "kWh", "mdi:transmission-tower-export"),
+    ("charge_kwh", "Laddat idag", "kWh", "mdi:battery-arrow-up"),
+    ("discharge_kwh", "Urladdat idag", "kWh", "mdi:battery-arrow-down"),
+    ("self_solar_kwh", "Egen solel idag", "kWh", "mdi:leaf"),
+    ("buy_sek", "Nätkostnad idag", "SEK", "mdi:cash-minus"),
+    ("buy_sek_month", "Nätkostnad månad", "SEK", "mdi:cash-minus"),
+    ("sell_sek", "Exportintäkt idag", "SEK", "mdi:cash-plus"),
+    ("sell_sek_month", "Exportintäkt månad", "SEK", "mdi:cash-plus"),
+    ("avg_price", "Snittpris idag", "SEK/kWh", "mdi:cash"),
+]
+
+
+class AxosFlowSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
+    """Ett av husets energiflöden. Visar "okänt" hellre än en gissning (till exempel innan AXOS lärt sig vilket
+    tecken batteriets effektsensor har)."""
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: AxosCoordinator, entry: ConfigEntry, key: str, name: str, unit: str,
+                 icon: str) -> None:
+        super().__init__(coordinator)
+        self._key = key
+        self._attr_name = name
+        self._attr_icon = icon
+        self._attr_unique_id = f"{entry.entry_id}_flow_{key}"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
+        self._attr_native_unit_of_measurement = unit
+        if unit == "kW":
+            self._attr_device_class, self._attr_state_class = SensorDeviceClass.POWER, SensorStateClass.MEASUREMENT
+            self._attr_suggested_display_precision = 2
+        elif unit == "kWh":
+            self._attr_device_class = SensorDeviceClass.ENERGY
+            self._attr_state_class = SensorStateClass.TOTAL_INCREASING      # nollställs vid midnatt
+            self._attr_suggested_display_precision = 2
+        elif unit == "SEK":
+            self._attr_device_class, self._attr_state_class = SensorDeviceClass.MONETARY, SensorStateClass.TOTAL
+            self._attr_suggested_display_precision = 2
+        else:
+            self._attr_suggested_display_precision = 2
+
+    @property
+    def native_value(self) -> float | None:
+        e = getattr(self.coordinator, "energy", None)
+        if e is None:
+            return None
+        k = self._key
+        b, g = e.battery_kw, e.grid_kw
+        if k in ("solar_kw", "load_kw", "ev_kw"):
+            v = getattr(e, k, None)
+        elif k == "battery_kw":
+            v = b
+        elif k == "grid_kw":
+            v = g
+        elif k == "charge_kw":
+            v = None if b is None else max(0.0, -b)
+        elif k == "discharge_kw":
+            v = None if b is None else max(0.0, b)
+        elif k == "import_kw":
+            v = None if g is None else max(0.0, g)
+        elif k == "export_kw":
+            v = None if g is None else max(0.0, -g)
+        elif k == "avg_price":
+            v = e.average_buy_price()
+        elif k.endswith("_month"):
+            v = e.this_month.get(k[:-6])
+        else:
+            v = e.today.get(k)
+        return round(v, 4) if v is not None else None
+
+    @property
+    def last_reset(self):
+        """Kronorna nollställs varje dygn (eller månad), så att statistiken räknar varje period för sig."""
+        if self._attr_native_unit_of_measurement != "SEK":
+            return None
+        from homeassistant.util import dt as dt_util
+        start = dt_util.start_of_local_day()
+        return start.replace(day=1) if self._key.endswith("_month") else start
 
 
 class AxosPlanSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
@@ -157,6 +308,7 @@ class AxosComparisonSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         summary = self._summary()
         return {"names": self._names(), "started_at": summary["started_at"], "windows": summary["windows"],
+                "days": summary.get("days", {}),
                 "other_enabled": self.coordinator.comparison_other_on,
                 "other_entity": self.coordinator.comparison_other()[0], "other_source": self.coordinator.comparison_other()[1],
                 "note": "Simulering med samma hus, elpris och batterimodell för alla system. Justerat värde tar hänsyn till batteriets nivå."}

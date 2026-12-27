@@ -22,12 +22,12 @@ from .coordinator import AxosCoordinator
 from .feedback import async_maybe_notify
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "time", "datetime"]
+PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "time", "datetime", "date", "select"]
 
 
 def platforms_for(coordinator: AxosCoordinator) -> list[str]:
     """Reglaget "Vilken bil laddas" finns bara när fler än en bil är inställd."""
-    return PLATFORMS + (["select"] if len(coordinator.ev_cars()) > 1 else [])
+    return PLATFORMS                     # select finns alltid (dashboardens val); bilväljaren bara med flera bilar
 
 
 CARDS_URL = "/axos_energy/axos-cards.js"
@@ -45,7 +45,9 @@ async def _async_register_cards(hass: HomeAssistant) -> None:
         from homeassistant.components.http import StaticPathConfig
         version = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(CARDS_URL, str(Path(__file__).parent / "frontend" / "axos-cards.js"), False)])
+            [StaticPathConfig(CARDS_URL, str(Path(__file__).parent / "frontend" / "axos-cards.js"), False),
+             # Frasböckerna för korten och dashboarden (ett språk i taget hämtas när det behövs).
+             StaticPathConfig("/axos_energy/i18n", str(Path(__file__).parent / "frontend" / "i18n"), True)])
         add_extra_js_url(hass, f"{CARDS_URL}?v={version}")
         hass.data[f"{DOMAIN}_cards"] = True
     except Exception as err:   # noqa: BLE001
@@ -135,6 +137,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_save_comparison(force=True)
         await coordinator.async_save_peaks(force=True)
         try:
+            await coordinator.async_save_energy(force=True)
             await coordinator._install_store.async_save(coordinator.install_check.to_dict())
         except Exception:   # noqa: BLE001
             pass

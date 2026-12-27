@@ -1,0 +1,673 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AXOS",
+        "description": "Choose your inverter. AXOS starts in shadow mode and controls nothing until you turn it on. FoxESS via Modbus requires {url_foxess_modbus}. Other brands: choose Other inverter.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "inverter": "Inverter"
+        },
+        "data_description": {
+          "inverter": "Required. Choose the brand and the integration you have in Home Assistant. If your brand is not listed: choose Other inverter."
+        }
+      },
+      "entities": {
+        "title": "Your sensors",
+        "description": "{steg}. AXOS has guessed the right sensors. Check them and change if needed. No electricity price? Nord Pool {url_nordpool} or {url_nordpool_custom}. No solar forecast? {url_forecast_solar}.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "price_entity": "Electricity price (Nord Pool)",
+          "soc_entity": "Battery level (%)",
+          "load_power_entity": "House power",
+          "solar_power_entity": "Solar production (power)",
+          "ev_power_entity": "Charger power (optional: leave empty if you don't have it)"
+        },
+        "data_description": {
+          "price_entity": "Required. The Nord Pool price sensor for your price area. AXOS has guessed; check that it is your area.",
+          "soc_entity": "Required. The battery's state of charge in percent, from the inverter integration.",
+          "load_power_entity": "Required. The house's consumption right now (W or kW). Used for the consumption forecast and the fuse protection.",
+          "solar_power_entity": "Required. The solar panels' production right now (W or kW). No solar panels: the same sensor as house power won't work, choose a sensor that shows 0.",
+          "ev_power_entity": "Optional: leave empty if you don't have it. The charger's power (W or kW). Needed to protect the house battery while the car charges and to see whether the car is plugged in."
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "description": "{steg}. {detected} Enter the usable capacity from the battery's datasheet. That value becomes the yardstick for battery health (100 % = what you enter). The plan uses it until AXOS has measured the capacity itself (three measurements), and then always the measured value.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "battery_capacity_kwh": "Usable capacity in kWh (from the battery's datasheet)",
+          "soc_min_pct": "Lowest level",
+          "soc_max_pct": "Highest level",
+          "battery_type": "Battery type"
+        },
+        "data_description": {
+          "battery_capacity_kwh": "Required. The battery's usable capacity in kWh, from the datasheet. 0 means AXOS measures it itself.",
+          "soc_min_pct": "Required. The lowest level the battery may be discharged to. Often 10 %. AXOS never goes below it.",
+          "soc_max_pct": "Required. The highest level AXOS charges to from the grid. 100 % is fine for LFP; for other lithium chemistries 90 % is gentler.",
+          "battery_type": "Required. LFP is the most common in home batteries. If you don't know, choose Don't know."
+        }
+      },
+      "fees": {
+        "title": "Fees: bought electricity",
+        "description": "{steg}. Currency per kWh (not cents/öre). All fields are required. Unsure? Upload your invoices to an AI that works out what to enter: [how to fill this in]({prompt_url}). VAT 1.25 = 25 %.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "vat_multiplier": "VAT factor",
+          "buy_trade_fee_sek_kwh": "Retailer fee (excl. VAT)",
+          "grid_transfer_ex_vat_sek_kwh": "Grid transfer fee (excl. VAT)",
+          "energy_tax_inc_vat_sek_kwh": "Energy tax (incl. VAT)"
+        },
+        "data_description": {
+          "vat_multiplier": "Required. VAT as a factor: 1.25 means 25 % VAT. Only change it if you know it should be different.",
+          "buy_trade_fee_sek_kwh": "Required. The retailer's markup per kWh without VAT, in whole currency (not cents). 0 if you don't know; the AI help works it out from the invoice.",
+          "grid_transfer_ex_vat_sek_kwh": "Required. The grid's variable transfer fee per kWh without VAT. Not the fixed fee and not the peak (capacity) fee.",
+          "energy_tax_inc_vat_sek_kwh": "Required. The energy tax per kWh including VAT. It is on the grid invoice."
+        }
+      },
+      "cloud": {
+        "title": "FoxESS Cloud",
+        "description": "{steg}. Create an API key at {url_foxess_cloud} (under your user profile). The serial number is in the app and on the inverter. The key is only stored in your Home Assistant.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "api_key": "API key",
+          "serial_number": "Inverter serial number"
+        },
+        "data_description": {
+          "api_key": "Required. The API key from FoxESS Cloud (under your user profile). Only stored in your Home Assistant.",
+          "serial_number": "Required. The inverter's serial number. It is in the app and on the inverter."
+        }
+      },
+      "grid": {
+        "title": "Main fuse and phases",
+        "description": "{steg}. Choose this yourself, it matters: AXOS never charges so hard that the main fuse risks tripping. 20 A is the most common in Swedish houses, but check the main fuse in the fuse box or on your electricity bill. The number of phases is on the bill (most houses have 3).\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "main_fuse_a": "Main fuse",
+          "grid_phases": "Number of phases",
+          "phase_current_entities": "Load protection: current per phase from the meter (optional: leave empty if you don't have it)",
+          "phase_power_entities": "Load protection: power per phase from the grid (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "phase_current_entities": "Optional: leave empty if you don't have it. Choose the meter's current sensors for L1, L2 and L3 (amperes). The load protection then sees every phase and can lower the battery's charging before a phase is overloaded, for example when sauna, oven and kettle run at the same time. Without them the house's total power is used.",
+          "phase_power_entities": "Optional: leave empty and AXOS chooses. If the meter or inverter shows power per phase instead of current (for example FoxESS Grid Consumption R, S and T) you can choose them here. AXOS converts them to current. Current per phase is used first if both are chosen.",
+          "main_fuse_a": "Required. The main fuse size in amperes. It is on the bill or in the fuse box. 20 A is the most common in houses.",
+          "grid_phases": "Required. Most houses have 3 phases. It is on the bill."
+        }
+      },
+      "klart": {
+        "title": "Done – read this",
+        "description": "{steg}. AXOS is installed and in shadow mode: it plans but controls nothing until you turn on \"Control the battery\" yourself. Meanwhile AXOS learns your house.\n\nThis is needed, and everything has a link:\n\n• Solar forecast. Forecast.Solar is a standard Home Assistant integration ({url_forecast_solar}). Add it under Settings → Devices & services → Add integration and enter the panels' tilt, direction and power. Without a solar forecast AXOS plans as if the sun never shone. You can choose Open-Meteo ({url_open_meteo}) under Configure instead, with the same panel values. AXOS then learns how your system actually produces compared with the forecast, and corrects it by time of day and season.\n\n• Electricity price. The Nord Pool integration in Home Assistant ({url_nordpool}) or the HACS version ({url_nordpool_custom}). HACS is installed as described at {url_hacs}.\n\n• Inverter. FoxESS via Modbus: {url_foxess_modbus}. FoxESS Cloud: create an API key at {url_foxess_cloud}. Other brands: choose \"Other inverter\" in the guide.\n\nSome things you do under Settings → Devices & services → AXOS → Configure, when you want them:\n\n• Push notifications to your phone. Install the Home Assistant app ({url_companion}), sign in and allow notifications. That creates a service called notify.mobile_app_ followed by the phone's name ({url_notifications}). Choose it in Configure. Without it, warnings only appear as notifications inside Home Assistant.\n\n• EV charging. Enter the charger's on/off switch, otherwise AXOS controls nothing. Also enter the car's battery level in % if the car has an integration in Home Assistant. Find yours at {url_integrations} or in HACS. Kia and Hyundai: {url_kia_uvo}, and choose EV Battery Level, not Car Battery Level.\n\n• That the car isn't plugged in. AXOS can only detect that with a power sensor for the charger. That is a sensor in Home Assistant showing how many watts or kilowatts the charger delivers. Open Settings → Devices & services, click your charger and look under Sensors for one that shows W or kW and changes when the car charges. If there is none, a smart plug with power metering between the socket and the charger can give the same.\n\n• Power cuts, internet outages and Home Assistant being down are things AXOS can't do anything about. AXOS doesn't control then, and the inverter and the charger behave as without AXOS.\n\n• Right now one car and one charger are supported. We are working on several cars and chargers.\n\nPlease send in the diagnostics file during the first week (Settings → Devices & services → AXOS → ⋮ → Download diagnostics). It contains no values, only which sensors were chosen, and helps us get better."
+      },
+      "generic": {
+        "title": "Other inverter",
+        "description": "{steg}. AXOS can control most inverters that show their work mode as a selector (select) in Home Assistant. Choose the selector that controls the work mode, often called work mode, operation mode or storage mode. Can't find it? Look at the inverter's device under Settings → Devices & services. AXOS has not been tried against your inverter, so start in shadow mode. You find your inverter's own integration at {url_integrations}.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "generic_mode_entity": "Work mode selector"
+        },
+        "data_description": {
+          "generic_mode_entity": "Required. The selector (select) that controls the inverter's work mode, often work mode or operation mode."
+        }
+      },
+      "generic_modes": {
+        "title": "What do the options mean?",
+        "description": "{steg}. Choose which option means what. Normal mode is the one where battery and solar run the house on their own. Charge from the grid is required; hold and sell are optional.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "generic_normal_option": "Normal mode",
+          "generic_charge_option": "Charge from the grid",
+          "generic_hold_option": "Hold the battery level (optional: leave empty if you don't have it)",
+          "generic_feed_in_option": "Sell to the grid (optional: leave empty if you don't have it)"
+        },
+        "data_description": {
+          "generic_normal_option": "Required. The mode where battery and solar run the house on their own (often Self Use or General).",
+          "generic_charge_option": "Required. The mode that charges the battery from the grid (often Force Charge).",
+          "generic_hold_option": "Optional: leave empty if you don't have it. A mode that holds the battery level. Without it AXOS uses the lowest level instead.",
+          "generic_feed_in_option": "Optional: leave empty if you don't have it. A mode that sells the solar surplus. Without it AXOS holds the battery instead."
+        }
+      },
+      "import_heos": {
+        "title": "Found HEOS",
+        "description": "HEOS is installed here. AXOS is the same program under a new name. Do you want to move the settings and everything HEOS has learned (battery capacity, efficiency, max power, solar history and the comparison)? HEOS is left untouched, so you can always go back. AXOS starts in shadow mode, and only controls once you have turned off control in HEOS and turned it on in AXOS.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "flytta": "Move settings and learned data from HEOS"
+        },
+        "data_description": {
+          "flytta": "Choose on or off. On: AXOS takes over HEOS's settings and everything HEOS has learned. HEOS is left untouched."
+        }
+      },
+      "peak": {
+        "title": "Peak fee",
+        "description": "{steg}. Does your grid company charge a peak (capacity) fee, a fee per kW for the month's highest hours? Then AXOS can keep the peaks down. If you have no peak fee, leave the box off and press Submit, and the guide skips the rest about the peak fee.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_enabled": "Shave power peaks (peak fee)"
+        },
+        "data_description": {
+          "peak_enabled": "Choose on or off. Turn on if your grid company charges per kW for the month's highest peaks. AXOS then keeps the peaks down: the battery covers the house when it would otherwise become a new expensive peak, and grid charging and EV charging are placed so they don't create new peaks."
+        }
+      },
+      "battery_power": {
+        "title": "Battery power",
+        "description": "{steg}. {hint} Enter 0 and AXOS chooses. If you enter a value (preferably a bit low to be safe) it is used as the starting value. With calibration on, AXOS learns the real value over a few days.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "max_battery_power_kw": "Max charge and discharge power (0 = auto)",
+          "power_calibrate": "Let AXOS calibrate the max power itself"
+        },
+        "data_description": {
+          "max_battery_power_kw": "Required. The battery's highest charging power in kW. 0 means AXOS uses what the inverter says, or starts carefully.",
+          "power_calibrate": "Choose on or off. On: AXOS carefully tries higher and learns the battery's real max power. Recommended."
+        }
+      },
+      "peak_price": {
+        "title": "Peak fee: price",
+        "description": "{steg}. The prices are on the grid invoice or the grid company's website, per kW and month including VAT. Help: upload your grid invoice to an AI with the ready-made question at [how to fill this in]({prompt_url}).\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_price_kw": "Peak fee, price per kW and month (high season)",
+          "peak_price_low_kw": "Peak fee, price per kW and month (other months)",
+          "peak_months": "High-season months"
+        },
+        "data_description": {
+          "peak_price_kw": "Required. The price per kW and month, including VAT, as on the grid invoice or the grid company's website.",
+          "peak_price_low_kw": "Required. Price per kW during the other months. 0 means the peak fee only applies in high season.",
+          "peak_months": "Required. The months when the price above applies (often November-March). The other months use the price below."
+        }
+      },
+      "peak_rules": {
+        "title": "Peak fee: how peaks are counted",
+        "description": "{steg}. The fee is usually the average of the month's highest peaks. The defaults match the most common rules (3 peaks, one per day, weekdays 07–19). Change them to match your grid company.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_count": "Number of peaks in the average",
+          "peak_one_per_day": "At most one peak per day",
+          "peak_weekdays_only": "Only weekdays count",
+          "peak_start_h": "Peaks count from (hour)",
+          "peak_end_h": "Peaks count until (hour)"
+        },
+        "data_description": {
+          "peak_count": "Required. How many of the month's highest peaks are in the average (often 3, sometimes 5). An average means one single high peak doesn't ruin the whole month, and AXOS keeps shaving the others.",
+          "peak_one_per_day": "Choose on or off. On: the peak is counted per day, so the peaks must come from different days (most common).",
+          "peak_weekdays_only": "Choose on or off. On: only Monday-Friday count. Public holidays are treated as weekdays, which never makes it more expensive.",
+          "peak_start_h": "Required. From which hour peaks count, for example 7. Choose 0 and 24 for the whole day.",
+          "peak_end_h": "Required. Until (but not including) which hour, for example 19 or 21. 24 means midnight."
+        }
+      },
+      "peak_more": {
+        "title": "Peak fee: the last bit",
+        "description": "{steg}. If you're unsure you can keep the defaults. Grid power is needed for AXOS to see the month's real peaks: choose the meter's sensor for imported power if you have one.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_target_kw": "Own max level from the grid (optional)",
+          "peak_night_factor": "Share counted 22-06",
+          "peak_period_min": "Measuring period",
+          "peak_grid_entity": "Grid power, import (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "peak_target_kw": "Required (0 = no own level). AXOS leaves peaks up to this level alone, and the battery is saved for what goes above. For example 5 kW. 0 means AXOS keeps peaks as low as pays off.",
+          "peak_night_factor": "Required. Some grid companies only count part of the night, for example 0.5 for half the power 22-06. 1 means all of it.",
+          "peak_period_min": "Required. Whether the grid company counts the peak as average power per hour (most common) or per quarter hour.",
+          "peak_grid_entity": "Optional: leave empty and AXOS uses power per phase if you chose it. A sensor showing how much you import from the grid right now (kW or W). Without it the sum of power per phase is used, if chosen under main fuse and phases."
+        }
+      },
+      "fees_sell": {
+        "title": "Fees: sold electricity",
+        "description": "{steg}. What you get on top of the spot price when you sell electricity, per kWh. If you don't sell electricity you can leave 0. Help with the invoice: [how to fill this in]({prompt_url}).\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "sell_deduction_sek_kwh": "Deduction on sold electricity",
+          "sell_grid_benefit_sek_kwh": "Grid benefit for sold electricity"
+        },
+        "data_description": {
+          "sell_deduction_sek_kwh": "Required. What the retailer deducts from the spot price when you sell, per kWh. 0 if you don't sell electricity.",
+          "sell_grid_benefit_sek_kwh": "Required. Grid benefit: compensation from the grid company per sold kWh. 0 if you get none or don't sell."
+        }
+      },
+      "generic_limits": {
+        "title": "Power and lowest level",
+        "description": "{steg}. Both are optional. Charging power should be an entity in W or kW, lowest level an entity in %. Without them AXOS uses the nearest safe alternative.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "generic_power_entity": "Charging power, W or kW (optional: leave empty if you don't have it)",
+          "generic_min_soc_entity": "Lowest battery level in % (optional: leave empty if you don't have it)"
+        },
+        "data_description": {
+          "generic_power_entity": "Optional: leave empty if you don't have it. The number that controls the charging power (W or kW). Without it the inverter charges with its own power.",
+          "generic_min_soc_entity": "Optional: leave empty if you don't have it. The number for the battery's lowest level in %. Needed to be able to hold the battery."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "AXOS is already installed."
+    },
+    "error": {
+      "implausible_fee": "One of the values looks like it is in cents/öre or is unreasonably large. Enter whole currency per kWh, e.g. 0.0636 (not 6.36).",
+      "implausible_vat": "The VAT factor should be 1.25 for 25 % VAT.",
+      "same_entity": "The same sensor is chosen for two different tasks. Choose a separate sensor for each row.",
+      "implausible_capacity": "The capacity looks wrong. Enter the battery's usable capacity in kWh, e.g. 10 (not 10000). It is in the datasheet or the battery's app.",
+      "soc_window": "The lowest level must be at least 10 percentage points below the highest level.",
+      "implausible_power": "The max power looks wrong for a battery of that size. Enter kW (not W), or 0 for Auto and AXOS measures it itself.",
+      "cloud_auth": "The cloud did not accept the key or the serial number. Check both and try again.",
+      "implausible_fuse": "The main fuse should be between 6 and 200 A. Check the fuse box or the bill.",
+      "implausible_phases": "The number of phases should be 1 or 3.",
+      "generic_no_options": "That entity has no options to choose between. Choose the selector (select) for the work mode.",
+      "generic_same_option": "Normal mode and charge from the grid must be different options, and hold or sell may not be the same as charge from the grid.",
+      "generic_power_unit": "The charging power must have the unit W or kW.",
+      "peak_price": "Fill in the peak fee's price per kW (more than 0) when the peak fee is on.",
+      "peak_rules": "Check the peak fee rules: number of peaks 1-10, hours 0-24 and night share 0-1.",
+      "peak_months": "Choose at least one month, or enter a price for the other months."
+    }
+  },
+  "options": {
+    "step": {
+      "fees": {
+        "title": "Fees: bought electricity",
+        "description": "All fields are required. Currency per kWh (not cents/öre), VAT 1.25 = 25 %.\n\nUnsure what to enter? Upload your retailer and grid invoices to an AI, for example Claude, and paste the ready-made question: [how to fill this in]({prompt_url}). It works out exactly what to enter in each field.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "vat_multiplier": "VAT factor",
+          "buy_trade_fee_sek_kwh": "Retailer fee (excl. VAT)",
+          "grid_transfer_ex_vat_sek_kwh": "Grid transfer fee (excl. VAT)",
+          "energy_tax_inc_vat_sek_kwh": "Energy tax (incl. VAT)"
+        },
+        "data_description": {
+          "vat_multiplier": "Required. VAT as a factor: 1.25 means 25 % VAT. Only change it if you know it should be different.",
+          "buy_trade_fee_sek_kwh": "Required. The retailer's markup per kWh without VAT, in whole currency (not cents). 0 if you don't know; the AI help works it out from the invoice.",
+          "grid_transfer_ex_vat_sek_kwh": "Required. The grid's variable transfer fee per kWh without VAT. Not the fixed fee and not the peak (capacity) fee.",
+          "energy_tax_inc_vat_sek_kwh": "Required. The energy tax per kWh including VAT. It is on the grid invoice."
+        }
+      },
+      "sell": {
+        "title": "Sold electricity and wear",
+        "description": "All fields are required. If you don't sell electricity you can enter 0 in the first two. Help with the invoice: [how to fill this in]({prompt_url}).\n\n**Wear, worked example:** the battery cost 60,000 SEK, holds 16 kWh and the manufacturer promises 6,000 cycles. One cycle is 16 kWh in and 16 kWh out, so 32 kWh through the battery. Over its whole life that is 16 × 6,000 × 2 = 192,000 kWh. The wear is 60,000 / 192,000 = 0.31 per kWh in each direction. That means AXOS only charges and discharges when the price difference is larger than 0.62 per kWh (in and out) plus the losses. Enter a lower value if you want the battery used more, and a higher one if you want to spare it. The default is 0.25.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "sell_deduction_sek_kwh": "Deduction on sold electricity",
+          "sell_grid_benefit_sek_kwh": "Grid benefit for sold electricity",
+          "degradation_sek_per_kwh": "Battery wear cost (per kWh, in each direction)"
+        },
+        "data_description": {
+          "degradation_sek_per_kwh": "Required. The battery's price divided by (capacity × number of cycles × 2). See the worked example above.",
+          "sell_deduction_sek_kwh": "Required. What the retailer deducts from the spot price when you sell, per kWh. 0 if you don't sell electricity.",
+          "sell_grid_benefit_sek_kwh": "Required. Grid benefit: compensation from the grid company per sold kWh. 0 if you get none or don't sell."
+        }
+      },
+      "battery": {
+        "title": "The battery",
+        "description": "Fields marked (optional) can be left empty. That means AXOS uses what it found itself:\n\n{found}\n\nOnly choose a sensor if AXOS chose wrong or found none. The capacity is required (0 = AXOS measures it).\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "battery_capacity_kwh": "Battery's usable capacity (kWh, 0 = Auto)",
+          "battery_power_entity": "Battery power sensor (optional: leave empty and AXOS chooses)",
+          "battery_charged_total_entity": "Battery's total charged energy in kWh (optional: leave empty and AXOS chooses)",
+          "battery_discharged_total_entity": "Battery's total discharged energy in kWh (optional: leave empty and AXOS chooses)",
+          "battery_temperature_entity": "Battery temperature (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "battery_capacity_kwh": "Required. From the battery's datasheet. It is the yardstick for battery health. AXOS also measures the capacity itself and plans with the measured value once it is reliable.",
+          "battery_power_entity": "Optional: leave empty and AXOS chooses. The battery's charging power (positive or negative). Needed to learn the max power.",
+          "battery_charged_total_entity": "Optional: leave empty and AXOS chooses. The counter for total charged energy (kWh). Needed to measure capacity and efficiency.",
+          "battery_discharged_total_entity": "Optional: leave empty and AXOS chooses. The counter for total discharged energy (kWh). Needed to measure capacity and efficiency.",
+          "battery_temperature_entity": "Optional: leave empty and AXOS chooses. The battery temperature. Helps AXOS tell winter cold from wear."
+        }
+      },
+      "fuse": {
+        "title": "Main fuse and phases",
+        "description": "AXOS never charges so hard that the main fuse risks tripping.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "main_fuse_a": "Main fuse (A)",
+          "grid_phases": "Number of phases",
+          "phase_current_entities": "Load protection: current per phase from the meter (optional: leave empty if you don't have it)",
+          "phase_power_entities": "Load protection: power per phase from the grid (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "phase_current_entities": "Optional: leave empty if you don't have it. Choose the meter's current sensors for L1, L2 and L3 (amperes). The load protection then sees every phase and can lower the battery's charging before a phase is overloaded, for example when sauna, oven and kettle run at the same time. Without them the house's total power is used.",
+          "phase_power_entities": "Optional: leave empty and AXOS chooses. If the meter or inverter shows power per phase instead of current (for example FoxESS Grid Consumption R, S and T) you can choose them here. AXOS converts them to current. Current per phase is used first if both are chosen.",
+          "main_fuse_a": "Required. The main fuse size in amperes. It is on the bill or in the fuse box. 20 A is the most common in houses.",
+          "grid_phases": "Required. Most houses have 3 phases. It is on the bill."
+        }
+      },
+      "peak": {
+        "title": "Peak fee",
+        "description": "Does your grid company charge a peak (capacity) fee, a fee per kW for the month's highest hours? Then AXOS can keep the peaks down. If you have no peak fee, leave the box off and press Submit, and the guide skips the rest about the peak fee.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_enabled": "Shave power peaks (peak fee)"
+        },
+        "data_description": {
+          "peak_enabled": "Choose on or off. Turn on if your grid company charges per kW for the month's highest peaks. AXOS then keeps the peaks down: the battery covers the house when it would otherwise become a new expensive peak, and grid charging and EV charging are placed so they don't create new peaks."
+        }
+      },
+      "peak_price": {
+        "title": "Peak fee: price",
+        "description": "The prices are on the grid invoice or the grid company's website, per kW and month including VAT. Help: upload your grid invoice to an AI with the ready-made question at [how to fill this in]({prompt_url}).\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_price_kw": "Peak fee, price per kW and month (high season)",
+          "peak_price_low_kw": "Peak fee, price per kW and month (other months)",
+          "peak_months": "High-season months"
+        },
+        "data_description": {
+          "peak_price_kw": "Required. The price per kW and month, including VAT, as on the grid invoice or the grid company's website.",
+          "peak_price_low_kw": "Required. Price per kW during the other months. 0 means the peak fee only applies in high season.",
+          "peak_months": "Required. The months when the price above applies (often November-March). The other months use the price below."
+        }
+      },
+      "peak_rules": {
+        "title": "Peak fee: how peaks are counted",
+        "description": "The fee is usually the average of the month's highest peaks. The defaults match the most common rules (3 peaks, one per day, weekdays 07–19). Change them to match your grid company.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_count": "Number of peaks in the average",
+          "peak_one_per_day": "At most one peak per day",
+          "peak_weekdays_only": "Only weekdays count",
+          "peak_start_h": "Peaks count from (hour)",
+          "peak_end_h": "Peaks count until (hour)"
+        },
+        "data_description": {
+          "peak_count": "Required. How many of the month's highest peaks are in the average (often 3, sometimes 5). An average means one single high peak doesn't ruin the whole month, and AXOS keeps shaving the others.",
+          "peak_one_per_day": "Choose on or off. On: the peak is counted per day, so the peaks must come from different days (most common).",
+          "peak_weekdays_only": "Choose on or off. On: only Monday-Friday count. Public holidays are treated as weekdays, which never makes it more expensive.",
+          "peak_start_h": "Required. From which hour peaks count, for example 7. Choose 0 and 24 for the whole day.",
+          "peak_end_h": "Required. Until (but not including) which hour, for example 19 or 21. 24 means midnight."
+        }
+      },
+      "peak_more": {
+        "title": "Peak fee: the last bit",
+        "description": "If you're unsure you can keep the defaults. Grid power is needed for AXOS to see the month's real peaks: choose the meter's sensor for imported power if you have one.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "peak_target_kw": "Own max level from the grid (optional)",
+          "peak_night_factor": "Share counted 22-06",
+          "peak_period_min": "Measuring period",
+          "peak_grid_entity": "Grid power, import (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "peak_target_kw": "Required (0 = no own level). AXOS leaves peaks up to this level alone, and the battery is saved for what goes above. For example 5 kW. 0 means AXOS keeps peaks as low as pays off.",
+          "peak_night_factor": "Required. Some grid companies only count part of the night, for example 0.5 for half the power 22-06. 1 means all of it.",
+          "peak_period_min": "Required. Whether the grid company counts the peak as average power per hour (most common) or per quarter hour.",
+          "peak_grid_entity": "Optional: leave empty and AXOS uses power per phase if you chose it. A sensor showing how much you import from the grid right now (kW or W). Without it the sum of power per phase is used, if chosen under main fuse and phases."
+        }
+      },
+      "solar": {
+        "title": "Solar forecast",
+        "description": "Where the solar forecast comes from. Forecast.Solar: {url_forecast_solar}. Open-Meteo: {url_open_meteo}.\n\n{found}\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "solar_source": "Solar forecast from",
+          "solar_kwp": "Panels: total peak power in kWp (0 = read the panels from Forecast.Solar)",
+          "solar_inverter_kw": "Inverter max power in kW (0 = no limit)"
+        },
+        "data_description": {
+          "solar_source": "Required. Forecast.Solar is the most common. Open-Meteo uses the panel values on the next page. Average uses both.",
+          "solar_kwp": "Required. Leave it at 0 and AXOS reads power, tilt and direction from Forecast.Solar. Only enter a value if you want to describe the panels yourself; the next page then asks for tilt and direction.",
+          "solar_inverter_kw": "Required. The inverter's highest solar power in kW. 0 means no limit."
+        }
+      },
+      "solar_panels": {
+        "title": "The panels",
+        "description": "Only shown when the values are used: tilt and direction if you entered the panel power yourself, and losses when Open-Meteo is used.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "solar_tilt": "Panels: tilt in degrees (0 = flat, 90 = vertical)",
+          "solar_azimuth": "Panels: direction (0 = north, 90 = east, 180 = south, 270 = west)",
+          "solar_losses_pct": "Losses in %, for Open-Meteo (cables, inverter, dirt)"
+        },
+        "data_description": {
+          "solar_tilt": "Required. The panels' tilt in degrees. 0 = flat, 90 = vertical. Often 25–45 on a roof.",
+          "solar_azimuth": "Required. The panels' direction. 180 = due south, 90 = east, 270 = west.",
+          "solar_losses_pct": "Required. Losses in cables, inverter and dirt, for Open-Meteo. 14 % is a common value."
+        }
+      },
+      "ev": {
+        "title": "Car and charger",
+        "description": "{ev_info}\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev_protect": "Protect the battery while the car charges",
+          "ev_threshold_kw": "The car counts as charging above",
+          "ev_switch_entity": "Charger on/off switch (optional: leave empty if you don't have it)",
+          "ev_info_hidden": "Don't show the EV charging explanations again"
+        },
+        "data_description": {
+          "ev_protect": "Choose on or off. On: the house battery is not discharged into the car while the car charges. Recommended.",
+          "ev_threshold_kw": "Required. Above this power the charger counts as the car charging. 1.0 kW suits most.",
+          "ev_switch_entity": "Optional: leave empty if you don't have it. The charger's on/off switch. Without it AXOS only shows when the car should charge, but controls nothing.",
+          "ev_info_hidden": "Choose on or off. On: the EV charging explanations are no longer shown on this page."
+        }
+      },
+      "ev_car": {
+        "title": "The car",
+        "description": "The car's name, battery level (%) from the car's integration, battery size and charging power.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev_name": "Car 1: name (e.g. your car) (optional: leave empty if you don't have it)",
+          "ev_soc_entity": "Car's battery level in % (optional: leave empty if you don't have it)",
+          "ev_battery_kwh": "Car's battery size (kWh, 0 = don't know)",
+          "ev_max_kw": "Car/charger max power (0 = auto)"
+        },
+        "data_description": {
+          "ev_name": "Optional: leave empty if you don't have it. A name for the car, for example the model. Shown in AXOS.",
+          "ev_soc_entity": "Optional: leave empty if you don't have it. The car's battery level in %, from the car's integration. Without it you enter the need in kWh yourself.",
+          "ev_battery_kwh": "Required. The car's battery size in kWh. 0 means don't know.",
+          "ev_max_kw": "Required. The highest charging power for the car or charger in kW. 0 means AXOS learns it."
+        }
+      },
+      "ev_rules": {
+        "title": "Charging rules",
+        "description": "How AXOS plans EV charging.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev_one_block": "Charge the car in one continuous block (switch the charger on/off as few times as possible)",
+          "ev_max_price": "Don't charge when the full electricity price is higher than (per kWh, 0 = no limit)",
+          "ev_margin_min": "Extra margin before the ready time (minutes)",
+          "ev_stop_at_target": "Stop charging when the car has reached the target"
+        },
+        "data_description": {
+          "ev_one_block": "Choose on or off. On: AXOS charges in one continuous block instead of the cheapest quarters. For cars that dislike many starts and stops.",
+          "ev_max_price": "Required. Don't charge when the full electricity price is above this (per kWh). 0 means no limit. The car is still ready in time.",
+          "ev_margin_min": "Required. How many minutes before the ready time AXOS aims to be done.",
+          "ev_stop_at_target": "Choose on or off. On: charging pauses when the car has reached the target. Requires the car's battery level and the charger's power."
+        }
+      },
+      "ev_window": {
+        "title": "Times for EV charging",
+        "description": "Soft wishes: if other hours are needed for the car to be ready in time, they are used anyway.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev_window_on": "Only charge within a time window",
+          "ev_window_start": "Window starts",
+          "ev_window_end": "Window ends",
+          "ev_weekend_on": "Different ready time on Saturday and Sunday",
+          "ev_ready_weekend": "Ready time at weekends"
+        },
+        "data_description": {
+          "ev_window_on": "Choose on or off. On: the car preferably only charges between the times below.",
+          "ev_window_start": "Required. When the charging window starts. Only used if the window is on.",
+          "ev_window_end": "Required. When the charging window ends. Only used if the window is on.",
+          "ev_weekend_on": "Choose on or off. On: a different ready time applies on Saturday and Sunday.",
+          "ev_ready_weekend": "Required. Ready time at weekends. Only used if it is on."
+        }
+      },
+      "ev_extra": {
+        "title": "Solar and cheap electricity",
+        "description": "Charge the car on solar surplus, and extra when electricity is almost free.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev_solar_only": "Preferably only charge on solar surplus",
+          "ev_solar_min_kw": "Smallest solar surplus to charge on (kW)",
+          "ev_bonus_on": "Charge extra above the target when electricity is cheap",
+          "ev_bonus_price": "Extra charging when the full price is below (per kWh, 0 = only free or negative electricity)",
+          "ev_bonus_target_pct": "Extra charging goes up to (%)"
+        },
+        "data_description": {
+          "ev_solar_only": "Choose on or off. On: the car preferably only charges when the sun gives a surplus. If other time is needed to be ready, it charges anyway.",
+          "ev_solar_min_kw": "Required. Smallest solar surplus (kW) to charge on solar.",
+          "ev_bonus_on": "Choose on or off. On: keeps charging above the target when electricity is cheap. Requires Stop at the target.",
+          "ev_bonus_price": "Required. Extra charging when the full price is below this (per kWh). 0 means only free or negative electricity.",
+          "ev_bonus_target_pct": "Required. Up to which level the extra charging may go."
+        }
+      },
+      "ev_cars": {
+        "title": "Car 2",
+        "description": "Fill in if several cars share the charger. Leave empty otherwise. The next page is car 3.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev2_name": "Car 2: name (optional: leave empty if you don't have it)",
+          "ev2_battery_kwh": "Car 2: battery size (kWh)",
+          "ev2_max_kw": "Car 2: charging power (kW, 0 = auto)",
+          "ev2_soc_entity": "Car 2: battery level in % (optional: leave empty if you don't have it)"
+        },
+        "data_description": {
+          "ev2_name": "Optional: leave empty if you don't have it. The name of car 2. Leave empty if you have no more cars on the charger.",
+          "ev2_battery_kwh": "Required. Battery size for car 2 in kWh. 0 if there is no car 2.",
+          "ev2_max_kw": "Required. Charging power for car 2 in kW. 0 means auto.",
+          "ev2_soc_entity": "Optional: leave empty if you don't have it. The battery level in % for car 2."
+        }
+      },
+      "ev_car3": {
+        "title": "Car 3",
+        "description": "Fill in if several cars share the charger. Leave empty otherwise. The next page is car 4.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev3_name": "Car 3: name (optional: leave empty if you don't have it)",
+          "ev3_battery_kwh": "Car 3: battery size (kWh)",
+          "ev3_max_kw": "Car 3: charging power (kW, 0 = auto)",
+          "ev3_soc_entity": "Car 3: battery level in % (optional: leave empty if you don't have it)"
+        },
+        "data_description": {
+          "ev3_name": "Optional: leave empty if you don't have it. The name of car 3. Leave empty if you have no more cars on the charger.",
+          "ev3_battery_kwh": "Required. Battery size for car 3 in kWh. 0 if there is no car 3.",
+          "ev3_max_kw": "Required. Charging power for car 3 in kW. 0 means auto.",
+          "ev3_soc_entity": "Optional: leave empty if you don't have it. The battery level in % for car 3."
+        }
+      },
+      "ev_car4": {
+        "title": "Car 4",
+        "description": "Fill in if several cars share the charger. Leave empty otherwise.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev4_name": "Car 4: name (optional: leave empty if you don't have it)",
+          "ev4_battery_kwh": "Car 4: battery size (kWh)",
+          "ev4_max_kw": "Car 4: charging power (kW, 0 = auto)",
+          "ev4_soc_entity": "Car 4: battery level in % (optional: leave empty if you don't have it)"
+        },
+        "data_description": {
+          "ev4_name": "Optional: leave empty if you don't have it. The name of car 4. Leave empty if you have no more cars on the charger.",
+          "ev4_battery_kwh": "Required. Battery size for car 4 in kWh. 0 if there is no car 4.",
+          "ev4_max_kw": "Required. Charging power for car 4 in kW. 0 means auto.",
+          "ev4_soc_entity": "Optional: leave empty if you don't have it. The battery level in % for car 4."
+        }
+      },
+      "compare": {
+        "title": "Comparison with another system",
+        "description": "Another system, for example EMHASS, that AXOS compares itself with on your house.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "compare_other_entity": "Comparison: other system, sensor with the battery power (e.g. EMHASS battery forecast) (optional: leave empty and AXOS looks for EMHASS itself)",
+          "compare_other_name": "Comparison: name of the other system (optional: leave empty if you don't have it)",
+          "compare_other_positive_discharge": "Comparison: a positive value means the battery discharges (EMHASS does this)"
+        },
+        "data_description": {
+          "compare_other_entity": "Optional: leave empty and AXOS looks for EMHASS itself. The sensor with the other system's battery power.",
+          "compare_other_name": "Optional: leave empty if you don't have it. The name shown in the comparison, for example EMHASS.",
+          "compare_other_positive_discharge": "Choose on or off. On if a positive value means the battery discharges (as with EMHASS)."
+        }
+      },
+      "notify": {
+        "title": "Notifications",
+        "description": "Push notifications to your phone and quiet hours.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "notify_service": "Push notification to the phone (choose your notify service, e.g. mobile_app_...) (optional: leave empty if you don't have it)",
+          "quiet_hours": "Freeze the battery during certain hours",
+          "quiet_start_h": "Start (hour)",
+          "quiet_end_h": "End (hour)",
+          "dashboard_panel": "Show AXOS in the sidebar"
+        },
+        "data_description": {
+          "notify_service": "Optional: leave empty if you don't have it. Your notify service for push notifications, often notify.mobile_app_ followed by the phone's name. Without it warnings only appear in Home Assistant.",
+          "quiet_hours": "Choose on or off. On: the battery is not discharged during the hours below.",
+          "quiet_start_h": "Required. The hour the freeze starts (0–23). Only used if it is on.",
+          "quiet_end_h": "Required. The hour the freeze ends (0–23). Only used if it is on.",
+          "dashboard_panel": "Choose on or off. On: AXOS adds a ready-made dashboard to the sidebar with your own sensors filled in. It is rebuilt at every start and can't be edited; to change it, create your own dashboard from dashboard/axos-kort.yaml."
+        }
+      },
+      "init": {
+        "title": "Configure AXOS",
+        "description": "Choose what you want to change. Each part is a short page. {changed}",
+        "menu_options": {
+          "fees": "Fees for bought electricity",
+          "sell": "Sold electricity and wear",
+          "battery": "The battery",
+          "inverter": "The inverter",
+          "fuse": "Main fuse and phases",
+          "peak": "Peak fee",
+          "solar": "Solar forecast",
+          "ev": "Car and charger",
+          "ev_car": "The car",
+          "ev_rules": "Charging rules for the car",
+          "ev_window": "Times for EV charging",
+          "ev_extra": "Solar and cheap electricity for the car",
+          "ev_current": "Charging current for the charger",
+          "ev_cars": "More cars (2–4)",
+          "compare": "Comparison with another system",
+          "notify": "Notifications",
+          "save": "Save and close"
+        }
+      },
+      "ev_current": {
+        "title": "Charging current for the charger",
+        "description": "AXOS can set how many amperes the car charges with: lower when the house draws a lot (the fuse) or when the hour's peak approaches the limit (the peak fee), and following the solar surplus if the car should charge on solar. With Easee this works by itself through the charger's switch. With other chargers you choose the number for the charging current.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "ev_current_on": "Let AXOS control the charging current",
+          "ev_current_entity": "Charging current in amperes (optional: leave empty if you have Easee)",
+          "ev_max_amps": "Charger's highest current (A)",
+          "ev_min_amps": "Lowest current the car charges with (A)",
+          "ev_phases": "Does the car charge on 1 or 3 phases"
+        },
+        "data_description": {
+          "ev_current_on": "Choose on or off. On: AXOS lowers the current at once when the fuse or the peak limit requires it and raises it at most once a minute. Off: the charger gets full current again.",
+          "ev_current_entity": "Optional: leave empty if you have Easee (AXOS then uses the charger's dynamic limit, which releases by itself after 15 minutes if AXOS stops answering). Other chargers: choose the number that controls the charging current, e.g. Charge Amps or Zaptec.",
+          "ev_max_amps": "Required. The current the charger is installed for, often 16 A. AXOS never goes above it.",
+          "ev_min_amps": "Required. Below this most cars stop charging, often 6 A. AXOS never goes below it while the car should charge: if that isn't enough, charging pauses as usual.",
+          "ev_phases": "Required. Most chargers in Sweden charge on 3 phases. If unsure: look in the charger's app."
+        }
+      },
+      "inverter": {
+        "title": "The inverter",
+        "description": "Which inverter AXOS controls. If you only have one, AXOS finds it itself. If you have several of the same brand you must choose here: AXOS never guesses which.\n\nFields marked * are required. Fields marked (optional) may be left empty.",
+        "data": {
+          "brand_device": "The inverter AXOS controls (optional: leave empty and AXOS chooses)"
+        },
+        "data_description": {
+          "brand_device": "Optional: leave empty and AXOS chooses when there is only one. If there are several of the same brand, AXOS refuses to control until you choose one here."
+        }
+      }
+    },
+    "error": {
+      "ev_soc_12v": "That sensor looks like the car's 12 V battery, not the traction battery. On Kia and Hyundai the right sensor is called EV Battery Level. Choose the traction battery sensor.",
+      "ev_window_same": "The window must start and end at different times. Why: the same start and end means the whole day, and then there is no window to limit to. If you want to charge any time, turn off \"Only charge within a time window\".",
+      "ev_time_invalid": "The time can't be read. Choose it with the time picker instead of typing it, and the format will be right.",
+      "ev_cars_same_sensor": "Two cars can't use the same battery level sensor. Why: AXOS would then show the wrong car's level after you switch cars, and miscalculate how much needs charging. Choose different sensors, or leave it empty for one of the cars.",
+      "ev_bonus_needs_stop": "Extra charging on cheap electricity requires \"Stop charging when the car has reached the target\" to be on. Why: without a stop the car already keeps charging until it is full, at any price, so there is nothing for AXOS to add when it is cheap. Turn on \"Stop charging when the car has reached the target\", or turn off extra charging.",
+      "implausible_fee": "One of the values looks like it is in cents/öre or is unreasonably large. Enter whole currency per kWh, e.g. 0.0636 (not 6.36).",
+      "implausible_vat": "The VAT factor should be 1.25 for 25 % VAT.",
+      "implausible_wear": "The wear cost should be per kWh between 0 and 2. Why: a higher value almost certainly means the wrong unit (öre instead of kronor), and then AXOS would never use the battery.",
+      "implausible_fuse": "The main fuse should be between 6 and 200 A. Check the fuse box or the bill.",
+      "implausible_phases": "The number of phases should be 1 or 3.",
+      "peak_price": "Fill in the peak fee's price per kW (more than 0) when the peak fee is on.",
+      "peak_rules": "Check the peak fee rules: number of peaks 1-10, hours 0-24 and night share 0-1.",
+      "peak_months": "Choose at least one month, or enter a price for the other months."
+    }
+  },
+  "selector": {
+    "inverter": {
+      "options": {
+        "foxess_modbus": "FoxESS via Modbus (local)",
+        "foxess_cloud": "FoxESS via Cloud",
+        "huawei_solar": "Huawei SUN2000 + LUNA2000 (Huawei Solar integration), untested",
+        "sungrow": "Sungrow SH (Sungrow Modbus integration), untested",
+        "solaredge": "SolarEdge with battery (SolarEdge Modbus Multi), untested",
+        "goodwe": "GoodWe (built-in GoodWe integration), untested",
+        "solax": "SolaX Gen4–Gen6 (SolaX Modbus, remote control), untested",
+        "deye_solarman": "Deye / Sunsynk hybrid (Solarman, Time of Use), untested",
+        "victron": "Victron ESS (Victron integration via Modbus), untested",
+        "enphase": "Enphase IQ Battery (built-in Enphase Envoy, requires IQ System Controller), untested",
+        "tesla_powerwall": "Tesla Powerwall (built-in Teslemetry), untested",
+        "sonnen": "sonnenBatterie (sonnenbatterie integration), untested",
+        "givenergy": "GivEnergy (GivTCP), untested",
+        "generic": "Other inverter (via entities in Home Assistant)"
+      }
+    },
+    "battery_type": {
+      "options": {
+        "lfp": "Lithium iron phosphate (LFP), most common",
+        "other_lithium": "Other lithium (NMC and others)",
+        "unknown": "Don't know"
+      }
+    },
+    "solar_source": {
+      "options": {
+        "forecast_solar": "Forecast.Solar (default)",
+        "open_meteo": "Open-Meteo",
+        "average": "Average of both"
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "control": {
+        "name": "Control the battery"
+      }
+    }
+  }
+}

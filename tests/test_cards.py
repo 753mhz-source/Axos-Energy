@@ -87,23 +87,28 @@ def test_the_feedback_links_carry_only_the_versions(tmp_path):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node saknas")
 def test_cards_follow_the_language_and_leave_markup_alone(tmp_path):
     js = JS.read_text(encoding="utf-8")
-    start, end = js.index("let AXOS_LANG = null;"), js.index("function st(hass, id)")
+    start, end = js.index("const AXOS_LANGS = ["), js.index("function st(hass, id)")
+    book = (JS.parent / "i18n" / "en.json").read_text(encoding="utf-8")
     script = tmp_path / "l.mjs"
     script.write_text("globalThis.localStorage = {getItem: () => null, setItem: () => {}};\n"
-                      "globalThis.window = {dispatchEvent: () => {}}; globalThis.CustomEvent = class {};\n" + js[start:end] + r'''
-const html = '<div class="card"><h2>Planen</h2><span style="color:red">Laddar från nätet kl 02:00 (imorgon)</span><td class="dim">Elpris nu</td><div>Dag</div></div>';
-console.log(axosLang({locale: {language: "sv"}}), axosLang({locale: {language: "de"}}), axosLang({locale: {language: "en"}}));
+                      "globalThis.window = globalThis; globalThis.CustomEvent = class {}; globalThis.dispatchEvent = () => {};\n"
+                      "globalThis.document = {querySelector: () => null}; globalThis.fetch = () => new Promise(() => {});\n"
+                      "const AXOS_VERSION = 't';\n" + js[start:end] + r'''
+const P = (lang, country) => JSON.stringify(axosPair({locale: {language: lang}, config: {country}}));
+console.log(P("sv", "SE"), P("de", "DE"), P("en", "DE"), P("en", "US"), P("en", "XX"), P("pt-BR", "BR"), P("xx", "SE"));
+AXOS_BOOKS.en = axosCompile(''' + book + r''');
+const html = '<div class="card"><h2>Planen</h2><span style="color:red">Laddar från nätet (imorgon)</span><td class="dim">Elpris nu</td><div>Dag</div><i>Avdrag</i></div>';
 AXOS_LANG = "sv"; console.log(translateHtml(html));
 AXOS_LANG = "en"; console.log(translateHtml(html));
 ''')
     out = subprocess.run(["node", str(script)], check=True, capture_output=True, text=True).stdout.split("\n")
-    assert out[0] == "sv en en"
+    assert out[0] == '["sv","en"] ["de","en"] ["en","de"] ["en",null] ["en",null] ["pt-BR","en"] ["en","sv"]'
     assert "Planen" in out[1] and "Laddar från nätet" in out[1]                  # svenska: orört
     en = out[2]
-    assert "<h2>The plan</h2>" in en and "Charging from the grid at 02:00 (tomorrow)" in en and "Price now" in en
-    assert '<span style="color:red">' in en and '<div class="card">' in en and "<div>Day</div>" in en
+    assert "<h2>The plan</h2>" in en and "Charging from the grid (tomorrow)" in en and "Price now" in en
+    assert '<span style="color:red">' in en and "<div>Day</div>" in en and "<i>Avdrag</i>" in en    # hela ord
 
 
 def test_the_header_has_a_language_flag():
     js = JS.read_text(encoding="utf-8")
-    assert 'class="flag"' in js and "setAxosLang(" in js and "🇸🇪" in js and "🇬🇧" in js
+    assert 'class="flag"' in js and "setAxosLang(" in js and "🇸🇪" in js and "🇬🇧" in js and "AXOS_COUNTRY_LANG" in js
