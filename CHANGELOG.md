@@ -8,6 +8,10 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 3.8.3 (2026-12-27)
+
+- **Dashboarden i mobilappen:** korten visade "Konfigurationsfel" i Home Assistant-appen (i datorn fungerade de). Appen hade en sparad sida som inte laddade de nya dashboardkorten. Nu laddas de också från AXOS vanliga kort, så de finns även med en gammal sparad sida.
+
 ## 3.8.2 (2026-12-27)
 
 - **Elpriset visar hela dygnet direkt.** Diagrammen med elpriset började vid den kvart då AXOS startade (efter en uppdatering eller omstart syntes inget före "nu"). Nu fylls dygnets tidigare kvartar i med samma fulla köppris (spotpris och dina avgifter) som planen räknar med.

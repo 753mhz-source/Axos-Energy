@@ -747,3 +747,7 @@ for (const [tag, cls, name] of CARDS) {
   if (!window.customCards.some((c) => c.type === tag)) window.customCards.push({ type: tag, name, description: "Följer med AXOS Energy." });
 }
 console.info(`%c AXOS-kort ${AXOS_VERSION} `, `background:${C.bg}; color:${C.cyan}; border:1px solid ${C.cyan}`);
+
+/* Korten som den fullständiga dashboarden byggs av ligger i axos-dash.js. De laddas också härifrån, så att de finns
+   även när Home Assistant-appen har en gammal sida sparad som inte känner till axos-dash.js. */
+import(new URL(`./axos-dash.js?v=${AXOS_VERSION}`, import.meta.url).href).catch((e) => console.error("AXOS: kunde inte ladda dashboardkorten", e));
