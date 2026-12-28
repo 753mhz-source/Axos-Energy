@@ -8,6 +8,13 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.5 (2026-12-28)
+
+### Förbättrat
+- **Förstorade grafer har luppen.** Zoom runt markören (och dubbelklick) fungerar nu också när grafen är förstorad.
+- **Förstoringsknappen finns på alla grafer**, även "Elpris, nätflöde & plan", som har egna knappar.
+- Lite mer luft mellan luppen och förstoringsknappen.
+
 ## 4.0.4 (2026-12-28)
 
 Rättningar efter det oberoende 4.0.1-testet (omgång 30–34). Alla 21 underkända testfall där går nu igenom.

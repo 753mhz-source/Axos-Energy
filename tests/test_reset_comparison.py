@@ -59,6 +59,24 @@ def test_every_language_has_the_reset_phrases_and_the_card_asks_first():
 
 def test_every_graph_can_be_enlarged():
     dash = (ROOT / "dashboard_full.yaml").read_text(encoding="utf-8")
-    assert dash.count("class: axos-big") == 1 and "kunde inte förstora grafen" in dash   # i mallen alla grafer använder
+    import yaml
+    d = yaml.safe_load(dash)
+    graphs = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get("type") == "custom:apexcharts-card":
+                graphs.append(o)
+            [walk(v) for v in o.values()]
+        elif isinstance(o, list):
+            [walk(v) for v in o]
+    walk(d["views"])
+    tpl = d["apexcharts_card_templates"]["axos_zoom"]["apex_config"]["chart"]
+    has = lambda c: any(i.get("class") == "axos-big" for i in c["toolbar"]["tools"]["customIcons"])
+    assert has(tpl) and "14px" in tpl["events"]["mounted"]              # luft mellan luppen och knappen
+    for g in graphs:                                                     # alla grafer: via mallen eller egna ikoner
+        own = ((g.get("apex_config") or {}).get("chart") or {}).get("toolbar", {}).get("tools", {})
+        assert ("axos_zoom" in (g.get("config_templates") or []) and "customIcons" not in own) or has(g["apex_config"]["chart"])
+    assert "filter((i) => i.class !== 'axos-big')" in dash               # luppen finns kvar i den stora grafen
     for f in (ROOT / "frontend" / "i18n").glob("*.json"):
         assert json.loads(f.read_text(encoding="utf-8")).get("Förstora"), f.name
