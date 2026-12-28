@@ -258,7 +258,7 @@ Once a minute AXOS calculates what your house would have cost with four differen
 
 The result is shown in the dashboard (today, 7 days, 30 days and since start) and is available as `sensor.axos_jamforelse`. The cost is bought power minus sold power plus battery wear, **adjusted for how full the battery is** when the period ends. A kWh left in the battery is valued at 80 % of the average price, so a system that saved power for later gets fair credit for it.
 
-**Starting over.** The button *Reset comparison* on the AXOS device (and the link at the bottom of the comparison card, or press and hold the card in the full dashboard) clears the comparison so that all systems start over from the battery's level right now. It asks "Are you sure?" first. What AXOS has learned (capacity, efficiency, power) is not affected.
+**Starting over.** The button *Reset comparison* on the AXOS device (or the link at the bottom of the comparison card) clears the comparison so that all systems start over from the battery's level right now. It asks "Are you sure?" first. What AXOS has learned (capacity, efficiency, power) is not affected.
 
 **EMHASS is found automatically.** If EMHASS is in your Home Assistant (AXOS looks for its battery sensor `sensor.p_batt_forecast`), it is included in the comparison straight away. To compare with another system, or if you renamed the EMHASS sensor: *Settings → Devices & services → AXOS → Configure* and fill in "Comparison: other system" (the sensor with the system's battery power, a name, and whether a positive value means discharging, as with EMHASS). The sensor may be in W or kW.
 

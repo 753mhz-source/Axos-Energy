@@ -45,13 +45,13 @@ async def test_button_resets_only_the_comparison(hass: HomeAssistant) -> None:
 
 
 def test_every_language_has_the_reset_phrases_and_the_card_asks_first():
-    keys = ["Nollställ jämförelsen", "Är du säker?", "Avbryt", "Ja, nollställ",
-            "Håll inne på kortet för att nollställa jämförelsen"]
+    keys = ["Nollställ jämförelsen", "Är du säker?", "Avbryt", "Ja, nollställ"]
     for f in (ROOT / "frontend" / "i18n").glob("*.json"):
         book = json.loads(f.read_text(encoding="utf-8"))
         assert all(book.get(k, "").strip() for k in keys), f.name
     js = (ROOT / "frontend" / "axos-cards.js").read_text(encoding="utf-8")
     assert "Är du säker?" in js and 'data-r="yes"' in js
     dash = (ROOT / "dashboard_full.yaml").read_text(encoding="utf-8")
-    assert "button.press" in dash and "Är du säker?" in dash and "AXT_U_reset_comparison" in dash
+    assert "callService('button', 'press'" in dash and "Är du säker?" in dash and "AXT_U_reset_comparison" in dash
+    assert "hold_action" not in dash                         # hålla inne fungerade inte överallt
     assert "axos_alla_jamforelse\n" not in dash.split("views:")[-1]   # dubbelkortet borta ur vyerna

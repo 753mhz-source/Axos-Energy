@@ -8,10 +8,15 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.3 (2026-12-28)
+
+### Rättat
+- I den stora dashboarden gick det inte att nollställa jämförelsen genom att hålla inne på kortet, varken i mobilen eller på datorn. Kortet har nu i stället en länk längst ner, **↺ Nollställ jämförelsen**, som visar "Är du säker?" med **Avbryt** och **Ja, nollställ** direkt i kortet, precis som det vanliga jämförelsekortet.
+
 ## 4.0.2 (2026-12-28)
 
 ### Nytt
-- **Nollställ jämförelse.** En ny knapp på AXOS-enheten rensar jämförelsen så att alla system börjar om från batteriets nivå just nu. Jämförelsekortet har en länk längst ner, och i den stora dashboarden håller man inne på kortet. Båda frågar "Är du säker?" först, på alla 63 språk. Det AXOS har lärt sig påverkas inte.
+- **Nollställ jämförelse.** En ny knapp på AXOS-enheten rensar jämförelsen så att alla system börjar om från batteriets nivå just nu. Jämförelsekortet har en länk längst ner som frågar "Är du säker?" först, på alla 63 språk. Det AXOS har lärt sig påverkas inte.
 
 ### Ändrat
 - Den stora dashboarden hade två nästan likadana jämförelsekort. Kortet "AXOS · jämförelse" är borttaget, eftersom perioden *Från start* i det andra kortet visar samma sak. Kortet som är kvar visar nu alla fyra system, även *Utan batteri*.

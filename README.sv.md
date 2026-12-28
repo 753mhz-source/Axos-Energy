@@ -232,7 +232,7 @@ AXOS räknar en gång i minuten vad ditt hus hade kostat med fyra olika batteris
 
 Resultatet visas i dashboarden (i dag, 7 dagar, 30 dagar och sedan start) och finns som sensorn `sensor.axos_jamforelse`. Kostnaden är köpt el minus såld el plus batteriets slitage, **justerad för hur fullt batteriet är** när perioden slutar. En kWh som ligger kvar värderas till 80 % av snittpriset, så att ett system som sparat ström till senare får rättvis kredit för det.
 
-**Börja om.** Knappen *Nollställ jämförelse* på AXOS-enheten (och länken längst ner i jämförelsekortet, eller håll inne på kortet i den stora dashboarden) rensar jämförelsen så att alla system börjar om från batteriets nivå just nu. Den frågar "Är du säker?" först. Det AXOS har lärt sig (kapacitet, verkningsgrad, effekt) påverkas inte.
+**Börja om.** Knappen *Nollställ jämförelse* på AXOS-enheten (eller länken längst ner i jämförelsekortet) rensar jämförelsen så att alla system börjar om från batteriets nivå just nu. Den frågar "Är du säker?" först. Det AXOS har lärt sig (kapacitet, verkningsgrad, effekt) påverkas inte.
 
 **EMHASS hittas av sig självt.** Finns EMHASS i ditt Home Assistant (AXOS letar efter dess batterisensor `sensor.p_batt_forecast`) tas det med i jämförelsen direkt. Vill du jämföra med ett annat system, eller har du döpt om EMHASS sensor: *Inställningar → Enheter och tjänster → AXOS → Konfigurera* och fyll i "Jämförelse: annat system" (sensorn med systemets batterieffekt, ett namn, och om ett positivt värde betyder urladdning, som hos EMHASS). Sensorn får anges i W eller kW.
 
