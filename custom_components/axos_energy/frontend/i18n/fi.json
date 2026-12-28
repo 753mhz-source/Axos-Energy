@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "KULUTETTU TÄNÄÄN",
 "OKÄNT": "TUNTEMATON",
 "EJ TILLGÄNGLIG": "EI SAATAVILLA",
-"ELPRIS NU": "SÄHKÖN HINTA NYT"
+"ELPRIS NU": "SÄHKÖN HINTA NYT",
+"Nollställ jämförelsen": "Nollaa vertailu",
+"Är du säker?": "Oletko varma?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Kaikki vertailun keräämä tieto poistetaan, ja kaikki järjestelmät aloittavat alusta akun nykyisestä varaustasosta. AXOSin oppimiin tietoihin tämä ei vaikuta.",
+"Avbryt": "Peruuta",
+"Ja, nollställ": "Kyllä, nollaa",
+"Håll inne på kortet för att nollställa jämförelsen": "Nollaa vertailu painamalla korttia pitkään"
 }

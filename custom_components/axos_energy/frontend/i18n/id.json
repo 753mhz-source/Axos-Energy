@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "DIKONSUMSI HARI INI",
 "OKÄNT": "TIDAK DIKETAHUI",
 "EJ TILLGÄNGLIG": "TIDAK TERSEDIA",
-"ELPRIS NU": "HARGA LISTRIK SEKARANG"
+"ELPRIS NU": "HARGA LISTRIK SEKARANG",
+"Nollställ jämförelsen": "Atur ulang perbandingan",
+"Är du säker?": "Anda yakin?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Semua yang dikumpulkan perbandingan akan dihapus dan semua sistem mulai lagi dari level baterai saat ini. Apa yang telah dipelajari AXOS tidak terpengaruh.",
+"Avbryt": "Batal",
+"Ja, nollställ": "Ya, atur ulang",
+"Håll inne på kortet för att nollställa jämförelsen": "Tekan lama kartu untuk mengatur ulang perbandingan"
 }

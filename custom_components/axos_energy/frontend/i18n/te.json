@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "ఈరోజు వినియోగం",
 "OKÄNT": "తెలియదు",
 "EJ TILLGÄNGLIG": "అందుబాటులో లేదు",
-"ELPRIS NU": "ఇప్పటి విద్యుత్ ధర"
+"ELPRIS NU": "ఇప్పటి విద్యుత్ ధర",
+"Nollställ jämförelsen": "పోలికను రీసెట్ చేయండి",
+"Är du säker?": "మీరు ఖచ్చితంగా ఉన్నారా?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "పోలిక సేకరించినదంతా తొలగించబడుతుంది మరియు అన్ని సిస్టమ్‌లు బ్యాటరీ ప్రస్తుత స్థాయి నుండి మళ్లీ ప్రారంభమవుతాయి. AXOS నేర్చుకున్నదానిపై ప్రభావం ఉండదు.",
+"Avbryt": "రద్దు చేయండి",
+"Ja, nollställ": "అవును, రీసెట్ చేయండి",
+"Håll inne på kortet för att nollställa jämförelsen": "పోలికను రీసెట్ చేయడానికి కార్డును నొక్కి పట్టుకోండి"
 }

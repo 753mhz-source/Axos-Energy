@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "TÄNA TARBITUD",
 "OKÄNT": "TUNDMATU",
 "EJ TILLGÄNGLIG": "POLE SAADAVAL",
-"ELPRIS NU": "ELEKTRI HIND PRAEGU"
+"ELPRIS NU": "ELEKTRI HIND PRAEGU",
+"Nollställ jämförelsen": "Lähtesta võrdlus",
+"Är du säker?": "Kas oled kindel?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Kõik, mida võrdlus on kogunud, kustutatakse ja kõik süsteemid alustavad uuesti aku praegusest tasemest. See, mida AXOS on õppinud, ei muutu.",
+"Avbryt": "Tühista",
+"Ja, nollställ": "Jah, lähtesta",
+"Håll inne på kortet för att nollställa jämförelsen": "Võrdluse lähtestamiseks hoia kaarti all"
 }

@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "ԱՅՍՕՐ ՍՊԱՌՎԱԾ",
 "OKÄNT": "ԱՆՀԱՅՏ",
 "EJ TILLGÄNGLIG": "ԱՆՀԱՍԱՆԵԼԻ",
-"ELPRIS NU": "ԷԼԵԿՏՐԱԷՆԵՐԳԻԱՅԻ ԳԻՆԸ ՀԻՄԱ"
+"ELPRIS NU": "ԷԼԵԿՏՐԱԷՆԵՐԳԻԱՅԻ ԳԻՆԸ ՀԻՄԱ",
+"Nollställ jämförelsen": "Վերակայել համեմատությունը",
+"Är du säker?": "Համոզվա՞ծ եք",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Համեմատության հավաքած ամեն ինչ ջնջվում է, և բոլոր համակարգերը նորից սկսում են մարտկոցի ընթացիկ մակարդակից։ Այն, ինչ սովորել է AXOS-ը, չի փոխվում։",
+"Avbryt": "Չեղարկել",
+"Ja, nollställ": "Այո, վերակայել",
+"Håll inne på kortet för att nollställa jämförelsen": "Սեղմած պահեք քարտը՝ համեմատությունը վերակայելու համար"
 }

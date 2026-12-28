@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "今日の消費",
 "OKÄNT": "不明",
 "EJ TILLGÄNGLIG": "利用不可",
-"ELPRIS NU": "現在の電気料金"
+"ELPRIS NU": "現在の電気料金",
+"Nollställ jämförelsen": "比較をリセット",
+"Är du säker?": "よろしいですか？",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "比較で集めたデータはすべて削除され、すべてのシステムが現在のバッテリー残量からやり直します。AXOSが学習した内容には影響しません。",
+"Avbryt": "キャンセル",
+"Ja, nollställ": "はい、リセット",
+"Håll inne på kortet för att nollställa jämförelsen": "カードを長押しすると比較をリセットできます"
 }

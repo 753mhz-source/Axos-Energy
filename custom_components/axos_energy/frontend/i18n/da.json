@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "FORBRUGT I DAG",
 "OKÄNT": "UKENDT",
 "EJ TILLGÄNGLIG": "IKKE TILGÆNGELIG",
-"ELPRIS NU": "ELPRIS NU"
+"ELPRIS NU": "ELPRIS NU",
+"Nollställ jämförelsen": "Nulstil sammenligningen",
+"Är du säker?": "Er du sikker?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Alt, hvad sammenligningen har indsamlet, slettes, og alle systemer starter forfra fra batteriets niveau lige nu. Det, AXOS har lært, påvirkes ikke.",
+"Avbryt": "Annuller",
+"Ja, nollställ": "Ja, nulstil",
+"Håll inne på kortet för att nollställa jämförelsen": "Hold kortet nede for at nulstille sammenligningen"
 }

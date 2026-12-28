@@ -127,6 +127,13 @@ class ComparisonEngine:
         self._last_price: tuple | None = None    # (köp, sälj) vid förra mätningen: delen före ett kvartsskifte
         self.dirty = False
 
+    def reset(self) -> None:
+        """Börjar om jämförelsen från noll. Valutan behålls. Alla system startar om från batteriets nivå vid nästa
+        mätning, och inget intervall eller pris från före nollställningen räknas."""
+        self.state.update({"started_at": None, "soc": {}, "days": {}, "updated_at": None})
+        self.last_tick, self._last_price = None, None
+        self.dirty = True
+
     def set_currency(self, currency: str | None) -> None:
         """Jämförelsens belopp gäller en valuta. Byts den börjar jämförelsen om (gamla dagar i en annan valuta går
         inte att jämföra med nya). Äldre sparad jämförelse utan valuta räknas som kronor."""

@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "CONSUMIT AVUI",
 "OKÄNT": "DESCONEGUT",
 "EJ TILLGÄNGLIG": "NO DISPONIBLE",
-"ELPRIS NU": "PREU DE LA LLUM ARA"
+"ELPRIS NU": "PREU DE LA LLUM ARA",
+"Nollställ jämförelsen": "Restableix la comparació",
+"Är du säker?": "N'estàs segur?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Tot el que ha recollit la comparació s'esborra i tots els sistemes tornen a començar des del nivell actual de la bateria. El que ha après AXOS no es veu afectat.",
+"Avbryt": "Cancel·la",
+"Ja, nollställ": "Sí, restableix",
+"Håll inne på kortet för att nollställa jämförelsen": "Mantén premuda la targeta per restablir la comparació"
 }

@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "KONSUMUAR SOT",
 "OKÄNT": "I PANJOHUR",
 "EJ TILLGÄNGLIG": "I PADISPONUESHËM",
-"ELPRIS NU": "ÇMIMI I ENERGJISË TANI"
+"ELPRIS NU": "ÇMIMI I ENERGJISË TANI",
+"Nollställ jämförelsen": "Rivendos krahasimin",
+"Är du säker?": "Je i sigurt?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Gjithçka që ka mbledhur krahasimi fshihet dhe të gjitha sistemet nisin nga e para nga niveli aktual i baterisë. Ajo që ka mësuar AXOS nuk preket.",
+"Avbryt": "Anulo",
+"Ja, nollställ": "Po, rivendos",
+"Håll inne på kortet för att nollställa jämförelsen": "Mbaj të shtypur kartën për të rivendosur krahasimin"
 }

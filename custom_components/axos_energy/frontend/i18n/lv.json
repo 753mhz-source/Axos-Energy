@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "ŠODIEN PATĒRĒTS",
 "OKÄNT": "NEZINĀMS",
 "EJ TILLGÄNGLIG": "NAV PIEEJAMS",
-"ELPRIS NU": "ELEKTRĪBAS CENA TAGAD"
+"ELPRIS NU": "ELEKTRĪBAS CENA TAGAD",
+"Nollställ jämförelsen": "Atiestatīt salīdzinājumu",
+"Är du säker?": "Vai esi pārliecināts?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Viss, ko salīdzinājums ir savācis, tiek dzēsts, un visas sistēmas sāk no jauna no pašreizējā akumulatora līmeņa. Tas, ko AXOS ir iemācījies, netiek ietekmēts.",
+"Avbryt": "Atcelt",
+"Ja, nollställ": "Jā, atiestatīt",
+"Håll inne på kortet för att nollställa jämförelsen": "Turi kartīti nospiestu, lai atiestatītu salīdzinājumu"
 }

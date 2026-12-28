@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "VANDAAG VERBRUIKT",
 "OKÄNT": "ONBEKEND",
 "EJ TILLGÄNGLIG": "NIET BESCHIKBAAR",
-"ELPRIS NU": "STROOMPRIJS NU"
+"ELPRIS NU": "STROOMPRIJS NU",
+"Nollställ jämförelsen": "Vergelijking resetten",
+"Är du säker?": "Weet je het zeker?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Alles wat de vergelijking heeft verzameld wordt gewist en alle systemen beginnen opnieuw vanaf het huidige batterijniveau. Wat AXOS heeft geleerd blijft behouden.",
+"Avbryt": "Annuleren",
+"Ja, nollställ": "Ja, resetten",
+"Håll inne på kortet för att nollställa jämförelsen": "Houd de kaart ingedrukt om de vergelijking te resetten"
 }

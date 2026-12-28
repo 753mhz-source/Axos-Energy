@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.2 (2026-12-28)
+
+### Nytt
+- **Nollställ jämförelse.** En ny knapp på AXOS-enheten rensar jämförelsen så att alla system börjar om från batteriets nivå just nu. Jämförelsekortet har en länk längst ner, och i den stora dashboarden håller man inne på kortet. Båda frågar "Är du säker?" först, på alla 63 språk. Det AXOS har lärt sig påverkas inte.
+
+### Ändrat
+- Den stora dashboarden hade två nästan likadana jämförelsekort. Kortet "AXOS · jämförelse" är borttaget, eftersom perioden *Från start* i det andra kortet visar samma sak. Kortet som är kvar visar nu alla fyra system, även *Utan batteri*.
+
 ## 4.0.1 (2026-12-28)
 
 - **Licensen byts till AGPL-3.0.** Den är som GPL-3.0, men gäller också den som kör en ändrad AXOS som tjänst över nätet: de måste då erbjuda användarna källkoden. För dig som kör AXOS i din egen Home Assistant ändras ingenting. Versioner till och med 4.0.0 är fortfarande GPL-3.0.

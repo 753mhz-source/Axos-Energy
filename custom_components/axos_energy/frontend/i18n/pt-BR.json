@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "CONSUMIDO HOJE",
 "OKÄNT": "DESCONHECIDO",
 "EJ TILLGÄNGLIG": "INDISPONÍVEL",
-"ELPRIS NU": "PREÇO DA ENERGIA AGORA"
+"ELPRIS NU": "PREÇO DA ENERGIA AGORA",
+"Nollställ jämförelsen": "Redefinir a comparação",
+"Är du säker?": "Tem certeza?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Tudo o que a comparação coletou é apagado e todos os sistemas recomeçam a partir do nível atual da bateria. O que o AXOS aprendeu não é afetado.",
+"Avbryt": "Cancelar",
+"Ja, nollställ": "Sim, redefinir",
+"Håll inne på kortet för att nollställa jämförelsen": "Mantenha o cartão pressionado para redefinir a comparação"
 }

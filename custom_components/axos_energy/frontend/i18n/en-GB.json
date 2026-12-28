@@ -291,5 +291,11 @@
 "Av": "Off",
 "Nu": "Now",
 "🦷 Stötta AXOS": "🦷 Support AXOS",
-"OPEN SOURCE · AGPL-3.0": "OPEN SOURCE · AGPL-3.0"
+"OPEN SOURCE · AGPL-3.0": "OPEN SOURCE · AGPL-3.0",
+"Nollställ jämförelsen": "Reset the comparison",
+"Är du säker?": "Are you sure?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Everything the comparison has collected is deleted and all systems start over from the battery's level right now. What AXOS has learnt is not affected.",
+"Avbryt": "Cancel",
+"Ja, nollställ": "Yes, reset",
+"Håll inne på kortet för att nollställa jämförelsen": "Press and hold the card to reset the comparison"
 }

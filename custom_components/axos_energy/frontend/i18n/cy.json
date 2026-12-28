@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "DEFNYDDIWYD HEDDIW",
 "OKÄNT": "ANHYSBYS",
 "EJ TILLGÄNGLIG": "DDIM AR GAEL",
-"ELPRIS NU": "PRIS TRYDAN NAWR"
+"ELPRIS NU": "PRIS TRYDAN NAWR",
+"Nollställ jämförelsen": "Ailosod y gymhariaeth",
+"Är du säker?": "Ydych chi'n siŵr?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Caiff popeth y mae'r gymhariaeth wedi'i gasglu ei ddileu ac mae pob system yn dechrau eto o lefel bresennol y batri. Nid effeithir ar yr hyn y mae AXOS wedi'i ddysgu.",
+"Avbryt": "Canslo",
+"Ja, nollställ": "Ydw, ailosod",
+"Håll inne på kortet för att nollställa jämförelsen": "Daliwch y cerdyn i lawr i ailosod y gymhariaeth"
 }

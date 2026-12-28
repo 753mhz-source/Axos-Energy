@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "ПОТРОШЕНО ДАНАС",
 "OKÄNT": "НЕПОЗНАТО",
 "EJ TILLGÄNGLIG": "НЕДОСТУПНО",
-"ELPRIS NU": "ЦЕНА СТРУЈЕ САДА"
+"ELPRIS NU": "ЦЕНА СТРУЈЕ САДА",
+"Nollställ jämförelsen": "Поништи поређење",
+"Är du säker?": "Да ли сте сигурни?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Све што је поређење прикупило брише се и сви системи почињу изнова од тренутног нивоа батерије. Оно што је AXOS научио остаје нетакнуто.",
+"Avbryt": "Откажи",
+"Ja, nollställ": "Да, поништи",
+"Håll inne på kortet för att nollställa jämförelsen": "Задржите притисак на картици да бисте поништили поређење"
 }

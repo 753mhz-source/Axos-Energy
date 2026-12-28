@@ -475,6 +475,13 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     EMHASS_SENSORS = ("sensor.p_batt_forecast", "sensor.p_batt_forecast_battery0")
     OTHER_FRESH_S = 90 * 60
 
+    async def async_reset_comparison(self) -> None:
+        """Knappen "Nollställ jämförelse": rensar bara jämförelsen, inget av det AXOS har lärt sig."""
+        self.comparison.reset()
+        await self.async_save_comparison(force=True)
+        _LOGGER.info("AXOS: jämförelsen nollställdes")
+        self.async_update_listeners()
+
     def comparison_other(self) -> tuple[str | None, str]:
         """Vilken sensor jämförelsen använder för ett annat system: (entitet, hur vi fick den). Inställd går före upptäckt."""
         chosen = self.conf.get("compare_other_entity")

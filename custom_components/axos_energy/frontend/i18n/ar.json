@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "المستهلك اليوم",
 "OKÄNT": "غير معروف",
 "EJ TILLGÄNGLIG": "غير متاح",
-"ELPRIS NU": "سعر الكهرباء الآن"
+"ELPRIS NU": "سعر الكهرباء الآن",
+"Nollställ jämförelsen": "إعادة ضبط المقارنة",
+"Är du säker?": "هل أنت متأكد؟",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "سيُحذف كل ما جمعته المقارنة وستبدأ جميع الأنظمة من جديد من مستوى البطارية الحالي. لن يتأثر ما تعلّمه AXOS.",
+"Avbryt": "إلغاء",
+"Ja, nollställ": "نعم، أعد الضبط",
+"Håll inne på kortet för att nollställa jämförelsen": "اضغط مطولاً على البطاقة لإعادة ضبط المقارنة"
 }

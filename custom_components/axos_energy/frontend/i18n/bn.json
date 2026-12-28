@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "আজ ব্যবহৃত",
 "OKÄNT": "অজানা",
 "EJ TILLGÄNGLIG": "উপলব্ধ নয়",
-"ELPRIS NU": "এখন বিদ্যুতের দাম"
+"ELPRIS NU": "এখন বিদ্যুতের দাম",
+"Nollställ jämförelsen": "তুলনা রিসেট করুন",
+"Är du säker?": "আপনি কি নিশ্চিত?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "তুলনা যা কিছু সংগ্রহ করেছে তা মুছে ফেলা হবে এবং সব সিস্টেম ব্যাটারির বর্তমান স্তর থেকে আবার শুরু করবে। AXOS যা শিখেছে তাতে কোনো প্রভাব পড়বে না।",
+"Avbryt": "বাতিল",
+"Ja, nollställ": "হ্যাঁ, রিসেট করুন",
+"Håll inne på kortet för att nollställa jämförelsen": "তুলনা রিসেট করতে কার্ডটি চেপে ধরে রাখুন"
 }

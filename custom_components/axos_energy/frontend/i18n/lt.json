@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "ŠIANDIEN SUVARTOTA",
 "OKÄNT": "NEŽINOMA",
 "EJ TILLGÄNGLIG": "NEPASIEKIAMA",
-"ELPRIS NU": "ELEKTROS KAINA DABAR"
+"ELPRIS NU": "ELEKTROS KAINA DABAR",
+"Nollställ jämförelsen": "Atstatyti palyginimą",
+"Är du säker?": "Ar tikrai?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Viskas, ką palyginimas surinko, ištrinama, o visos sistemos pradeda iš naujo nuo dabartinio baterijos lygio. Tai, ko išmoko AXOS, nepaveikiama.",
+"Avbryt": "Atšaukti",
+"Ja, nollställ": "Taip, atstatyti",
+"Håll inne på kortet för att nollställa jämförelsen": "Palaikykite kortelę nuspaudę, kad atstatytumėte palyginimą"
 }

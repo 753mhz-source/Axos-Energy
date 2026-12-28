@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "נצרך היום",
 "OKÄNT": "לא ידוע",
 "EJ TILLGÄNGLIG": "לא זמין",
-"ELPRIS NU": "מחיר חשמל עכשיו"
+"ELPRIS NU": "מחיר חשמל עכשיו",
+"Nollställ jämförelsen": "איפוס ההשוואה",
+"Är du säker?": "האם אתה בטוח?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "כל מה שההשוואה אספה יימחק וכל המערכות יתחילו מחדש מרמת הסוללה הנוכחית. מה ש-AXOS למד לא יושפע.",
+"Avbryt": "ביטול",
+"Ja, nollställ": "כן, אפס",
+"Håll inne på kortet för att nollställa jämförelsen": "לחץ לחיצה ארוכה על הכרטיס כדי לאפס את ההשוואה"
 }

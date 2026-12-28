@@ -22,7 +22,7 @@ from .coordinator import AxosCoordinator
 from .feedback import async_maybe_notify
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "time", "datetime", "date", "select"]
+PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "time", "datetime", "date", "select", "button"]
 
 
 def platforms_for(coordinator: AxosCoordinator) -> list[str]:

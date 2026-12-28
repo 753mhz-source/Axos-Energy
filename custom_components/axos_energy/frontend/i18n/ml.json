@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "ഇന്ന് ഉപയോഗിച്ചത്",
 "OKÄNT": "അജ്ഞാതം",
 "EJ TILLGÄNGLIG": "ലഭ്യമല്ല",
-"ELPRIS NU": "ഇപ്പോഴത്തെ വൈദ്യുതി വില"
+"ELPRIS NU": "ഇപ്പോഴത്തെ വൈദ്യുതി വില",
+"Nollställ jämförelsen": "താരതമ്യം റീസെറ്റ് ചെയ്യുക",
+"Är du säker?": "ഉറപ്പാണോ?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "താരതമ്യം ശേഖരിച്ചതെല്ലാം ഇല്ലാതാക്കും, എല്ലാ സിസ്റ്റങ്ങളും ബാറ്ററിയുടെ ഇപ്പോഴത്തെ നിലയിൽ നിന്ന് വീണ്ടും തുടങ്ങും. AXOS പഠിച്ചതിനെ ഇത് ബാധിക്കില്ല.",
+"Avbryt": "റദ്ദാക്കുക",
+"Ja, nollställ": "അതെ, റീസെറ്റ് ചെയ്യുക",
+"Håll inne på kortet för att nollställa jämförelsen": "താരതമ്യം റീസെറ്റ് ചെയ്യാൻ കാർഡിൽ അമർത്തിപ്പിടിക്കുക"
 }

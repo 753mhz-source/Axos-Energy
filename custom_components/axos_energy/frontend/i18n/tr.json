@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "BUGÜN TÜKETILEN",
 "OKÄNT": "BILINMIYOR",
 "EJ TILLGÄNGLIG": "KULLANILAMIYOR",
-"ELPRIS NU": "ŞIMDIKI ELEKTRIK FIYATI"
+"ELPRIS NU": "ŞIMDIKI ELEKTRIK FIYATI",
+"Nollställ jämförelsen": "Karşılaştırmayı sıfırla",
+"Är du säker?": "Emin misiniz?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Karşılaştırmanın topladığı her şey silinir ve tüm sistemler bataryanın şu anki seviyesinden yeniden başlar. AXOS'un öğrendikleri etkilenmez.",
+"Avbryt": "İptal",
+"Ja, nollställ": "Evet, sıfırla",
+"Håll inne på kortet för att nollställa jämförelsen": "Karşılaştırmayı sıfırlamak için karta basılı tutun"
 }

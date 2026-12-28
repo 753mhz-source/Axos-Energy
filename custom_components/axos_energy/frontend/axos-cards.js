@@ -430,17 +430,44 @@ class AxosChartCard extends AxosBase {
 
 /* ------------------------------------------------------------------------------------------------ jämförelse */
 class AxosComparisonCard extends AxosBase {
-  constructor() { super(); this._period = "total"; }
+  constructor() { super(); this._period = "total"; this._ask = false; }
   watched() { return ["sensor.axos_jamforelse"]; }
-  extraSig() { return this._period; }
+  extraSig() { return `${this._period}|${this._ask}`; }
+  resetId() {
+    // Knappen hittas i registret (platform axos_energy), så den fungerar även om entiteten har bytt namn.
+    const ents = this.hass?.entities || {};
+    const hit = Object.keys(ents).find((id) => id.startsWith("button.") && ents[id]?.platform === "axos_energy");
+    return hit || "button.axos_nollstall_jamforelse";
+  }
+  resetHtml() {
+    if (!this._ask) return `<div class="reset"><span class="rlink" data-r="ask">↺ Nollställ jämförelsen</span></div>`;
+    return `<div class="confirm"><div style="font-weight:700; margin-bottom:4px">Är du säker?</div>
+      <div class="dim" style="font-size:12px">Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.</div>
+      <div class="btns"><span class="rbtn no" data-r="no">Avbryt</span><span class="rbtn yes" data-r="yes">Ja, nollställ</span></div></div>`;
+  }
   css() {
     return `.tabs { display:flex; gap:6px; margin-bottom: 10px; } .tab { padding: 4px 10px; border-radius: 999px; border:1px solid ${C.line};
         font-size: 12px; cursor: pointer; color:${C.dim}; } .tab.on { color:${C.text}; background: rgba(25,227,255,0.18); }
       .sys { margin: 10px 0; } .bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,0.08); margin: 5px 0; overflow:hidden; }
-      .fill { height:100%; border-radius: 6px; } .badge { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 8px; background:${C.green}; color:#002; margin-left: 8px; }`;
+      .fill { height:100%; border-radius: 6px; } .badge { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 8px; background:${C.green}; color:#002; margin-left: 8px; }
+      .reset { text-align:right; margin-top: 10px; } .rlink { font-size: 12px; color:${C.dim}; cursor:pointer; }
+      .rlink:hover { color:${C.text}; }
+      .confirm { margin-top: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid ${C.orange}; background: rgba(255,140,40,0.08); }
+      .btns { display:flex; justify-content:flex-end; gap: 8px; margin-top: 10px; }
+      .rbtn { font-size: 13px; padding: 6px 14px; border-radius: 999px; cursor:pointer; border: 1px solid ${C.line}; }
+      .rbtn.yes { border-color:${C.orange}; color:${C.orange}; font-weight:700; }`;
   }
   after() {
     this.shadowRoot.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => { this._period = el.dataset.p; this._sig = ""; this._update(); }));
+    this.shadowRoot.querySelectorAll("[data-r]").forEach((el) => el.addEventListener("click", async () => {
+      const r = el.dataset.r;
+      if (r === "yes") {
+        try { await this.hass.callService("button", "press", { entity_id: this.resetId() }); }
+        catch (e) { console.error("AXOS: kunde inte nollställa jämförelsen", e); }
+      }
+      this._ask = r === "ask";
+      this._sig = ""; this._update();
+    }));
   }
   render() {
     const s = st(this.hass, "sensor.axos_jamforelse");
@@ -449,7 +476,7 @@ class AxosComparisonCard extends AxosBase {
     const tabs = [["today", "Idag"], ["7d", "7 dagar"], ["30d", "30 dagar"], ["total", "Sedan start"]]
       .map(([k, l]) => `<span class="tab ${k === this._period ? "on" : ""}" data-p="${k}">${l}</span>`).join("");
     if (!win || !win.systems || !win.hours) {
-      return `<div class="card"><h2>Vilken styrning är billigast?</h2><div class="tabs">${tabs}</div><div class="empty">Samlar data än.</div></div>`;
+      return `<div class="card"><h2>Vilken styrning är billigast?</h2><div class="tabs">${tabs}</div><div class="empty">Samlar data än.</div>${this.resetHtml()}</div>`;
     }
     const colors = { axos: C.pink, self_use: C.purple, no_battery: C.dim, other: C.yellow };
     const order = Object.keys(win.systems).sort((x, y) => win.systems[x].adjusted_net_cost_sek - win.systems[y].adjusted_net_cost_sek);
@@ -466,7 +493,7 @@ class AxosComparisonCard extends AxosBase {
     }).join("");
     const early = win.hours < 72 ? `<div class="dim" style="font-size:12px">För tidigt för slutsatser: ${fmt(win.hours, 0)} timmar räknade.</div>` : "";
     return `<div class="card"><h2>Vilken styrning är billigast?</h2><div class="tabs">${tabs}</div>
-      <div class="dim" style="font-size:12px">Lägre är bättre · justerat för batteriets nivå · samma hus och elpris för alla</div>${body}${early}</div>`;
+      <div class="dim" style="font-size:12px">Lägre är bättre · justerat för batteriets nivå · samma hus och elpris för alla</div>${body}${early}${this.resetHtml()}</div>`;
   }
   getCardSize() { return 6; }
 }

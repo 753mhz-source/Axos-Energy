@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "GAUR KONTSUMITUA",
 "OKÄNT": "EZEZAGUNA",
 "EJ TILLGÄNGLIG": "EZ DAGO ERABILGARRI",
-"ELPRIS NU": "ARGINDARRAREN PREZIOA ORAIN"
+"ELPRIS NU": "ARGINDARRAREN PREZIOA ORAIN",
+"Nollställ jämförelsen": "Berrezarri konparazioa",
+"Är du säker?": "Ziur zaude?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Konparazioak bildutako guztia ezabatzen da, eta sistema guztiak bateriaren uneko mailatik hasten dira berriro. AXOSek ikasitakoari ez dio eragiten.",
+"Avbryt": "Utzi",
+"Ja, nollställ": "Bai, berrezarri",
+"Håll inne på kortet för att nollställa jämförelsen": "Eduki sakatuta txartela konparazioa berrezartzeko"
 }

@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "PORABLJENO DANES",
 "OKÄNT": "NEZNANO",
 "EJ TILLGÄNGLIG": "NI NA VOLJO",
-"ELPRIS NU": "CENA ELEKTRIKE ZDAJ"
+"ELPRIS NU": "CENA ELEKTRIKE ZDAJ",
+"Nollställ jämförelsen": "Ponastavi primerjavo",
+"Är du säker?": "Ali ste prepričani?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Vse, kar je primerjava zbrala, se izbriše, vsi sistemi pa začnejo znova od trenutne ravni baterije. Kar se je AXOS naučil, ostane nespremenjeno.",
+"Avbryt": "Prekliči",
+"Ja, nollställ": "Da, ponastavi",
+"Håll inne på kortet för att nollställa jämförelsen": "Pridržite kartico za ponastavitev primerjave"
 }

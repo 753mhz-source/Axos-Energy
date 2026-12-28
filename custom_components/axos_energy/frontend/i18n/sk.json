@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "SPOTREBOVANÉ DNES",
 "OKÄNT": "NEZNÁMY",
 "EJ TILLGÄNGLIG": "NEDOSTUPNÉ",
-"ELPRIS NU": "CENA ELEKTRINY TERAZ"
+"ELPRIS NU": "CENA ELEKTRINY TERAZ",
+"Nollställ jämförelsen": "Vynulovať porovnanie",
+"Är du säker?": "Naozaj?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Všetko, čo porovnanie nazbieralo, sa vymaže a všetky systémy začnú odznova od aktuálnej úrovne batérie. To, čo sa AXOS naučil, zostane zachované.",
+"Avbryt": "Zrušiť",
+"Ja, nollställ": "Áno, vynulovať",
+"Håll inne på kortet för att nollställa jämförelsen": "Podržaním karty porovnanie vynulujete"
 }

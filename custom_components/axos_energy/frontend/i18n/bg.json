@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "КОНСУМИРАНО ДНЕС",
 "OKÄNT": "НЕИЗВЕСТНО",
 "EJ TILLGÄNGLIG": "НЕДОСТЪПНО",
-"ELPRIS NU": "ЦЕНА НА ТОКА СЕГА"
+"ELPRIS NU": "ЦЕНА НА ТОКА СЕГА",
+"Nollställ jämförelsen": "Нулиране на сравнението",
+"Är du säker?": "Сигурни ли сте?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Всичко, събрано от сравнението, се изтрива и всички системи започват отначало от текущото ниво на батерията. Наученото от AXOS не се засяга.",
+"Avbryt": "Отказ",
+"Ja, nollställ": "Да, нулирай",
+"Håll inne på kortet för att nollställa jämförelsen": "Задръжте картата, за да нулирате сравнението"
 }

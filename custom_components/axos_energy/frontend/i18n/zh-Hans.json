@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "今日用电",
 "OKÄNT": "未知",
 "EJ TILLGÄNGLIG": "不可用",
-"ELPRIS NU": "当前电价"
+"ELPRIS NU": "当前电价",
+"Nollställ jämförelsen": "重置比较",
+"Är du säker?": "确定吗？",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "比较收集的所有数据都将被删除，所有系统将从电池当前电量重新开始。AXOS 学到的内容不受影响。",
+"Avbryt": "取消",
+"Ja, nollställ": "是，重置",
+"Håll inne på kortet för att nollställa jämförelsen": "长按卡片即可重置比较"
 }

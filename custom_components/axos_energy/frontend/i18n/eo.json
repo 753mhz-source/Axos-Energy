@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "KONSUMITA HODIAŬ",
 "OKÄNT": "NEKONATA",
 "EJ TILLGÄNGLIG": "NE DISPONEBLA",
-"ELPRIS NU": "ELEKTROPREZO NUN"
+"ELPRIS NU": "ELEKTROPREZO NUN",
+"Nollställ jämförelsen": "Restarigi la komparon",
+"Är du säker?": "Ĉu vi certas?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Ĉio, kion la komparo kolektis, estas forigita, kaj ĉiuj sistemoj rekomencas de la nuna nivelo de la baterio. Kion AXOS lernis, tio ne estas tuŝita.",
+"Avbryt": "Nuligi",
+"Ja, nollställ": "Jes, restarigi",
+"Håll inne på kortet för att nollställa jämförelsen": "Longe premu la karton por restarigi la komparon"
 }

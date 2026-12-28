@@ -1,0 +1,57 @@
+"""Knappen "Nollställ jämförelse": rensar bara jämförelsen, frågar först i kortet, och finns på alla språk."""
+import json
+from datetime import timedelta
+from pathlib import Path
+
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.axos_energy.const import DOMAIN
+from custom_components.axos_energy.core.comparison import ComparisonEngine
+from tests.test_comparison import DATA, P, _states, run, win
+
+ROOT = Path(__file__).parent.parent / "custom_components" / "axos_energy"
+
+
+def test_reset_starts_over_from_now_and_keeps_currency():
+    e = ComparisonEngine()
+    e.state["currency"] = "SEK"
+    end = run(e, 3, load=2.0)
+    assert win(e, end)["hours"] > 2.5
+    e.reset()
+    assert e.dirty and e.state["days"] == {} and e.state["soc"] == {} and e.state["currency"] == "SEK"
+    end2 = run(e, 1, load=2.0, start=end, soc=70.0)
+    w = win(e, end2)
+    assert 0.9 < w["hours"] < 1.05                          # bara tiden efter nollställningen räknas
+    assert abs(w["systems"]["self_use"]["soc_pct"] - 70.0) < 25   # startar från batteriets nivå då
+
+
+async def test_button_resets_only_the_comparison(hass: HomeAssistant) -> None:
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data=DATA)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = hass.data[DOMAIN][entry.entry_id]
+    from datetime import datetime
+    now = datetime.now().astimezone()
+    for i in range(1, 6):
+        c._comparison_tick(now + timedelta(minutes=i))
+    assert c.comparison.state["days"]
+    learned_before = c.model.capacity.effective_kwh
+    btn = next(s.entity_id for s in hass.states.async_all("button") if "nollstall" in s.entity_id)
+    await hass.services.async_call("button", "press", {"entity_id": btn}, blocking=True)
+    assert c.comparison.state["days"] == {} and c.model.capacity.effective_kwh == learned_before
+
+
+def test_every_language_has_the_reset_phrases_and_the_card_asks_first():
+    keys = ["Nollställ jämförelsen", "Är du säker?", "Avbryt", "Ja, nollställ",
+            "Håll inne på kortet för att nollställa jämförelsen"]
+    for f in (ROOT / "frontend" / "i18n").glob("*.json"):
+        book = json.loads(f.read_text(encoding="utf-8"))
+        assert all(book.get(k, "").strip() for k in keys), f.name
+    js = (ROOT / "frontend" / "axos-cards.js").read_text(encoding="utf-8")
+    assert "Är du säker?" in js and 'data-r="yes"' in js
+    dash = (ROOT / "dashboard_full.yaml").read_text(encoding="utf-8")
+    assert "button.press" in dash and "Är du säker?" in dash and "AXT_U_reset_comparison" in dash
+    assert "axos_alla_jamforelse\n" not in dash.split("views:")[-1]   # dubbelkortet borta ur vyerna

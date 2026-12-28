@@ -389,5 +389,11 @@
 "FÖRBRUKAT IDAG": "MA FOGYASZTOTT",
 "OKÄNT": "ISMERETLEN",
 "EJ TILLGÄNGLIG": "NEM ELÉRHETŐ",
-"ELPRIS NU": "ÁRAMÁR MOST"
+"ELPRIS NU": "ÁRAMÁR MOST",
+"Nollställ jämförelsen": "Összehasonlítás nullázása",
+"Är du säker?": "Biztos vagy benne?",
+"Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Minden, amit az összehasonlítás összegyűjtött, törlődik, és minden rendszer újraindul az akkumulátor jelenlegi szintjéről. Amit az AXOS megtanult, az megmarad.",
+"Avbryt": "Mégse",
+"Ja, nollställ": "Igen, nullázás",
+"Håll inne på kortet för att nollställa jämförelsen": "Tartsd lenyomva a kártyát az összehasonlítás nullázásához"
 }
