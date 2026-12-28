@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.6 (2026-12-28)
+
+### Nytt
+- **Verkligt utfall i jämförelsen.** Under systemen visas vad elen faktiskt kostade enligt elmätaren och batteriet, värderat på samma sätt som de simulerade systemen (samma priser, samma slitage, samma värde för det som ligger kvar i batteriet). Den tävlar inte och kan aldrig bli "billigast": den är facit för den styrning som faktiskt körs. Räknas bara när nätets värde är färskt.
+
+### Rättat
+- **Menyn i nederkanten blinkade** ovanför grafer som ritas om. Den hade en genomskinlig bakgrund med oskärpa som måste räknas om varje gång grafen under ändrades. Nu har den en täckande bakgrund och ett eget lager.
+
 ## 4.0.5 (2026-12-28)
 
 ### Förbättrat

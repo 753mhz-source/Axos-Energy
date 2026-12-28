@@ -161,8 +161,14 @@ class ComparisonEngine:
 
     def tick(self, now: datetime, *, load_kw: float | None, solar_kw: float | None, buy: float | None,
              sell: float | None, mode: str, power_kw: float, plan_age_s: float | None, real_soc: float | None,
-             p: dict[str, float], other_kw: float | None = None, other_on: bool = False) -> bool:
+             p: dict[str, float], other_kw: float | None = None, other_on: bool = False,
+             actual_grid_kw: float | None = None, actual_battery_kw: float | None = None) -> bool:
         """Ett mätvärde (ungefär varje minut). Returnerar True om något räknades.
+
+        actual_grid_kw / actual_battery_kw: det elmätaren och batteriet faktiskt visar just nu (nätet + = köp, batteriet
+        + = urladdning). Ger raden "Verkligt utfall": vad elen verkligen kostade, med samma priser, samma slitage och
+        samma värdering av batteriets nivå som de simulerade systemen. Den tävlar inte (den är facit för den styrning
+        som faktiskt körs) och räknas bara när nätets värde finns.
 
         other_kw: det andra systemets önskade batterieffekt (+ = urladdning), eller None om dess sensor saknar färskt
         värde just nu. Då räknas minuten inte för det systemet, och inte heller i den parade jämförelsen.
@@ -221,6 +227,18 @@ class ComparisonEngine:
             delivered, new = battery_step(request, soc[name], hours, p, floor)
             results[name] = (delivered, new - soc[name])
             soc[name] = new
+        actual = None
+        if actual_grid_kw is not None and math.isfinite(_finite(actual_grid_kw, math.nan)) and abs(actual_grid_kw) <= 150:
+            g = float(actual_grid_kw)
+            b = _finite(actual_battery_kw, 0.0) if actual_battery_kw is not None else 0.0
+            prev = soc.get("actual")
+            dsoc = (float(real_soc) - prev) if prev is not None else 0.0
+            soc["actual"] = float(real_soc)
+            actual = {"import_kwh": max(0.0, g) * hours, "export_kwh": max(0.0, -g) * hours,
+                      "buy_sek": max(0.0, g) * hours * buy, "sell_sek": max(0.0, -g) * hours * sell,
+                      "deg_sek": abs(b) * hours * p["degradation_sek_kwh"], "dsoc_pct": dsoc}
+        else:
+            soc.pop("actual", None)          # glapp i mätningen: nivån börjar om vid nästa värde
         for name, (delivered, dsoc) in results.items():
             grid = net_load - delivered
             row = {"import_kwh": max(0.0, grid) * hours, "export_kwh": max(0.0, -grid) * hours,
@@ -230,6 +248,10 @@ class ComparisonEngine:
                 self._add(day["t"], name, row)
             if other_live:
                 self._add(day["tp"], name, row)
+        if actual is not None:
+            self._add(day["t"], "actual", actual)
+            if other_live:
+                self._add(day["tp"], "actual", actual)
         day["h"] += hours
         day["buy_h"] += buy * hours
         if other_live:
@@ -264,6 +286,8 @@ class ComparisonEngine:
             # En kWh som ligger kvar i batteriet slipper köpas senare. Värderas försiktigt: 80 % av snittpriset i perioden.
             stored = (buy_h / hours if hours > 0 else 0.0) * p["discharge_eff"] * STORED_FACTOR
             names = ["no_battery", "self_use", "axos"] + (["other"] if paired else [])
+            if any("actual" in days[k].get("tp" if paired else "t", {}) for k in keys):
+                names.append("actual")
             source = "tp" if paired else "t"
             rows: dict[str, Any] = {}
             for name in names:
@@ -279,7 +303,9 @@ class ComparisonEngine:
                 soc_now = self.state["soc"].get(name)
                 row["soc_pct"] = round(soc_now, 1) if soc_now is not None else None
                 rows[name] = row
-            ranked = sorted(rows, key=lambda n: rows[n]["adjusted_net_cost_sek"]) if hours > 0 else []
+            # Verkligt utfall tävlar inte: det är facit för den styrning som faktiskt körs.
+            ranked = sorted((n for n in rows if n != "actual"), key=lambda n: rows[n]["adjusted_net_cost_sek"]) \
+                if hours > 0 else []
             lead = rows[ranked[1]]["adjusted_net_cost_sek"] - rows[ranked[0]]["adjusted_net_cost_sek"] if len(ranked) > 1 else 0.0
             cheapest = ranked[0] if ranked and lead >= TIE_SEK else None       # oavgjort (eller inget hänt än): ingen vinnare
             out["windows"][label] = {"hours": round(hours, 2), "all_hours": round(all_hours, 2),

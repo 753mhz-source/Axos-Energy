@@ -303,7 +303,8 @@ class AxosComparisonSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "AXOS"}
 
     def _names(self) -> dict[str, str]:
-        return {"no_battery": "Utan batteri", "self_use": "Self Use", "axos": "AXOS", "other": self.coordinator.comparison_other_name()}
+        return {"no_battery": "Utan batteri", "self_use": "Self Use", "axos": "AXOS",
+                "other": self.coordinator.comparison_other_name(), "actual": "Verkligt utfall"}
 
     def _summary(self) -> dict[str, Any]:
         from datetime import datetime as _dt

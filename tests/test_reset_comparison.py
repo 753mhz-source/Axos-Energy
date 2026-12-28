@@ -80,3 +80,28 @@ def test_every_graph_can_be_enlarged():
     assert "filter((i) => i.class !== 'axos-big')" in dash               # luppen finns kvar i den stora grafen
     for f in (ROOT / "frontend" / "i18n").glob("*.json"):
         assert json.loads(f.read_text(encoding="utf-8")).get("Förstora"), f.name
+
+
+def test_the_actual_outcome_is_shown_but_never_wins():
+    from datetime import datetime, timedelta, timezone
+    from tests.test_comparison import P
+    T = datetime(2026, 12, 20, 0, 0, tzinfo=timezone.utc)
+    e = ComparisonEngine()
+    soc = 50.0
+    for i in range(0, 121):
+        soc += 0.05 if i else 0.0
+        e.tick(T + timedelta(minutes=i), load_kw=1.0, solar_kw=0.0, buy=0.5, sell=0.1, mode="self_use", power_kw=0.0,
+               plan_age_s=10.0, real_soc=soc, p=P, actual_grid_kw=0.2, actual_battery_kw=-0.8)
+    w = e.summary(T + timedelta(minutes=121), P, False)["windows"]["total"]
+    a = w["systems"]["actual"]
+    assert abs(a["import_kwh"] - 0.4) < 0.01 and abs(a["buy_sek"] - 0.2) < 0.01
+    assert a["adjusted_net_cost_sek"] < a["net_cost_sek"]                 # nivån steg: värd något
+    assert w["cheapest"] != "actual"
+    # Utan mätvärde från nätet räknas ingen rad.
+    e2 = ComparisonEngine()
+    for i in range(0, 30):
+        e2.tick(T + timedelta(minutes=i), load_kw=1.0, solar_kw=0.0, buy=0.5, sell=0.1, mode="self_use", power_kw=0.0,
+                plan_age_s=10.0, real_soc=50.0, p=P)
+    assert "actual" not in e2.summary(T + timedelta(minutes=30), P, False)["windows"]["total"]["systems"]
+    for f in (ROOT / "frontend" / "i18n").glob("*.json"):
+        assert json.loads(f.read_text(encoding="utf-8")).get("Verkligt utfall"), f.name

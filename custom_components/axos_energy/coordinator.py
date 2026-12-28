@@ -593,11 +593,18 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             buy = sell = None           # planen räknades i en annan valuta: minuten jämförs inte
         other_on = self.comparison_other_on
         other_kw = self._other_power_kw(now) if other_on else None
+        # Verkligt utfall: nätets och batteriets effekt från energiräkningen, bara om den mätts den senaste tiden.
+        energy = getattr(self, "energy", None)
+        seen = getattr(energy, "last_t", None)
+        fresh = seen is not None and abs(now.timestamp() - seen) <= 180
+        actual_grid = getattr(energy, "grid_kw", None) if fresh else None
+        actual_battery = getattr(energy, "battery_kw", None) if fresh else None
         counted = self.comparison.tick(
             now, load_kw=_kw(self.hass, conf.get(CONF_LOAD_ENTITY)), solar_kw=solar_now,
             buy=buy, sell=sell, mode=str(decision.get("axos_mode") or ""), power_kw=decision.get("axos_power_kw") or 0.0,
             plan_age_s=plan_age_s((self.data or {}).get("generated_at"), now), real_soc=_num(self.hass, conf.get(CONF_SOC_ENTITY)),
-            p=self.comparison_params(), other_kw=other_kw, other_on=other_on)
+            p=self.comparison_params(), other_kw=other_kw, other_on=other_on,
+            actual_grid_kw=actual_grid, actual_battery_kw=actual_battery)
         if counted:
             self.async_update_listeners()
 
