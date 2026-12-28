@@ -166,7 +166,11 @@ async def test_probe_power_goes_to_the_inverter_but_never_into_the_plan(hass: Ho
     probe = learner.limit_kw
     assert probe > 7.5 and learner.planning_kw == 7.5
     assert c._planner_cfg()["max_battery_power_kw"] == 7.5          # planen: bara det bevisade
+    # Dagens provladdning räknas som gjord: annars kan den riktiga planen (om den laddar från nätet när testet körs)
+    # starta en och utfallet bero på klockslaget.
+    learner._probe_day = datetime.now().astimezone().date().isoformat()
     await hass.services.async_call("switch", "turn_on", {"entity_id": SWITCH}, blocking=True)
+    learner._end_block()
     assert c.controller.driver.max_power_kw == probe               # växelriktaren får be om provvärdet
     asked = []
     real = c.controller.driver.grid_charge

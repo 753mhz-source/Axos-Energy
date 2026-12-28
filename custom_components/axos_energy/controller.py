@@ -370,9 +370,24 @@ class AxosController:
                     power = float(self.power_for_command(power))
                 except (TypeError, ValueError):
                     power = math.nan
-                if not math.isfinite(power) or power <= 0:
+                if not math.isfinite(power) or power < 0:
                     # Omräkningen gav inget användbart: skicka aldrig ett trasigt värde till växelriktaren.
                     power = float(decision.get("axos_power_kw") or 0.0)
+                elif power < min_kw:
+                    # Noll (eller under växelriktarens minsta effekt) är ett riktigt stopp: provladdningens budget för
+                    # blocket är slut. Ingen laddning; batteriet hålls på sin nivå så att det inte laddas ur i ett
+                    # billigt läge som planen ville ladda i. Ett värde under minsta effekten skickas aldrig.
+                    target = max(int(math.ceil(soc_pct)), int(self.soc_min))
+                    self.driver.hold_shortfall = None
+                    await self.driver.hold(target)
+                    why = "blockets laddning är redan köpt (provladdningens budget slut)"
+                    if getattr(self.driver, "hold_shortfall", None):
+                        r.action, r.reason = "self_use", f"{why}; batteriet kunde inte hållas: {self.driver.hold_shortfall}"
+                    elif getattr(self.driver, "can_hold", True):
+                        r.action, r.reason = "hold", f"{why}, batteriet hålls på {target} %"
+                    else:
+                        r.action, r.reason = "self_use", f"{why}; växelriktaren saknar håll-läge och går på egen automatik"
+                    return
             power = min(power, float(getattr(self.driver, "max_power_kw", power) or power))
             if not getattr(self.driver, "power_control", True):
                 # Växelriktaren laddar med full effekt oavsett vad AXOS ber om: ett tak under full effekt betyder

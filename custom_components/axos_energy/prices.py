@@ -177,6 +177,8 @@ class CorePriceSource:
         res = self._res.setdefault(key, {})
         for row in rows:
             st, en = _parse(row.get("start")), _parse(row.get("end"))
+            if row.get("end") not in (None, "") and en is None:
+                continue        # ett slut som finns men inte går att läsa: kvarten hittas inte på (inte 15 minuter)
             length = (en - st).total_seconds() if st and en else 900.0
             if st and en and (length < 900 or length > 86400 or length % 900):
                 continue        # bakvänt eller inte hela kvartar: används inte

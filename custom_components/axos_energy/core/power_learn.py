@@ -137,12 +137,15 @@ class PowerLimitLearner:
                 self._end_block()
                 return False
             step_h = self._probe_step_s / 3600
+            # Under provet ber AXOS om det största av planens effekt och provvärdet (se command_kw): det är det som
+            # räknas av från budgeten, även när en ny plan vill ha mer än det gamla provvärdet.
+            probe_kw = max(planned_kw, self.limit_kw)
             probing = (self._probe_until is not None and now < self._probe_until
                        and soc_pct <= self.probe_max_soc
-                       and self._probe_budget >= self.limit_kw * step_h - 1e-9)
+                       and self._probe_budget >= probe_kw * step_h - 1e-9)
             if probing:
                 self._probing, self._throttle_kw = True, None
-                self._probe_last = (now, self.limit_kw)
+                self._probe_last = (now, probe_kw)
                 return True
             # Efter provet: planens effekt så länge blockets budget räcker, sedan bara det som är kvar (till slut
             # ingenting). Nästa plan ser den högre nivån och fördelar om resten.
@@ -165,7 +168,7 @@ class PowerLimitLearner:
         self._probe_budget = max(0.0, planned_kwh_ahead)  # hela blockets energi
         self._block_end = block_end or (now + timedelta(hours=planned_kwh_ahead / planned_kw))
         self._probe_step_s = 90.0       # styrningen går varje minut; marginal för ett sent anrop
-        self._probe_last = (now, self.limit_kw)
+        self._probe_last = (now, max(planned_kw, self.limit_kw))
         self._probing, self._throttle_kw = True, None
         return True
 

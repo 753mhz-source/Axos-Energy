@@ -119,6 +119,10 @@ class PeakTracker:
         kw = max(0.0, kw)
         # Nycklar och vikter i lokal tid, men all tidsräkning i UTC: annars blir minuterna fel när klockan ställs om.
         utc = now.astimezone(timezone.utc) if now.tzinfo else now
+        if self._last is not None and utc <= self._last and (self._last - utc).total_seconds() < 6 * 3600:
+            # Samma tid igen eller en klocka som ställts bakåt: redan räknad tid räknas inte igen, och en kort återgång
+            # över ett månadsskifte tar inte bort månadens toppar. Räkningen fortsätter när klockan passerat igen.
+            return
         start = self.rules.period_start(now)
         start_utc = start.astimezone(timezone.utc) if start.tzinfo else start
         key = start.isoformat()

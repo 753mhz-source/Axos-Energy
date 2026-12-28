@@ -395,5 +395,6 @@
 "Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "Kaikki vertailun keräämä tieto poistetaan, ja kaikki järjestelmät aloittavat alusta akun nykyisestä varaustasosta. AXOSin oppimiin tietoihin tämä ei vaikuta.",
 "Avbryt": "Peruuta",
 "Ja, nollställ": "Kyllä, nollaa",
-"Håll inne på kortet för att nollställa jämförelsen": "Nollaa vertailu painamalla korttia pitkään"
+"Håll inne på kortet för att nollställa jämförelsen": "Nollaa vertailu painamalla korttia pitkään",
+"Förstora": "Suurenna"
 }

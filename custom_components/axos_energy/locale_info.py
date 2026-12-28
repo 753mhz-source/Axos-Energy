@@ -195,6 +195,13 @@ def pick_price_entity(hass: HomeAssistant, locale: Locale) -> str | None:
         area = _area_of(hass, eid)
         st = hass.states.get(eid)
         cur = str((st.attributes.get("currency") if st is not None else "") or "").upper()
+        if st is not None:
+            # Enheten och valuta-attributet måste säga samma sak. Säger enheten en annan valuta än attributet
+            # räknas sensorn som fel valuta (den skulle ändå vägras när priserna läses).
+            from .price_sources import per_kwh_factor as _pkf
+            unit_cur = _pkf(st.attributes.get("unit_of_measurement"))[1] or ""
+            if unit_cur and cur and unit_cur != cur:
+                cur = unit_cur
         if not cur and st is not None:
             from .price_sources import per_kwh_factor
             cur = per_kwh_factor(st.attributes.get("unit_of_measurement"))[1] or ""   # valutan bara i enheten

@@ -8,6 +8,48 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.4 (2026-12-28)
+
+Rättningar efter det oberoende 4.0.1-testet (omgång 30–34). Alla 21 underkända testfall där går nu igenom.
+
+### Nytt
+- **Förstora graferna.** Alla grafer i den stora dashboarden har en knapp bredvid luppen som öppnar grafen i stort format ovanpå allt: nästan hela skärmens bredd på en stor skärm, hela skärmen i mobilen. Den uppdateras medan den är öppen och stängs med ✕, Esc eller ett klick utanför. (Önskemål från en användare med 49-tumsskärm.)
+
+### Säkerhet
+- **Säkringsskyddet litar bara på en färsk batterimätning med känd riktning.** En laddning som pågår räknas bara tillbaka när mätningen är högst tre minuter gammal och riktningen är bekräftad (laddar, inte laddar ur). En urladdning räknas nu in, eftersom den försvinner när batteriet börjar ladda och strömmen från nätet då ökar. Gammal, orimlig eller oklar mätning ger aldrig extra marginal.
+- **En fas som inte syns uppskattas med lasten före solcellerna.** När bara en del av faserna har givare kunde solen på en annan fas dölja att den fas som inte syns redan var hårt lastad. Nu räknas den fasen med hela husets förbrukning före solen, och bara faser som köper ström räknas bort.
+
+### Provladdning
+- 0 kW från provladdningens budget är ett riktigt stopp. Förut tolkades det som ett ogiltigt värde, och då återgick AXOS till planens effekt (i testet blev det 1,23 kWh mot en budget på 1 kWh). Batteriet hålls nu på sin nivå resten av blocket.
+- En effekt under växelriktarens minsta effekt skickas aldrig (FoxESS svarade med fel på 0,4, 0,1 och 0,05 kW).
+- Vill en ny plan ladda med mer än provvärdet räknas budgeten av med det som faktiskt begärs.
+
+### Planen
+- Effektavgiften kan inte längre få planen att låta bli att täcka husets förbrukning eller bilens behov. Straffen för underskott väger nu alltid tyngre än både elpriset och effektavgiften, i alla valutor.
+
+### Billaddning
+- Laddboxen pausas bara efter en plan som är giltig just nu: inte gjord i framtiden, i Home Assistants valuta, och med beslutet för den kvart som pågår (inte planens första kvart). Annars släpps laddboxen.
+
+### Ur den äldre testbanken
+- Provladdning och effektinlärning följer den kvart som pågår just nu, samma som styrningen (förut kunde de läsa planens första kvart, som redan passerat).
+- En plan som styrningen inte skulle följa (för gammal, från framtiden, i en annan valuta) kan inte starta eller fortsätta en provladdning. Förut kunde dygnets enda försök gå åt utan att något laddades.
+- En provladdning som startar sparas direkt, så att en omstart samma dygn inte ger en till.
+- Byts batteriets effektsensor mot en med omvänt tecken lär sig AXOS om efter lika många motsägande mätfönster som tecknet hade röster, inte från noll.
+- Planen märks med valutan som gällde när den började räknas, inte när den blev klar (ett valutabyte under tiden gav fel märkning).
+- Priser: en sluttid som finns men inte går att läsa ger ingen kvart (förut antogs 15 minuter). Samma kvart flera gånger med olika pris i en egen prissensor ger det högsta priset, oavsett ordning. Ett tvetydigt valutatecken (kr, $, øre, c) utan valuta-attribut godtas bara om Home Assistants valuta är en av dem som tecknet kan betyda.
+- Priskällor: Amber använder bara säljpriset från samma Amber-enhet (och det lägsta om samma kvart finns flera gånger). Octopus vägrar en vald gasmätare även om den bytt namn (enligt dess fasta id), och räknar också en importmätare som bara syns i morgondagens priser. EPEX Spot: en rad som säger sin valuta i nyckeln (price_eur_per_kwh) gäller före sensorns visade enhet. Guiden väljer inte en prissensor vars enhet och valuta-attribut säger olika valutor.
+- Spotpriserna som fyller i dygnets passerade kvartar märks med valuta och används inte efter ett valutabyte.
+- Valutabyte i inställningarna: effektavgiftens pris räknas som bekräftat när det sparas på sin egen sida, och ett gammalt belopp i en avstängd effektavgift låser inte längre bytet (det nollställs i stället, så att det aldrig tyst gäller i den nya valutan om effektavgiften slås på senare).
+- Provladdningens "en per dygn" gäller dygnet i Home Assistants tidszon, inte datorns.
+- FoxESS Modbus: ett släpp räknas inte längre som misslyckat för att växelriktaren inte visat en tidigare skriven laddeffekt (den spelar ingen roll i Self Use). Förut kunde släppet försökas om var femte minut och stoppa en omladdning av AXOS. Hittades av ett test som bara gick fel när planen råkade ladda från nätet när testet kördes.
+- Försäljning (Feed-in First): varje höjning av lägsta nivån skrivs, även under en procentenhet, så att batteriet aldrig säljs ut en bit under nuvarande nivå.
+- Effektavgiftens vakt använder samma färska batterimätning med riktning som säkringsskyddet (en urladdning räknas in i husets köp).
+- Jämförelsen: saknas det andra systemets värde en stund följer dess batteri Self Use i stället för att stå still (det gav en orättvis fördel efteråt). Minuterna räknas inte i den parade jämförelsen.
+
+### Klockan
+- Ställs klockan bakåt (inte sommartid, som fungerade redan förut) räknas redan räknad energi aldrig igen. En kort återgång över ett månadsskifte skriver inte över förra månaden, effekttoppar försvinner inte, och bilens laddbehov ökar inte.
+- En sparad tid utan tidszon i laddzonerna stoppar inte längre inlärningen.
+
 ## 4.0.3 (2026-12-28)
 
 ### Rättat

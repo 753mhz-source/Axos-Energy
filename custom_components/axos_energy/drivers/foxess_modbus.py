@@ -223,7 +223,13 @@ class FoxessModbusDriver(Driver):
             await self.hold(soc_pct)           # läget finns inte på den här anläggningen
             return
         level = min(max(float(soc_pct), self.min_soc_pct), 100.0)   # aldrig under nuvarande nivå, även över maxnivån
-        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=1.0,
+        # Vid försäljning skrivs varje höjning av golvet (även under en procentenhet): annars kunde batteriet säljas ut
+        # en bit under nuvarande nivå. En sänkning inom en procentenhet skrivs inte (färre skrivningar).
+        try:
+            raising = level > self._number(self.e.min_soc_on_grid) + 1e-6
+        except DriverError:
+            raising = False
+        await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, level, tolerance=0.0 if raising else 1.0,
                                force=self._raises_floor(level))
         if self.e.min_soc_on_grid in self._expect:
             # Golvet är nyss skrivet och inte bekräftat än: sälj inte förrän växelriktaren visat att det fastnat,
@@ -246,6 +252,9 @@ class FoxessModbusDriver(Driver):
 
     async def release(self) -> None:
         """Som normal, men skrivs även om AXOS nyss skrev något: ett släpp får aldrig fastna i skrivskyddet."""
+        # Laddeffekten spelar ingen roll i Self Use: en tidigare skrivning av den som växelriktaren inte visat får inte
+        # göra att släppet räknas som misslyckat (det skulle försökas om för alltid och stoppa en omladdning).
+        self._expect.pop(self.e.force_charge_power, None)
         await self._set_mode(SELF_USE, force=True)
         await self._set_number("min_soc_on_grid", self.e.min_soc_on_grid, self.min_soc_pct, tolerance=0.5, force=True)
         await self.limit_discharge(None)

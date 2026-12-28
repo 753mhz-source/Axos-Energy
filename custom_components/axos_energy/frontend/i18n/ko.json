@@ -395,5 +395,6 @@
 "Allt som jämförelsen har samlat raderas och alla system börjar om från batteriets nivå just nu. Det AXOS har lärt sig påverkas inte.": "비교에서 수집한 모든 데이터가 삭제되고 모든 시스템이 현재 배터리 잔량부터 다시 시작합니다. AXOS가 학습한 내용에는 영향이 없습니다.",
 "Avbryt": "취소",
 "Ja, nollställ": "예, 초기화",
-"Håll inne på kortet för att nollställa jämförelsen": "비교를 초기화하려면 카드를 길게 누르세요"
+"Håll inne på kortet för att nollställa jämförelsen": "비교를 초기화하려면 카드를 길게 누르세요",
+"Förstora": "확대"
 }

@@ -209,6 +209,11 @@ class ComparisonEngine:
         }
         if other_live:
             requests["other"] = (max(-top, min(top, _finite(other_kw))), None)
+        elif other_on and "other" in soc:
+            # Det andra systemets värde saknas en stund (till exempel efter en omstart): dess batteri får inte stå
+            # stilla medan de andra används, då fick det en orättvis fördel efteråt. Utan beställning går en växelriktare
+            # i sitt normalläge, så batteriet följer Self Use. Minuterna räknas inte i den parade jämförelsen.
+            requests["other"] = requests["self_use"]
         results: dict[str, tuple[float, float]] = {"no_battery": (0.0, 0.0)}      # (levererad kW, ändrad nivå i %-enheter)
         for name, (request, floor) in requests.items():
             if request > 0:

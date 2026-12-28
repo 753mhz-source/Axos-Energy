@@ -84,8 +84,10 @@ class ChargeZones:
             # Mätningar äldre än keep_days gäller inte längre, även om ingen ny laddning har skett sedan omstarten.
             from datetime import timezone
             cutoff = datetime.now(timezone.utc) - timedelta(days=self.keep_days)
-            self._samples = {i: [(t, v) for t, v in vals
-                                 if (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= cutoff]
+            # En sparad tid utan tidszon (äldre eller ändrat tillstånd) tolkas som UTC och sparas med tidszon, så att
+            # den går att jämföra med nya mätningar.
+            self._samples = {i: [(t if t.tzinfo else t.replace(tzinfo=timezone.utc), v) for t, v in vals]
                              for i, vals in self._samples.items()}
+            self._samples = {i: [(t, v) for t, v in vals if t >= cutoff] for i, vals in self._samples.items()}
         except (TypeError, ValueError, AttributeError):
             self._samples = {i: [] for i in range(len(ZONES))}

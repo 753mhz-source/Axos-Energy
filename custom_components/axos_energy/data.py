@@ -99,6 +99,16 @@ def _scaled_prices(attrs: dict, factor: float | None = None) -> dict[str, list]:
     for key, name in (("today", "raw_today"), ("tomorrow", "raw_tomorrow")):
         from .price_sources import valid_rows
         rows = to_quarters(valid_rows(attrs.get(name)))
+        # Samma kvart flera gånger med olika pris: det högsta gäller (försiktigt, och samma resultat oavsett ordning).
+        best: dict[str, dict] = {}
+        for r in rows:
+            try:
+                k = str(_dt.fromisoformat(str(r.get("start"))).timestamp())
+            except (TypeError, ValueError):
+                k = str(r.get("start"))
+            if k not in best or float(r["value"]) > float(best[k]["value"]):
+                best[k] = r
+        rows = list(best.values())
         out[key] = [{**r, "value": r["value"] * factor} for r in rows] if factor != 1.0 else rows
     return out
 
@@ -117,6 +127,11 @@ def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
         mine = str(getattr(getattr(hass, "config", None), "currency", "") or "").strip().upper()
         if cur and mine and cur != mine:
             raise ValueError(f"prissensorn anger priser i {cur}, men Home Assistant använder {mine}")
+        from .price_sources import ambiguous_symbol
+        could_be = ambiguous_symbol(attrs.get("unit_of_measurement"))
+        if cur is None and could_be and mine and mine not in could_be:
+            raise ValueError(f"prissensorns enhet {attrs.get('unit_of_measurement')!r} kan betyda flera valutor men "
+                             f"inte {mine}: ange valutan i sensorn (attributet currency) eller välj en annan prissensor")
     soc = _soc(hass, conf[CONF_SOC_ENTITY])   # utanför 0 till 100, eller fel enhet, är inte trovärdigt
     load = _sane_kw(_kw(hass, conf[CONF_LOAD_ENTITY]))
     if soc is None or load is None:

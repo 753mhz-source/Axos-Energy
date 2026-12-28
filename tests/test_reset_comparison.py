@@ -55,3 +55,10 @@ def test_every_language_has_the_reset_phrases_and_the_card_asks_first():
     assert "callService('button', 'press'" in dash and "Är du säker?" in dash and "AXT_U_reset_comparison" in dash
     assert "hold_action" not in dash                         # hålla inne fungerade inte överallt
     assert "axos_alla_jamforelse\n" not in dash.split("views:")[-1]   # dubbelkortet borta ur vyerna
+
+
+def test_every_graph_can_be_enlarged():
+    dash = (ROOT / "dashboard_full.yaml").read_text(encoding="utf-8")
+    assert dash.count("class: axos-big") == 1 and "kunde inte förstora grafen" in dash   # i mallen alla grafer använder
+    for f in (ROOT / "frontend" / "i18n").glob("*.json"):
+        assert json.loads(f.read_text(encoding="utf-8")).get("Förstora"), f.name

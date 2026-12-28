@@ -575,7 +575,9 @@ class AxosOptionsFlow(OptionsFlow):
                     # Beloppen gäller den valuta Home Assistant har när de sparas (se coordinator._planner_cfg).
                     # Har valutan bytts räknas ett belopp som bekräftat först när det sparats i den nya valutan.
                     # Alla sparade belopp måste vara bekräftade innan avgifterna byter valuta: ett belopp som
-                    # ingen rört (t.ex. skatten 0,45 kr) får aldrig tyst bli 0,45 euro.
+                    # ingen rört (t.ex. skatten 0,45 kr) får aldrig tyst bli 0,45 euro. Effektavgiftens belopp
+                    # räknas bara när effektavgiften är på (ett gammalt belopp i en avstängd effektavgift används
+                    # inte och får inte låsa bytet). Samma regel finns på effektavgiftens prissida.
                     money = ("buy_trade_fee_sek_kwh", "grid_transfer_ex_vat_sek_kwh", "energy_tax_inc_vat_sek_kwh",
                              "sell_deduction_sek_kwh", "sell_grid_benefit_sek_kwh", "degradation_sek_per_kwh",
                              "peak_price_kw", "peak_price_low_kw")
@@ -588,9 +590,16 @@ class AxosOptionsFlow(OptionsFlow):
                         pend = old.get("fee_pending") if isinstance(old.get("fee_pending"), dict) else {}
                         done = set(pend.get("keys") or []) if pend.get("currency") == cur_now else set()
                         done |= {k for k in money if k in values}
-                        stored = {k for k in money if old.get(k) not in (None, 0, 0.0)}
+                        peak_on = bool({**old, **values}.get("peak_enabled"))
+                        stored = {k for k in money if old.get(k) not in (None, 0, 0.0)
+                                  and (peak_on or k not in ("peak_price_kw", "peak_price_low_kw"))}
                         if stored <= done:
                             values["fee_currency"], values["fee_pending"] = cur_now, None
+                            # Ett gammalt belopp i en avstängd effektavgift som inte bekräftats tas bort, så att det
+                            # aldrig tyst gäller i den nya valutan om effektavgiften slås på senare.
+                            for k in ("peak_price_kw", "peak_price_low_kw"):
+                                if k not in done and old.get(k) not in (None, 0, 0.0) and k not in values:
+                                    values[k] = 0.0
                         else:
                             values["fee_pending"] = {"currency": cur_now, "keys": sorted(done)}
                 self._changes.update(values)
@@ -675,7 +684,33 @@ class AxosOptionsFlow(OptionsFlow):
 
     async def async_step_peak_price(self, user_input=None):
         if user_input is not None:
-            self._changes.update(user_input)
+            values = dict(user_input)
+            # Effektavgiftens pris är också ett belopp i valutan: samma regel som på avgiftssidorna (_section).
+            money = ("buy_trade_fee_sek_kwh", "grid_transfer_ex_vat_sek_kwh", "energy_tax_inc_vat_sek_kwh",
+                     "sell_deduction_sek_kwh", "sell_grid_benefit_sek_kwh", "degradation_sek_per_kwh",
+                     "peak_price_kw", "peak_price_low_kw")
+            try:
+                cur_now = _currency(self.hass)
+            except NameError:                       # fristående körning (testverktyg): Home Assistants valuta
+                cur_now = str(getattr(getattr(self.hass, "config", None), "currency", "") or "SEK").upper()
+            old = self._cur()
+            if (old.get("fee_currency") or "SEK") == cur_now:
+                values["fee_currency"] = cur_now
+            else:
+                pend = old.get("fee_pending") if isinstance(old.get("fee_pending"), dict) else {}
+                done = set(pend.get("keys") or []) if pend.get("currency") == cur_now else set()
+                done |= {k for k in money if k in values}
+                peak_on = bool({**old, **values}.get("peak_enabled"))
+                stored = {k for k in money if old.get(k) not in (None, 0, 0.0)
+                          and (peak_on or k not in ("peak_price_kw", "peak_price_low_kw"))}
+                if stored <= done:
+                    values["fee_currency"], values["fee_pending"] = cur_now, None
+                    for k in ("peak_price_kw", "peak_price_low_kw"):
+                        if k not in done and old.get(k) not in (None, 0, 0.0) and k not in values:
+                            values[k] = 0.0
+                else:
+                    values["fee_pending"] = {"currency": cur_now, "keys": sorted(done)}
+            self._changes.update(values)
             return await self.async_step_peak_rules()
         return self._peak_form("peak_price", {})
 

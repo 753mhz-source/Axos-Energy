@@ -24,6 +24,7 @@ VOTES_NEEDED = 3
 MAX_VOTES = 6            # tak, så att en bytt sensor med omvänt tecken rättas efter några timmar
 MAX_SIGN_GAP_S = 120     # en observation kräver mätningar minst varannan minut
 QUARTER_S = 900          # elpriset byts varje kvart
+BACKWARD_TOLERANCE_S = 6 * 3600   # ett bakåthopp större än så är en omställd klocka som gäller: räkningen börjar om
 
 
 @dataclass
@@ -36,6 +37,7 @@ class BatterySign:
     charge_positive: bool | None = None
     votes: int = 0
     _window: list[tuple[float, float, float]] = field(default_factory=list)   # (tid, effekt, nivå)
+    _contra: int = 0                                  # motsägande fönster i rad
 
     def feed(self, t: float, raw_kw: float | None, soc: float | None) -> None:
         # Fortsätter att titta även när tecknet är bekräftat: byts sensorn mot en med omvänt tecken ska det rättas
@@ -55,10 +57,16 @@ class BatterySign:
                 vote = (raw_kw > 0) == (dsoc > 0)
                 if self.charge_positive is None or self.charge_positive == vote:
                     self.charge_positive, self.votes = vote, min(MAX_VOTES, self.votes + 1)
+                    self._contra = 0
                 else:
+                    # Varje motsägande fönster tar bort en röst. Har tecknet motsagts lika många gånger i rad som det
+                    # hade röster byts det direkt, med de motsägande fönstren som röster (samma bevis som när tecknet
+                    # lärdes första gången), så att en utbytt sensor med omvänt tecken inte behöver läras om från noll.
                     self.votes -= 1
+                    self._contra = getattr(self, "_contra", 0) + 1
                     if self.votes <= 0:
-                        self.charge_positive, self.votes = None, 0
+                        self.charge_positive, self.votes = vote, min(MAX_VOTES, self._contra)
+                        self._contra = 0
             self._window.clear()
 
     def signed_discharge(self, raw_kw: float | None) -> float | None:
@@ -128,7 +136,13 @@ class EnergyDay:
             grid_kw = load - (solar or 0.0) - battery_kw
         self.battery_kw, self.grid_kw, self.solar_kw, self.load_kw = battery_kw, grid_kw, solar, load
         t = now.timestamp()
-        last, self.last_t = self.last_t, t
+        last = self.last_t
+        if last is not None and t <= last and last - t < BACKWARD_TOLERANCE_S:
+            # Samma tid igen, eller klockan har ställts bakåt (inte sommartid: tiden här är ögonblick, inte klockslag).
+            # Det som redan räknats räknas aldrig igen: räkningen väntar tills klockan passerat den senaste tiden.
+            # Dygn och månad rörs inte (en kort återgång över ett månadsskifte skriver inte över förra månaden).
+            return
+        self.last_t = t
         prev_buy, prev_sell = self._buy, self._sell
         self._buy, self._sell = buy_price, sell_price
         if not self.day:

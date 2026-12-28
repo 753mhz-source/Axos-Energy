@@ -262,7 +262,20 @@ def optimize(data: dict[str, Any]) -> dict[str, Any]:
     # Straffen (underskott, under lägsta nivån, bil som inte blir full) följer prisernas storlek, så att planen
     # blir densamma i en valuta med stora tal (t.ex. 60 per kWh) som i en med små (0,6 per kWh).
     biggest = max((abs(float(x[k])) for x in slots for k in ("buy_price_sek_kwh", "sell_price_sek_kwh")), default=0.0)
-    penalty_scale = max(1.0, biggest / 5.0)
+    # Effektavgiften räknas också: en kWh till från nätet kan höja periodens topp och kosta (pris per kW × vikt) /
+    # periodens längd. Straffen ska alltid väga tyngre än det, annars kunde planen hellre låta bli att täcka husets
+    # förbrukning (ett påhittat underskott) eller bilens behov än att betala avgiften.
+    fee_per_kwh = 0.0
+    _peak = data.get("peak") or None
+    if _peak:
+        try:
+            _len = float(_peak.get("period_h", 1.0)) or 1.0
+            _w = max([abs(float(x)) for x in _peak.get("weights") or []] or [1.0])
+            _p = max([abs(float(v)) for v in (_peak.get("price_per_kw") or {}).values()] or [0.0])
+            fee_per_kwh = _p * _w / _len if math.isfinite(_p * _w / _len) else 0.0
+        except (TypeError, ValueError, AttributeError):
+            fee_per_kwh = 0.0
+    penalty_scale = max(1.0, (biggest + fee_per_kwh) / 5.0)
     cost = []
     for i, s in enumerate(slots):
         prev = b.capacity_kwh*soc_pct/100 if i == 0 else soc[i-1]

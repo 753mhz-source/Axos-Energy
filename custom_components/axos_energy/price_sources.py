@@ -110,6 +110,21 @@ def per_kwh_factor(unit: Any) -> tuple[float | None, str | None]:
     return None, None                       # okänd valuta (t.ex. "ZZZ") eller ingen valuta alls (V, A …)
 
 
+# Tecken som flera valutor använder. Står ett sådant i enheten utan valuta-attribut gäller det bara om Home
+# Assistants valuta är en av dem (kr i ett hem med EUR är inte euro).
+AMBIGUOUS = {"$": {"USD", "AUD", "CAD", "NZD", "SGD", "HKD", "MXN"}, "kr": {"SEK", "NOK", "DKK", "ISK"},
+             "øre": {"NOK", "DKK"}, "c": {"EUR", "USD", "AUD", "CAD", "NZD"}, "cent": {"EUR", "USD", "AUD", "CAD", "NZD"}}
+
+
+def ambiguous_symbol(unit: Any) -> set[str] | None:
+    """Valutorna ett tvetydigt tecken i enheten kan betyda, eller None om tecknet är entydigt (eller saknas)."""
+    m = re.match(r"^\s*([^/\s]+)", str(unit or ""))
+    if not m:
+        return None
+    money = m.group(1)
+    return AMBIGUOUS.get(money) or AMBIGUOUS.get(money.lower())
+
+
 def valid_rows(items: Any) -> list[dict[str, Any]]:
     """Rader med en uttalad sluttid behålls bara om intervallet är hela kvartar mellan 15 minuter och ett dygn och
     sluttiden går att läsa. Rader utan sluttid behålls (längden räknas fram av to_quarters)."""
@@ -314,6 +329,12 @@ class EpexSpot(Source):
         key = next((k for k in keys if k in first), "price_per_kwh")
         if key == "price_ct_per_kwh":
             factor = 1 / 100.0
+        named = {"price_eur_per_kwh": "EUR", "price_gbp_per_kwh": "GBP"}.get(key)
+        if named:
+            # Radens nyckel säger valutan och att värdet redan är per kWh: den gäller, inte sensorns visade enhet.
+            if cur and cur != named:
+                raise ValueError(f"EPEX Spot: raderna är i {named} men sensorn anger {cur}")
+            factor, cur = 1.0, named
         rows = _rows(data, "start_time", key, "end_time", factor or 1.0)
         today, tomorrow = split_days(rows, now)
         return PriceData(today, tomorrow, self.kind, cur, self.label)
@@ -469,9 +490,14 @@ class Amber(Source):
         # Kanalen feed_in (samma enhet): Amber vänder tecknet så att ett positivt värde är det man får betalt.
         feed = entity_id.replace("general", "feed_in")
         fst = hass.states.get(feed) if feed != entity_id else None
-        if fst is not None and isinstance(fst.attributes.get("forecasts"), list):
+        # Bara en feed_in-sensor från samma Amber-integration och samma enhet (inte en annan sensor med liknande namn).
+        mine, other = _entry(hass, entity_id), _entry(hass, feed)
+        same = (other is not None and getattr(other, "platform", None) == "amberelectric"
+                and (mine is None or getattr(mine, "device_id", None) == getattr(other, "device_id", None)))
+        if fst is not None and same and isinstance(fst.attributes.get("forecasts"), list):
             sell = _rows(fst.attributes.get("forecasts"), "start_time", "per_kwh", "end_time", 1.0)
-            data.sell_today, data.sell_tomorrow = split_days(sell, now)
+            # Samma kvart flera gånger med olika säljpris: det lägsta gäller (försiktigt).
+            data.sell_today, data.sell_tomorrow = split_days(sell, now, sell=True)
         return data
 
 
@@ -495,6 +521,9 @@ class Octopus(Source):
         return st.attributes.get("rates") if st is not None else None
 
     async def read(self, hass, entity_id, state, now):
+        uid = str(getattr(_entry(hass, entity_id), "unique_id", "") or "").lower()
+        if "gas" in uid:
+            raise ValueError("Octopus: den valda händelsen är en gasmätare (enligt dess id), inte el")
         base = re.sub(r"_(current|next|previous)_day_rates$", "", entity_id)
         rows = []
         for which in ("current", "next"):
@@ -517,7 +546,7 @@ class Octopus(Source):
                 _rows(st.attributes.get("rates"), "start", "value_inc_vat", "end", 1.0))
         imports = {re.sub(r"_(current|next|previous)_day_rates$", "", st.entity_id)
                    for st in hass.states.async_all("event")
-                   if re.search(r"_current_day_rates$", st.entity_id) and "_export_" not in st.entity_id
+                   if re.search(r"_(current|next)_day_rates$", st.entity_id) and "_export_" not in st.entity_id
                    and "gas" not in st.entity_id and getattr(_entry(hass, st.entity_id), "platform", None) == "octopus_energy"
                    and getattr(_entry(hass, st.entity_id), "config_entry_id", None) == mine}
         if len(imports) > 1 and meters:

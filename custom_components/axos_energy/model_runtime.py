@@ -219,15 +219,21 @@ class ModelRuntime:
             # ("power_limit_kw", "power_limit_v2_kw") läses därför inte: AXOS börjar om från startvärdet.
             self._saved_power = float(saved["power_limit_v3_kw"]) if saved.get("power_limit_v3_kw") else None
             self._saved_probe_day = str(saved["power_probe_day"]) if saved.get("power_probe_day") else None
+            self._written_probe_day = self._saved_probe_day
             self.first_seen = datetime.fromisoformat(saved["first_seen"]) if saved.get("first_seen") else None
         except (TypeError, ValueError):
             self._saved_power, self.first_seen = None, None
 
     async def async_save(self, now: datetime, force: bool = False) -> None:
+        probe_day = (getattr(self.power, "_probe_day", None) if self.power
+                     else getattr(self, "_saved_probe_day", None))
+        if probe_day != getattr(self, "_written_probe_day", None):
+            force = True        # en provladdning har startat: sparas direkt, så att en omstart inte ger en till samma dygn
         if not (self._dirty or force):
             return
         if not force and self._last_save and (now - self._last_save).total_seconds() < 600:
             return                                    # skriv sparat tillstånd högst var tionde minut
+        self._written_probe_day = probe_day
         await self._store.async_save({"capacity": self.capacity.to_state(), "efficiency": self.efficiency.to_state(),
                                       "ev": self.ev.to_state(), "charge_zones": self.zones.to_state(),
                                       "standby": self.standby.to_state(),
