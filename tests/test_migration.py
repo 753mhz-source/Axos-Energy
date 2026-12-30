@@ -195,3 +195,20 @@ async def test_heos_car_buttons_being_on_do_not_block_axos(hass: HomeAssistant, 
     await hass.async_block_till_done()
     await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.axos_styr_batteriet"}, blocking=True)
     assert hass.states.get("switch.axos_styr_batteriet").state == "on"
+
+
+async def test_a_leftover_heos_that_cannot_run_does_not_block_axos(hass: HomeAssistant, hass_storage, solar_file, tmp_path, monkeypatch):
+    # 30 dec 2026: HEOS var borttagen ur HACS men posten fanns kvar. Brytaren stod som otillgänglig för alltid, och
+    # AXOS vägrade tyst att styra en hel förmiddag. En HEOS vars kod inte finns installerad kan aldrig styra.
+    async_mock_service(hass, "select", "select_option")
+    async_mock_service(hass, "number", "set_value")
+    states(hass)
+    _, heos_switch = heos(hass, hass_storage, controlling=True)
+    result = await start_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"flytta": True})
+    await hass.async_block_till_done()
+    hass.states.async_set(heos_switch, "unavailable")
+    monkeypatch.setattr(hass.config, "path", lambda *parts: str(tmp_path.joinpath(*parts)))
+    assert migrate.heos_is_controlling(hass) is None            # koden finns inte: kan inte styra
+    (tmp_path / "custom_components" / "heos_energy").mkdir(parents=True)
+    assert migrate.heos_is_controlling(hass) == heos_switch     # koden finns: kan starta, räknas som att den styr

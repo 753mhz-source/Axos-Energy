@@ -72,7 +72,7 @@ Details under [EV charging in detail](#ev-charging-in-detail).
 
 - **Finds your sensors** itself in the setup wizard and asks for the rest.
 - **Explains itself.** The plan, the car's status and any problems show up as sensors on the AXOS device, among them "Battery plan", "EV charging", "EV charging problem", "Learned values" and "Comparison".
-- **Warns.** A notification in Home Assistant, and a push to your phone if you choose a notify service: when the car risks being undercharged, when the charger disappeared during a pause, when AXOS has released control, when battery capacity deviates and when fees look wrong (for example cents instead of whole currency units).
+- **Warns.** A notification in Home Assistant, and a push to your phone if you choose a notify service: when the car risks being undercharged, when the charger disappeared during a pause, when AXOS has released control, when battery capacity deviates and when fees look wrong (for example cents instead of whole currency units). The notification says what is wrong and where: **no connection** with a named integration (and when it is back), **something else is controlling** the inverter (and which setting was changed), **the battery is not charging** although AXOS ordered it to (after ten minutes without power), and **AXOS is not controlling** when Control battery cannot be switched on or did not resume after a restart, with the reason.
 - **Checks your settings.** The form explains straight away if something seems unreasonable or contradicts something else.
 - **Diagnostics.** A file you download yourself and attach to an issue. It only contains the sensors' names, units and types.
 

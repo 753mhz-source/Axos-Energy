@@ -1,0 +1,73 @@
+"""Vakt för kontakten med växelriktaren och de andra källorna AXOS läser.
+
+Ren logik utan Home Assistant. Koordinatorn matar in, varje minut, hur varje källa mår: när den senast rapporterade
+och om den alls finns. Vakten säger till en gång när något har varit borta eller stått still en stund, och en gång när
+allt är tillbaka. Den säger vad som saknas och från vilken integration, så att det syns direkt var felet sitter
+(30 dec 2026: AXOS visade 0,00 kW i en halvtimme utan att säga att kopplingen till växelriktaren var borta).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+LOST, BACK = "borta", "tillbaka"
+
+
+@dataclass
+class Source:
+    entity_id: str
+    label: str                    # på svenska, till exempel "batterinivån"
+    integration: str              # integrationens namn, till exempel "FoxESS - Modbus"
+    available: bool               # False när sensorn saknas, är otillgänglig eller okänd
+    last_report: datetime | None  # när den senast rapporterade ett värde
+    stale_after: timedelta        # så länge utan rapport räknas som att den har stannat
+
+
+@dataclass
+class ConnectionWatch:
+    grace: timedelta = timedelta(minutes=5)     # så länge ett fel får pågå innan det sägs (en kort omstart är inget)
+    status: str | None = None                   # LOST när vakten har sagt till, annars None
+    problems: list[str] = field(default_factory=list)   # vad som saknas, på svenska
+    integrations: list[str] = field(default_factory=list)
+    since: datetime | None = None               # när det första felet började
+    _bad_since: dict[str, datetime] = field(default_factory=dict)
+
+    @staticmethod
+    def _problem(src: Source, now: datetime) -> tuple[str, datetime | None] | None:
+        """Vad som är fel med en källa (text, sedan när), eller None om den mår bra."""
+        if not src.available:
+            return f"{src.label} är otillgänglig", src.last_report
+        if src.last_report is not None and now - src.last_report > src.stale_after:
+            return f"{src.label} har inte uppdaterats sedan {src.last_report.astimezone():%H:%M}", src.last_report
+        return None
+
+    def observe(self, now: datetime, sources: list[Source]) -> str | None:
+        """Mata in en minut. Returnerar LOST eller BACK när läget ändras, annars None."""
+        bad: list[tuple[Source, str]] = []
+        seen = set()
+        for src in sources:
+            seen.add(src.entity_id)
+            found = self._problem(src, now)
+            if found is None:
+                self._bad_since.pop(src.entity_id, None)
+                continue
+            text, since = found
+            start = self._bad_since.setdefault(src.entity_id, since if since and since < now else now)
+            if now - start >= self.grace:
+                bad.append((src, text))
+        for eid in list(self._bad_since):
+            if eid not in seen:
+                self._bad_since.pop(eid)
+        if bad:
+            problems = [text for _, text in bad]
+            integrations = sorted({src.integration for src, _ in bad if src.integration})
+            if self.status != LOST:
+                self.status, self.problems, self.integrations = LOST, problems, integrations
+                self.since = min(self._bad_since[src.entity_id] for src, _ in bad)
+                return LOST
+            self.problems, self.integrations = problems, integrations
+            return None
+        if self.status == LOST and not self._bad_since:
+            self.status = None
+            return BACK
+        return None

@@ -61,3 +61,25 @@ def test_unclear_cases_wait_for_more_minutes():
     w = ChargeWatch()
     out, _ = feed(w, 40, 0.025, 0.0)                       # +1 % på 40 minuter: varken stilla eller tydligt
     assert out == []
+
+
+def test_no_power_at_all_is_reported_after_ten_minutes():
+    # 30 dec 2026: växelriktaren stod i Force Charge med 0 W en hel förmiddag. Det ska märkas efter tio minuter.
+    w = ChargeWatch()
+    out, _ = feed(w, 12, 0.0, 0.0, soc0=6.0)
+    assert out == [NOT_CHARGING] and w.level_pct == 6.0
+
+
+def test_slow_start_is_not_reported_early():
+    # FoxESS Modbus börjar på 0 W och höjer stegvis: några minuter utan effekt är ingen varning.
+    w = ChargeWatch()
+    out, soc = feed(w, 3, 0.0, 0.0, soc0=40.0)
+    out2, _ = feed(w, 40, 0.5, 5.0, soc0=soc, start=T0 + timedelta(minutes=3))
+    assert NOT_CHARGING not in out + out2
+
+
+def test_no_power_reading_waits_for_the_level():
+    # Utan effektmätning räcker inte tio minuter: då bedöms bara nivån efter en halvtimme.
+    w = ChargeWatch()
+    out, _ = feed(w, 12, 0.0, None)
+    assert out == []

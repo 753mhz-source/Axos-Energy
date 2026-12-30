@@ -15,6 +15,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .alerts import async_alert
 from .const import DOMAIN
 from .coordinator import AxosCoordinator
 
@@ -49,13 +50,31 @@ class AxosControlSwitch(CoordinatorEntity[AxosCoordinator], SwitchEntity, Restor
     _resume_reason: str | None = None
 
     @property
+    def available(self) -> bool:
+        # Brytaren ska synas även när planen inte kunde räknas (till exempel utan kontakt med växelriktaren): det är
+        # just då dashboarden behöver kunna säga varför.
+        return True
+
+    def _contact(self) -> dict[str, Any]:
+        watch = getattr(self.coordinator, "_conn_watch", None)
+        if watch is not None and getattr(watch, "status", None) == "borta":
+            return {"ingen_kontakt": list(watch.problems), "ingen_kontakt_med": list(watch.integrations)}
+        return {}
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        return {**self._attrs(), **self._contact()}
+
+    def _attrs(self) -> dict[str, Any]:
         report = self.coordinator.control_report
         if not report:
             attrs = {"läge": "skuggläge: AXOS planerar men styr inget"}
             if self._resume_unsub:
                 attrs["återupptar"] = True
                 attrs["väntar_på"] = self._resume_reason
+            refused = getattr(self.coordinator, "control_refused", None)
+            if refused:
+                attrs["kan_inte_styra"] = refused       # varför Styr batteriet senast nekades (visas i dashboarden)
             return attrs
         return {"senaste_åtgärd": report.action, "varför": report.reason, "bilskydd_aktivt": report.ev_active,
                 "fel_i_rad": report.failures, "gav_upp": report.gave_up,
@@ -82,9 +101,11 @@ class AxosControlSwitch(CoordinatorEntity[AxosCoordinator], SwitchEntity, Restor
             await self.coordinator.async_set_control(True)
         except ServiceValidationError as err:
             self._resume_reason = str(err)
+            self.coordinator.control_refused = str(err)
             self._resume_left -= 1
             return False
         self._resume_reason = None
+        self.coordinator.control_refused = None
         persistent_notification.async_dismiss(self.hass, "axos_energy_not_resumed")
         return True
 
@@ -93,10 +114,13 @@ class AxosControlSwitch(CoordinatorEntity[AxosCoordinator], SwitchEntity, Restor
             self._stop_resume()
         elif self._resume_left <= 0:
             self._stop_resume()
-            persistent_notification.async_create(
-                self.hass, f"AXOS styr inte efter omstarten: {self._resume_reason}\n\nAXOS försökte i "
+            # Till telefonen också, inte bara en notis i Home Assistant: annars går batteriet i skuggläge utan att
+            # någon märker det (hände 30 dec 2026, en hel förmiddag).
+            await async_alert(
+                self.hass, self.coordinator.conf, "⚠️ AXOS styr inte batteriet",
+                f"AXOS styr inte efter omstarten: {self._resume_reason}\n\nAXOS försökte i "
                 f"{self.RESUME_TRIES} minuter. Slå på Styr batteriet igen när felet är åtgärdat.",
-                title="AXOS styr inte", notification_id="axos_energy_not_resumed")
+                "axos_energy_not_resumed", urgent=True)
         self.async_write_ha_state()
 
     def _stop_resume(self) -> None:
@@ -106,7 +130,18 @@ class AxosControlSwitch(CoordinatorEntity[AxosCoordinator], SwitchEntity, Restor
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         self._stop_resume()
-        await self.coordinator.async_set_control(True)
+        try:
+            await self.coordinator.async_set_control(True)
+        except ServiceValidationError as err:
+            # Knappen hoppar tillbaka. Säg varför, även i dashboarden där Home Assistants felruta inte alltid syns.
+            self.coordinator.control_refused = str(err)
+            persistent_notification.async_create(
+                self.hass, f"Styr batteriet gick inte att slå på: {err}", title="AXOS styr inte",
+                notification_id="axos_energy_refused")
+            self.async_write_ha_state()
+            raise
+        self.coordinator.control_refused = None
+        persistent_notification.async_dismiss(self.hass, "axos_energy_refused")
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:

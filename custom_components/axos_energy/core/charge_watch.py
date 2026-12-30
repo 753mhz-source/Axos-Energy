@@ -19,6 +19,9 @@ OK, NOT_CHARGING = "ok", "laddar_inte"
 @dataclass
 class ChargeWatch:
     need_min: int = 30            # så många minuter nätladdning krävs innan något bedöms
+    fast_min: int = 10            # efter så här många minuter räcker det att batteriet inte tar emot någon effekt alls
+    fast_ratio: float = 0.1       # under 10 % av begärd effekt i snitt räknas som ingen effekt alls
+    fast_still_pct: float = 0.2   # och nivån får inte ha rört sig mer än så (annars kan effektmätaren ljuga)
     span_hours: float = 12.0      # minuterna måste ligga inom så här lång tid
     soc_rise_pct: float = 1.5     # så mycket måste nivån stiga för att laddningen räknas som verklig
     still_pct: float = 0.5        # stiger den mindre än så laddar batteriet inte
@@ -32,10 +35,12 @@ class ChargeWatch:
     _rise: float = 0.0
     _kwh: float = 0.0             # levererad energi under de minuterna (inte en enstaka topp)
     _cmd_kw: float = 0.0
+    _kwh_seen: bool = False       # har effekten mätts alls under de här minuterna?
 
     def _reset(self) -> None:
         self._start, self._prev, self._minutes, self._rise = None, None, 0.0, 0.0
         self._kwh = self._cmd_kw = 0.0
+        self._kwh_seen = False
 
     def observe(self, now: datetime, charging: bool, commanded_kw: float, actual_kw: float | None,
                 soc_pct: float | None) -> str | None:
@@ -56,9 +61,21 @@ class ChargeWatch:
             self._minutes += dt_min                          # verklig tid, hur ofta vakten än anropas
             if actual_kw is not None:
                 self._kwh += abs(actual_kw) * dt_min / 60
+                self._kwh_seen = True
         self._prev = (now, soc_pct)
         self._cmd_kw = max(self._cmd_kw, commanded_kw)
         if self._minutes < self.need_min - 1e-9:
+            # Snabbvarning: tar batteriet inte emot någon effekt alls efter tio minuter, och nivån står still, är det
+            # inte en långsam laddning utan ett kommando som inte biter (30 dec 2026: växelriktaren stod i Force
+            # Charge en hel förmiddag med 0 W). Kräver att effekten faktiskt mäts.
+            if (self._minutes >= self.fast_min - 1e-9 and self._kwh_seen and abs(self._rise) < self.fast_still_pct
+                    and self._kwh / (self._minutes / 60) < self._cmd_kw * self.fast_ratio):
+                self.level_pct = soc_pct
+                self._reset()
+                if self.status == NOT_CHARGING:
+                    return None
+                self.status = NOT_CHARGING
+                return NOT_CHARGING
             return None
         expected = self._cmd_kw * self.deliver_ratio
         avg_kw = self._kwh / (self._minutes / 60) if self._minutes > 0 else 0.0

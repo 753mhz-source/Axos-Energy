@@ -71,7 +71,7 @@ Detaljer finns under [Billaddning i detalj](#billaddning-i-detalj).
 
 - **Hittar dina sensorer** själv i installationsguiden och frågar efter resten.
 - **Förklarar sig.** Planen, bilens status och eventuella problem syns som sensorer på AXOS-enheten, bland annat "Batteriplan", "Billaddning", "Billaddning problem", "Inlärda värden" och "Jämförelse".
-- **Varnar.** Notis i Home Assistant, och pushnotis till telefonen om du väljer en notifieringstjänst: när bilen riskerar att bli för lite laddad, när laddboxen försvann under en paus, när AXOS har släppt styrningen, när batteriets kapacitet avviker och när avgifterna ser fel ut (till exempel öre i stället för kronor).
+- **Varnar.** Notis i Home Assistant, och pushnotis till telefonen om du väljer en notifieringstjänst: när bilen riskerar att bli för lite laddad, när laddboxen försvann under en paus, när AXOS har släppt styrningen, när batteriets kapacitet avviker och när avgifterna ser fel ut (till exempel öre i stället för kronor). Notisen säger vad som är fel och var: **ingen kontakt** med en viss integration (och när kontakten är tillbaka), **någon annan styr** växelriktaren (och vilken inställning som ändrades), **batteriet laddar inte** fast AXOS beordrat laddning (efter tio minuter utan effekt), och **AXOS styr inte** när Styr batteriet inte går att slå på eller inte kom igång efter en omstart, med orsaken.
 - **Kontrollerar dina inställningar.** Formuläret förklarar direkt om något verkar orimligt eller motsäger något annat.
 - **Diagnostik.** En fil du själv kan ladda ner och bifoga i ett ärende. Den innehåller bara sensorernas namn, enhet och typ.
 

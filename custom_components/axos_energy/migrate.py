@@ -61,6 +61,28 @@ def heos_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     return list(hass.config_entries.async_entries(OLD_DOMAIN))
 
 
+def heos_can_run(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Kan den här HEOS-posten över huvud taget styra? En avstängd post, eller en post vars kod inte längre finns
+    installerad, kan aldrig skicka ett kommando. Den ska därför inte hindra AXOS från att styra (före 4.0.7 räknades
+    den som "kanske styr" för alltid, så att AXOS tyst vägrade).
+
+    En post som bara inte hunnit starta (till exempel strax efter en omstart) räknas fortfarande som att den kan styra,
+    så att två system aldrig styr samtidigt."""
+    if getattr(entry, "disabled_by", None):
+        return False
+    try:
+        from homeassistant.config_entries import ConfigEntryState
+        if entry.state in (ConfigEntryState.SETUP_ERROR, ConfigEntryState.MIGRATION_ERROR):
+            return False
+    except (ImportError, AttributeError):
+        pass
+    try:
+        installed = Path(hass.config.path("custom_components", OLD_DOMAIN)).is_dir()
+    except (AttributeError, OSError, TypeError):
+        installed = True
+    return installed
+
+
 def heos_is_controlling(hass: HomeAssistant) -> str | None:
     """Entitetsnamnet på HEOS "Styr batteriet" om den är på, annars None."""
     registry = er.async_get(hass)
@@ -73,8 +95,12 @@ def heos_is_controlling(hass: HomeAssistant) -> str | None:
                 state = hass.states.get(ent.entity_id)
                 # På, eller okänt (HEOS laddades inte, så det går inte att veta om den fortfarande styr): båda
                 # räknas som att HEOS kan styra. Två system får aldrig styra samma växelriktare.
-                if state is not None and state.state in ("on", "unavailable", "unknown"):
-                    return ent.entity_id
+                if state is None:
+                    continue
+                if state.state == "on":
+                    return ent.entity_id                 # HEOS kör och styr: aldrig två system samtidigt
+                if state.state in ("unavailable", "unknown") and heos_can_run(hass, entry):
+                    return ent.entity_id                 # kan starta när som helst: räkna som att den styr
     return None
 
 

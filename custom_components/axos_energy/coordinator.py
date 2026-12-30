@@ -110,6 +110,7 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._release_retry: AxosController | None = None   # gav upp men växelriktaren är inte släppt än
         self._gave_up_alerted = False
         self.charge_watch = ChargeWatch()   # laddar batteriet verkligen när AXOS sagt till?
+        self.control_refused: str | None = None   # varför Styr batteriet senast nekades (None = inte nekad)
         self._conflict_alerted = False      # något annat ändrar växelriktaren
         self.fuse_guard = FuseGuard()       # belastningsskydd för huvudsäkringen
         self._fuse_lost_told = False
@@ -1777,6 +1778,10 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._install_tick(now)
         except Exception as err:   # noqa: BLE001 - kontrollen får aldrig störa styrningen
             _LOGGER.debug("Kontrollen efter installationen: %s", err)
+        try:
+            await self._watch_inputs(now)
+        except Exception as err:   # noqa: BLE001 - vakten får aldrig störa styrningen
+            _LOGGER.debug("Kontaktvakten: %s", err)
         if not ctrl_now or self.controller is not ctrl_now:
             return          # styrningen var av, eller stängdes av medan växelriktaren svarade
         self._learn_power(now, soc, decision)
@@ -1806,20 +1811,82 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         conflict = guard.conflict(now)
         if conflict and not self._conflict_alerted:
             self._conflict_alerted = True
+            names = {"work_mode": "arbetsläget", "force_charge_power": "laddeffekten",
+                     "min_soc_on_grid": "lägsta batterinivån", "max_discharge_current": "urladdningsströmmen",
+                     "feed_in": "inmatningen", "min_soc": "lägsta batterinivån"}
+            keys = sorted(getattr(guard, "_noticed", ()) or ())
+            what = ", ".join(names.get(k, k) for k in keys) or "inställningarna"
             await async_alert(
-                self.hass, self.conf, "AXOS: något annat styr växelriktaren",
-                "Växelriktarens inställningar har ändrats av något annat än AXOS flera gånger den senaste timmen, "
-                "till exempel FoxESS-appen, molnet, en automation eller ett annat styrsystem. AXOS skriver nu högst "
-                "var femtonde minut i stället för att motarbeta det andra. Bestäm vilket system som ska styra och "
-                "stäng av det andra.", "axos_energy_conflict", urgent=True)
+                self.hass, self.conf, "⚠️ AXOS: någon annan styr växelriktaren",
+                f"Något annat än AXOS har ändrat {what} flera gånger den senaste timmen. Det kan vara "
+                "tillverkarens app eller moln (till exempel FoxESS Reserv, Lägesplanerare eller AI-läge), en "
+                "automation eller ett annat styrsystem. AXOS skriver nu högst var femtonde minut i stället för att "
+                "motarbeta det andra. Bestäm vilket system som ska styra och stäng av det andra.",
+                "axos_energy_conflict", urgent=True)
         elif not conflict and self._conflict_alerted:
             self._conflict_alerted = False
+
+    async def _watch_inputs(self, now) -> None:
+        """Säg till när kontakten med växelriktaren (eller elpriset) är borta, och vilken integration det gäller."""
+        try:
+            from .core.connection_watch import BACK, LOST, ConnectionWatch, Source
+            from homeassistant.helpers import entity_registry as _er
+        except (ImportError, KeyError):
+            return
+        watch = getattr(self, "_conn_watch", None)
+        if watch is None:
+            watch = self._conn_watch = ConnectionWatch()
+        conf = self.conf
+        wanted = [(conf.get(CONF_SOC_ENTITY), "batterinivån", timedelta(minutes=30)),
+                  (conf.get(CONF_LOAD_ENTITY), "husets effekt", timedelta(minutes=15)),
+                  (self.model.battery_power_entity() if hasattr(self, "model") else None, "batteriets effekt",
+                   timedelta(minutes=15)),
+                  (conf.get(CONF_PRICE_ENTITY), "elpriset", timedelta(days=2))]
+        registry = _er.async_get(self.hass)
+        sources, done = [], set()
+        for entity_id, label, stale in wanted:
+            if not entity_id or entity_id in done:
+                continue
+            done.add(entity_id)
+            st = self.hass.states.get(entity_id)
+            integration = ""
+            reg = registry.async_get(entity_id)
+            if reg is not None:
+                entry = self.hass.config_entries.async_get_entry(reg.config_entry_id) if reg.config_entry_id else None
+                integration = (entry.title if entry and entry.title else reg.platform) or ""
+            if st is None or st.state in ("unavailable", "unknown"):
+                sources.append(Source(entity_id, label, integration, False,
+                                      getattr(st, "last_changed", None), stale))
+                continue
+            last = getattr(st, "last_reported", None) or st.last_updated
+            sources.append(Source(entity_id, label, integration, True, last, stale))
+        event = watch.observe(now, sources)
+        where = " och ".join(watch.integrations) or "en sensor"
+        if event == LOST:
+            controlling = self.controller is not None
+            lines = "\n".join(f"- {p[0].upper()}{p[1:]}" for p in watch.problems)
+            todo = ("AXOS styr inte växelriktaren förrän kontakten är tillbaka. Växelriktaren fortsätter i det läge den "
+                    "har." if controlling else "AXOS kan inte planera förrän kontakten är tillbaka.")
+            await async_alert(
+                self.hass, self.conf, f"⚠️ AXOS: ingen kontakt med {where}",
+                f"{lines}\n\n{todo} Kontrollera integrationen {where} (Inställningar → Enheter och tjänster, "
+                "ladda om den) och kopplingen till växelriktaren, till exempel Modbus-adaptern.",
+                "axos_energy_no_contact", urgent=controlling)
+            self.async_update_listeners()
+        elif event == BACK:
+            persistent_notification.async_dismiss(self.hass, "axos_energy_no_contact")
+            await async_alert(self.hass, self.conf, "✅ AXOS: kontakten är tillbaka",
+                              "Alla värden från växelriktaren och elpriset kommer in igen.", "axos_energy_contact_back")
+            self.async_update_listeners()
 
     async def _watch_charging(self, now, soc, decision) -> None:
         """Säg till om batteriet inte laddar trots att AXOS har beordrat nätladdning (en gång per episod)."""
         ctrl = self.controller
         charging = bool(ctrl and ctrl.report.action == "grid_charge")
-        commanded = float(decision.get("axos_power_kw") or 0.0) if charging else 0.0
+        commanded = float((decision or {}).get("axos_power_kw") or 0.0) if charging else 0.0
+        if charging and commanded <= 0:
+            # Skyddsnätet laddar utan att planen har bett om det: vakta effekten AXOS faktiskt skrev.
+            commanded = float(getattr(getattr(ctrl, "driver", None), "last_charge_kw", None) or 0.0)
         if charging and getattr(ctrl, "fuse_cap_kw", None) is not None:
             commanded = min(commanded, ctrl.fuse_cap_kw)
         actual = power_kw(self.hass, self.model.battery_power_entity()) if charging else None
@@ -1828,10 +1895,12 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             level = self.charge_watch.level_pct
             await async_alert(
                 self.hass, self.conf, "AXOS: batteriet laddar inte",
-                f"AXOS har beordrat nätladdning i en halvtimme, men batterinivån står still på {level:.0f} %. "
-                "Vanliga orsaker: växelriktarens fjärrstyrning eller arbetsläge är inte aktiverat, ett larm i "
-                "växelriktaren, eller att batteriet är för kallt för att ta emot laddning. AXOS fortsätter enligt "
-                "planen och säger till igen om det händer på nytt efter att det har fungerat.",
+                f"AXOS har beordrat nätladdning, men batteriet tar inte emot någon laddning (nivån står på "
+                f"{level:.0f} %). Växelriktaren har tagit emot kommandot men följer det inte. Vanliga orsaker: ett "
+                "läge eller schema i tillverkarens app eller moln ligger över (till exempel FoxESS Reserv, "
+                "Lägesplanerare eller AI-läge), ett larm i växelriktaren, eller att batteriet är för kallt för att "
+                "ta emot laddning. AXOS fortsätter enligt planen och säger till igen om det händer på nytt efter att "
+                "det har fungerat.",
                 "axos_energy_not_charging", urgent=True)
             self.async_update_listeners()
         elif new == OK:

@@ -8,6 +8,18 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.7 (2026-12-30)
+
+### Nytt
+- **Notiser som säger vad som är fel och var.** Rubriken säger vad det gäller och texten var felet sitter:
+  - **Ingen kontakt med …**: en källa AXOS läser (batterinivå, husets effekt, batteriets effekt eller elpriset) har varit otillgänglig eller stått still i fem minuter. Notisen namnger integrationen (till exempel FoxESS - Modbus) och vad som saknas. En ny notis kommer när kontakten är tillbaka. Dashboarden visar **INGEN KONTAKT** i stället för nollor som ser ut som riktiga värden.
+  - **Någon annan styr växelriktaren**: säger nu vilken inställning som ändrades (till exempel arbetsläget) och nämner tillverkarens appar och moln som trolig orsak.
+  - **Batteriet laddar inte**: kommer redan efter tio minuter om batteriet inte tar emot någon effekt alls, i stället för efter en halvtimme. Gäller också skyddsnätets laddning vid låg nivå, som tidigare inte vaktades.
+  - **AXOS styr inte**: när Styr batteriet inte går att slå på står orsaken i en notis och i dashboarden (**STYR INTE**). Kommer styrningen inte igång efter en omstart skickas det också till telefonen.
+
+### Rättat
+- **En kvarglömd HEOS blockerade AXOS.** Var HEOS borttagen men posten kvar stod HEOS knapp som otillgänglig för alltid, och AXOS vägrade tyst att styra. Nu räknas bara en HEOS som faktiskt kan köra (påslagen, eller installerad och på väg att starta).
+
 ## 4.0.6 (2026-12-28)
 
 ### Nytt
