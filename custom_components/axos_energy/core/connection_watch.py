@@ -42,12 +42,22 @@ class ConnectionWatch:
         return None
 
     def observe(self, now: datetime, sources: list[Source]) -> str | None:
-        """Mata in en minut. Returnerar LOST eller BACK när läget ändras, annars None."""
+        """Mata in en minut. Returnerar LOST eller BACK när läget ändras, annars None.
+
+        En otillgänglig sensor räknas alltid. En sensor som bara står still räknas inte för sig: ett batteri som vilar
+        visar samma nivå och 0 kW i timmar, och många integrationer skickar inte om ett oförändrat värde (4.0.7 gav
+        då falskt larm). Att värdena har stannat räknas bara när alla tillgängliga källor står still samtidigt."""
         bad: list[tuple[Source, str]] = []
         seen = set()
+        # Elpriset ändras bara en gång i timmen eller dygnet och säger inget om kontakten med växelriktaren.
+        live = [src for src in sources if src.available and src.stale_after < timedelta(hours=6)]
+        all_still = bool(live) and all(
+            src.last_report is not None and now - src.last_report > src.stale_after for src in live)
         for src in sources:
             seen.add(src.entity_id)
             found = self._problem(src, now)
+            if found is not None and src.available and not all_still:
+                found = None
             if found is None:
                 self._bad_since.pop(src.entity_id, None)
                 continue

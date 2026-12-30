@@ -8,6 +8,12 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.8 (2026-12-30)
+
+### Rättat
+- **Falskt larm om ingen kontakt när batteriet vilar.** Ett batteri som står still visar samma nivå och 0 kW i timmar, och många integrationer (till exempel FoxESS Modbus) skickar inte om ett oförändrat värde. 4.0.7 tolkade det som att kontakten var borta. Nu räknas en otillgänglig sensor som tidigare, men värden som bara står still räknas först när alla källor från växelriktaren står still samtidigt.
+- **Notisen om ingen kontakt** sa att AXOS slutar styra direkt, vilket inte stämde. Den säger nu vad som faktiskt händer.
+
 ## 4.0.7 (2026-12-30)
 
 ### Nytt

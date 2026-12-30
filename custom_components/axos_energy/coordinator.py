@@ -1865,8 +1865,9 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if event == LOST:
             controlling = self.controller is not None
             lines = "\n".join(f"- {p[0].upper()}{p[1:]}" for p in watch.problems)
-            todo = ("AXOS styr inte växelriktaren förrän kontakten är tillbaka. Växelriktaren fortsätter i det läge den "
-                    "har." if controlling else "AXOS kan inte planera förrän kontakten är tillbaka.")
+            todo = ("Utan de här värdena kan AXOS inte planera eller styra rätt. Blir de för gamla slutar AXOS planera, "
+                    "och växelriktaren fortsätter då i det läge den har." if controlling else
+                    "Utan de här värdena kan AXOS inte planera rätt.")
             await async_alert(
                 self.hass, self.conf, f"⚠️ AXOS: ingen kontakt med {where}",
                 f"{lines}\n\n{todo} Kontrollera integrationen {where} (Inställningar → Enheter och tjänster, "

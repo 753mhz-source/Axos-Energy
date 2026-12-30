@@ -25,8 +25,30 @@ def test_lost_contact_names_what_and_where_then_comes_back():
     assert w.observe(back, [src(ok=True, last=back)]) == BACK
 
 
-def test_a_sensor_that_stops_reporting_counts_as_lost():
+def test_a_sensor_that_stops_reporting_counts_as_lost_when_everything_stops():
     w = ConnectionWatch()
     now = T0 + timedelta(minutes=40)
     assert w.observe(now, [src(ok=True, last=T0)]) == LOST          # 40 min utan rapport, gränsen är 30
     assert "har inte uppdaterats sedan" in w.problems[0]
+
+
+def test_a_resting_battery_is_not_lost_contact():
+    # 30 dec 2026 kl 23: batteriet vilade på 12 % och 0 kW. FoxESS Modbus skickar inte om oförändrade värden, så
+    # nivån och effekten "stod still" i en timme medan husets effekt ändrades hela tiden. Det är ingen förlorad kontakt.
+    w = ConnectionWatch()
+    events = []
+    for m in range(0, 70, 5):
+        now = T0 + timedelta(minutes=m)
+        events.append(w.observe(now, [
+            Source("sensor.soc", "batterinivån", "FoxESS - Modbus", True, T0, timedelta(minutes=30)),
+            Source("sensor.batt", "batteriets effekt", "FoxESS - Modbus", True, T0, timedelta(minutes=15)),
+            Source("sensor.load", "husets effekt", "FoxESS - Modbus", True, now, timedelta(minutes=15))]))
+    assert LOST not in events
+
+
+def test_frozen_inverter_is_found_even_when_the_price_is_fresh():
+    w = ConnectionWatch()
+    now = T0 + timedelta(minutes=40)
+    out = w.observe(now, [src(ok=True, last=T0),
+                          Source("sensor.price", "elpriset", "Nord Pool", True, now, timedelta(days=2))])
+    assert out == LOST and w.integrations == ["FoxESS - Modbus"]
