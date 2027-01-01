@@ -497,17 +497,20 @@ class AxosComparisonCard extends AxosBase {
     const order = Object.keys(win.systems).filter((k) => k !== "actual")
       .sort((x, y) => win.systems[x].adjusted_net_cost_sek - win.systems[y].adjusted_net_cost_sek);
     if (win.systems.actual) order.push("actual");
-    const costs = order.map((k) => win.systems[k].adjusted_net_cost_sek);
+    const partial = (k) => k === "actual" && win.systems[k].partial;
+    const costs = order.filter((k) => !partial(k)).map((k) => win.systems[k].adjusted_net_cost_sek);
     const hi = Math.max(...costs), lo = Math.min(...costs);
     const selfUse = win.systems.self_use ? win.systems.self_use.adjusted_net_cost_sek : null;
     const body = order.map((k) => {
-      const r = win.systems[k], pct = hi === lo ? 100 : 25 + 75 * (hi - r.adjusted_net_cost_sek) / (hi - lo);
-      const diff = selfUse !== null && k !== "self_use" ? selfUse - r.adjusted_net_cost_sek : null;
+      const r = win.systems[k], part = partial(k);
+      const pct = part ? 0 : hi === lo ? 100 : 25 + 75 * (hi - r.adjusted_net_cost_sek) / (hi - lo);
+      const diff = selfUse !== null && k !== "self_use" && !part ? selfUse - r.adjusted_net_cost_sek : null;
+      const note = part ? ` · ${fmt(r.hours, 0)}/${fmt(win.hours, 0)} h · inte jämförbart än` : "";
       const facit = k === "actual" ? ' style="border-top:1px dashed rgba(67,229,255,.3); padding-top:10px; margin-top:4px"' : "";
       return `<div class="sys"${facit}><div class="row"><span>${esc(names[k] || k)}${win.cheapest === k ? '<span class="badge">BILLIGAST</span>' : ""}</span>
         <span class="big" style="font-size:18px">${fmt(r.adjusted_net_cost_sek, 2)} kr</span></div>
         <div class="bar"><div class="fill" style="width:${pct.toFixed(0)}%; background:${colors[k] || C.cyan}; box-shadow: 0 0 8px ${colors[k] || C.cyan}"></div></div>
-        <div class="dim" style="font-size:12px">Köpt ${fmt(r.buy_sek, 2)} kr${r.sell_sek ? ` · Sålt ${fmt(r.sell_sek, 2)} kr` : ""}${r.deg_sek ? ` · Slitage ${fmt(r.deg_sek, 2)} kr` : ""}${r.soc_pct !== null && r.soc_pct !== undefined ? ` · batteri ${fmt(r.soc_pct, 0)} %` : ""}${diff !== null && Math.abs(diff) >= 0.01 ? ` · ${fmt(Math.abs(diff), 2)} kr ${diff > 0 ? "billigare" : "dyrare"} än Self Use` : ""}</div></div>`;
+        <div class="dim" style="font-size:12px">Köpt ${fmt(r.buy_sek, 2)} kr${r.sell_sek ? ` · Sålt ${fmt(r.sell_sek, 2)} kr` : ""}${r.deg_sek ? ` · Slitage ${fmt(r.deg_sek, 2)} kr` : ""}${r.soc_pct !== null && r.soc_pct !== undefined ? ` · batteri ${fmt(r.soc_pct, 0)} %` : ""}${diff !== null && Math.abs(diff) >= 0.01 ? ` · ${fmt(Math.abs(diff), 2)} kr ${diff > 0 ? "billigare" : "dyrare"} än Self Use` : ""}${note}</div></div>`;
     }).join("");
     const early = win.hours < 72 ? `<div class="dim" style="font-size:12px">För tidigt för slutsatser: ${fmt(win.hours, 0)} timmar räknade.</div>` : "";
     return `<div class="card"><h2>Vilken styrning är billigast?</h2><div class="tabs">${tabs}</div>

@@ -105,3 +105,24 @@ def test_the_actual_outcome_is_shown_but_never_wins():
     assert "actual" not in e2.summary(T + timedelta(minutes=30), P, False)["windows"]["total"]["systems"]
     for f in (ROOT / "frontend" / "i18n").glob("*.json"):
         assert json.loads(f.read_text(encoding="utf-8")).get("Verkligt utfall"), f.name
+
+
+def test_actual_outcome_that_started_late_is_not_compared():
+    # 1 jan 2027 (Brian): verkligt utfall hade räknats några minuter, de andra i dagar. Kortet visade 0,35 kr och
+    # "550 kr billigare än Self Use". Nu markeras det som ofullständigt och jämförs inte.
+    from datetime import datetime, timedelta, timezone
+    from custom_components.axos_energy.core.comparison import ComparisonEngine
+    e = ComparisonEngine()
+    p = {"capacity_kwh": 10.0, "discharge_eff": 0.95, "charge_eff": 0.95, "max_charge_kw": 5.0,
+         "max_discharge_kw": 5.0, "max_power_kw": 5.0, "degradation_sek_kwh": 0.1, "soc_min_pct": 10.0,
+         "soc_max_pct": 100.0}
+    t0 = datetime(2027, 1, 1, 10, 0, tzinfo=timezone.utc)
+    for m in range(0, 600):
+        now = t0 + timedelta(minutes=m)
+        kw = {"actual_grid_kw": 1.0, "actual_battery_kw": 0.0} if m >= 540 else {}
+        e.tick(now, load_kw=1.0, solar_kw=0.0, buy=1.0, sell=0.1, mode="self_use", power_kw=0.0, plan_age_s=60,
+               real_soc=50.0, p=p, **kw)
+    rows = e.summary(t0 + timedelta(minutes=600), p, False)["windows"]["total"]["systems"]
+    assert "actual" in rows
+    assert rows["actual"]["partial"] is True and 0.5 < rows["actual"]["hours"] < 1.5
+    assert rows["self_use"].get("partial") is None

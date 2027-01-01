@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.13 (2027-01-01)
+
+### Rättat
+- **Verkligt utfall jämfördes orättvist när det inte täckte hela perioden.** Det räknas bara när nätets värde är färskt, och först från 4.0.6, medan systemen räknas hela tiden. "Sedan start" kunde därför visa några minuters verkligt utfall mot flera dagars simulering, till exempel "0,35 kr, 550 kr billigare än Self Use". Nu räknar AXOS hur många timmar verkligt utfall täcker. Täcker det inte perioden visas det som "X/Y h · inte jämförbart än", utan jämförelse och utan stapel.
+
 ## 4.0.12 (2027-01-01)
 
 ### Rättat

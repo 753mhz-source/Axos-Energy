@@ -251,8 +251,10 @@ class ComparisonEngine:
                 self._add(day["tp"], name, row)
         if actual is not None:
             self._add(day["t"], "actual", actual)
+            day["ha"] = day.get("ha", 0.0) + hours          # timmar med verkligt utfall (jämförbart bara när de täcker perioden)
             if other_live:
                 self._add(day["tp"], "actual", actual)
+                day["hap"] = day.get("hap", 0.0) + hours
         day["h"] += hours
         day["buy_h"] += buy * hours
         if other_live:
@@ -303,6 +305,13 @@ class ComparisonEngine:
                 row["adjusted_net_cost_sek"] = round(net - tot["dsoc_pct"] / 100 * p["capacity_kwh"] * stored, 3)
                 soc_now = self.state["soc"].get(name)
                 row["soc_pct"] = round(soc_now, 1) if soc_now is not None else None
+                if name == "actual":
+                    # Verkligt utfall räknas bara när nätets värde är färskt, och först från 4.0.6. Täcker det inte hela
+                    # perioden går det inte att jämföra med systemen som räknats hela tiden (1 jan 2027: 0,35 kr mot
+                    # 550 kr "sedan start"). Då visas det, men utan jämförelse.
+                    a_hours = sum(days[k].get("hap" if paired else "ha", 0.0) for k in keys)
+                    row["hours"] = round(a_hours, 2)
+                    row["partial"] = bool(hours > 0 and a_hours < hours * 0.98)
                 rows[name] = row
             # Verkligt utfall tävlar inte: det är facit för den styrning som faktiskt körs.
             ranked = sorted((n for n in rows if n != "actual"), key=lambda n: rows[n]["adjusted_net_cost_sek"]) \
