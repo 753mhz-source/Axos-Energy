@@ -127,7 +127,7 @@ The price source's currency must match Home Assistant's, because fees are entere
 
 ## Installation
 
-1. In HACS, add `https://github.com/753mhz-source/Axos-Energy` as a custom repository (type: Integration), install AXOS Energy and restart Home Assistant. (Newer Home Assistant versions can also add it from *Settings > Marketplace > Add from link*.)
+1. In HACS, add `https://github.com/753mhz-source/Axos-Energy` as a custom repository (type: Integration), install AXOS Energy and restart Home Assistant. (Newer Home Assistant versions can also add it from *Settings > Marketplace > Add from link*.) Without HACS: download `axos_energy.zip` from the latest release and unpack it into `config/custom_components/axos_energy`.
 2. *Settings > Devices & services > Add integration > AXOS Energy* and follow the wizard: inverter, sensors, battery, main fuse, peak fee and fees. Each page has at most five questions and shows how many steps remain. AXOS has guessed most of it, so usually you just check and press Submit.
 3. Read the last page of the wizard ("Done – read this"). Run in shadow mode for a week.
 4. Under *Configure* there is a menu with short sections: fees, sold power and wear, battery, inverter (only for brands where several can exist), main fuse, peak fee, solar, car and charger, charging rules, times, solar and cheap power, charging current, more cars, comparison and notifications. Changes are saved when you choose *Save and close*.

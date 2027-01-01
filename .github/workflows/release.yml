@@ -1,0 +1,37 @@
+name: Release-zip
+
+# Bygger axos_energy.zip och lägger den i varje publicerad release. HACS (och Home Assistants inbyggda
+# Marketplace) installerar därifrån, och GitHub räknar hur många gånger varje version laddas ner.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release att lägga zip-filen i (till exempel v4.0.15)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - name: Bygg zip
+        run: |
+          cp hacs.json custom_components/axos_energy/hacs.json
+          cd custom_components/axos_energy
+          find . -name "__pycache__" -prune -exec rm -rf {} +
+          zip -qr "$GITHUB_WORKSPACE/axos_energy.zip" .
+          cd "$GITHUB_WORKSPACE"
+          unzip -l axos_energy.zip | grep -q " manifest.json$"
+          unzip -l axos_energy.zip | grep -q " hacs.json$"
+      - name: Lägg zip-filen i releasen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release upload "$TAG" axos_energy.zip --clobber

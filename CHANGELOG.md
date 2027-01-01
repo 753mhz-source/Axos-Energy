@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.15 (2027-01-01)
+
+### Nytt
+- **Varje release får en färdig zip-fil (`axos_energy.zip`).** HACS och Home Assistants inbyggda Marketplace installerar från den, och GitHub räknar hur många gånger varje version laddas ner (syns också i HACS). Installationen är densamma för användaren. Utan HACS räcker det att packa upp zip-filen i `config/custom_components/axos_energy`.
+
 ## 4.0.14 (2027-01-01)
 
 ### Nytt

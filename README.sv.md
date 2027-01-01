@@ -127,7 +127,7 @@ Priskällans valuta måste vara samma som Home Assistants, eftersom avgifterna a
 
 ## Installation
 
-1. *Inställningar > Marketplace > Lägg till från länk* och skriv `753mhz-source/Axos-Energy` (typ: Integration). Installera AXOS Energy och starta om Home Assistant. Har du Home Assistant 2026.10 eller äldre lägger du i stället till `https://github.com/753mhz-source/Axos-Energy` som anpassat arkiv i HACS.
+1. *Inställningar > Marketplace > Lägg till från länk* och skriv `753mhz-source/Axos-Energy` (typ: Integration). Installera AXOS Energy och starta om Home Assistant. Har du Home Assistant 2026.10 eller äldre lägger du i stället till `https://github.com/753mhz-source/Axos-Energy` som anpassat arkiv i HACS. Utan HACS: ladda ner `axos_energy.zip` från senaste releasen och packa upp den i `config/custom_components/axos_energy`.
 2. *Inställningar > Enheter och tjänster > Lägg till integration > AXOS Energy* och följ guiden: växelriktare, sensorer, batteri, huvudsäkring, effektavgift och avgifter. Varje sida har högst fem frågor och visar hur många steg som är kvar. AXOS har gissat det mesta, så oftast kontrollerar du bara och trycker Skicka.
 3. Läs sista sidan i guiden ("Klart – läs detta"). Kör i skuggläge en vecka.
 4. Under *Konfigurera* finns en meny med korta avdelningar: avgifter, såld el och slitage, batteri, växelriktaren (bara för märken där flera kan finnas), huvudsäkring, effektavgift, sol, bil och laddbox, laddregler, tider, sol och billig el, laddström till laddboxen, fler bilar, jämförelse och notiser. Ändringarna sparas när du väljer *Spara och stäng*.
