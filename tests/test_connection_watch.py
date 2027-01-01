@@ -52,3 +52,19 @@ def test_frozen_inverter_is_found_even_when_the_price_is_fresh():
     out = w.observe(now, [src(ok=True, last=T0),
                           Source("sensor.price", "elpriset", "Nord Pool", True, now, timedelta(days=2))])
     assert out == LOST and w.integrations == ["FoxESS - Modbus"]
+
+
+def test_a_silent_integration_counts_even_if_another_source_moves():
+    # 31 dec 2026: FoxESS Modbus slutade svara men sensorerna stod kvar som tillgängliga med gamla värden, medan
+    # husets effekt kom från en annan källa och rörde sig. AXOS visade REALTID. Nu tittar vakten på alla värden
+    # från integrationen: har inget av dem rapporterats på tio minuter är kontakten borta.
+    w = ConnectionWatch()
+    events = []
+    for m in range(0, 30, 2):
+        now = T0 + timedelta(minutes=m)
+        events.append(w.observe(now, [
+            Source("sensor.load", "husets effekt", "P1", True, now, timedelta(minutes=15)),
+            Source("entry:alla", "värdena från FoxESS - Modbus", "FoxESS - Modbus", True, T0,
+                   timedelta(minutes=10), counts_alone=True)]))
+    assert events.count(LOST) == 1 and w.integrations == ["FoxESS - Modbus"]
+    assert "Värdena från FoxESS - Modbus har inte uppdaterats" in (w.problems[0][0].upper() + w.problems[0][1:])

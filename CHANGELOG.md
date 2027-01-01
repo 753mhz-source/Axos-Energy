@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.9 (2026-12-31)
+
+### Rättat
+- **Tappad kontakt märktes inte när sensorerna stod kvar som tillgängliga.** Slutar växelriktarens integration svara kan dess sensorer stå kvar med sina gamla värden, och kom husets effekt från en annan källa visade AXOS REALTID. Nu tittar AXOS på alla värden från integrationen bakom batterinivån (spänning, frekvens, temperatur och så vidare). Har inget av dem rapporterats på tio minuter räknas kontakten som borta, och notisen säger vilken integration det gäller. Ett vilande batteri påverkar inte det, eftersom de andra värdena fortsätter att ändras.
+
 ## 4.0.8 (2026-12-30)
 
 ### Rättat

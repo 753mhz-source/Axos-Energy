@@ -21,6 +21,7 @@ class Source:
     available: bool               # False när sensorn saknas, är otillgänglig eller okänd
     last_report: datetime | None  # när den senast rapporterade ett värde
     stale_after: timedelta        # så länge utan rapport räknas som att den har stannat
+    counts_alone: bool = False    # True: räknas även om andra källor rör sig (hela integrationen har tystnat)
 
 
 @dataclass
@@ -50,13 +51,14 @@ class ConnectionWatch:
         bad: list[tuple[Source, str]] = []
         seen = set()
         # Elpriset ändras bara en gång i timmen eller dygnet och säger inget om kontakten med växelriktaren.
-        live = [src for src in sources if src.available and src.stale_after < timedelta(hours=6)]
+        live = [src for src in sources
+                if src.available and src.stale_after < timedelta(hours=6) and not src.counts_alone]
         all_still = bool(live) and all(
             src.last_report is not None and now - src.last_report > src.stale_after for src in live)
         for src in sources:
             seen.add(src.entity_id)
             found = self._problem(src, now)
-            if found is not None and src.available and not all_still:
+            if found is not None and src.available and not all_still and not src.counts_alone:
                 found = None
             if found is None:
                 self._bad_since.pop(src.entity_id, None)

@@ -1860,6 +1860,26 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             last = getattr(st, "last_reported", None) or st.last_updated
             sources.append(Source(entity_id, label, integration, True, last, stale))
+        # Hela integrationen bakom batterinivån: har inget av dess värden (spänning, frekvens, temperatur …) rapporterats
+        # på tio minuter har kontakten med växelriktaren försvunnit, även om sensorerna fortfarande står som
+        # tillgängliga med sina gamla värden (31 dec 2026: AXOS visade REALTID medan allt stod still i timmar).
+        soc_reg = registry.async_get(conf.get(CONF_SOC_ENTITY) or "")
+        if soc_reg is not None and soc_reg.config_entry_id:
+            newest, any_ok, title = None, False, soc_reg.platform or ""
+            entry = self.hass.config_entries.async_get_entry(soc_reg.config_entry_id)
+            if entry is not None and entry.title:
+                title = entry.title
+            for ent in _er.async_entries_for_config_entry(registry, soc_reg.config_entry_id):
+                st = self.hass.states.get(ent.entity_id)
+                if st is None or st.state in ("unavailable", "unknown"):
+                    continue
+                any_ok = True
+                last = getattr(st, "last_reported", None) or st.last_updated
+                if newest is None or last > newest:
+                    newest = last
+            if any_ok:
+                sources.append(Source(f"{soc_reg.config_entry_id}:alla", f"värdena från {title}", title, True,
+                                      newest, timedelta(minutes=10), counts_alone=True))
         event = watch.observe(now, sources)
         where = " och ".join(watch.integrations) or "en sensor"
         if event == LOST:
