@@ -68,3 +68,10 @@ def test_a_silent_integration_counts_even_if_another_source_moves():
                    timedelta(minutes=10), counts_alone=True)]))
     assert events.count(LOST) == 1 and w.integrations == ["FoxESS - Modbus"]
     assert "Värdena från FoxESS - Modbus har inte uppdaterats" in (w.problems[0][0].upper() + w.problems[0][1:])
+
+
+def test_english_texts():
+    w = ConnectionWatch(text_unavailable="{label} is unavailable", text_stale="{label} has not updated since {time}")
+    for m in range(1, 8):
+        w.observe(T0 + timedelta(minutes=m), [src(ok=False, last=T0, label="the battery level")])
+    assert w.problems == ["the battery level is unavailable"]

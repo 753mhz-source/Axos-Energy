@@ -31,15 +31,16 @@ class ConnectionWatch:
     problems: list[str] = field(default_factory=list)   # vad som saknas, på svenska
     integrations: list[str] = field(default_factory=list)
     since: datetime | None = None               # när det första felet började
+    text_unavailable: str = "{label} är otillgänglig"
+    text_stale: str = "{label} har inte uppdaterats sedan {time}"
     _bad_since: dict[str, datetime] = field(default_factory=dict)
 
-    @staticmethod
-    def _problem(src: Source, now: datetime) -> tuple[str, datetime | None] | None:
+    def _problem(self, src: Source, now: datetime) -> tuple[str, datetime | None] | None:
         """Vad som är fel med en källa (text, sedan när), eller None om den mår bra."""
         if not src.available:
-            return f"{src.label} är otillgänglig", src.last_report
+            return self.text_unavailable.format(label=src.label), src.last_report
         if src.last_report is not None and now - src.last_report > src.stale_after:
-            return f"{src.label} har inte uppdaterats sedan {src.last_report.astimezone():%H:%M}", src.last_report
+            return self.text_stale.format(label=src.label, time=f"{src.last_report.astimezone():%H:%M}"), src.last_report
         return None
 
     def observe(self, now: datetime, sources: list[Source]) -> str | None:

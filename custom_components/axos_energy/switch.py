@@ -116,10 +116,13 @@ class AxosControlSwitch(CoordinatorEntity[AxosCoordinator], SwitchEntity, Restor
             self._stop_resume()
             # Till telefonen också, inte bara en notis i Home Assistant: annars går batteriet i skuggläge utan att
             # någon märker det (hände 30 dec 2026, en hel förmiddag).
+            tr = self.coordinator._tr
             await async_alert(
-                self.hass, self.coordinator.conf, "⚠️ AXOS styr inte batteriet",
-                f"AXOS styr inte efter omstarten: {self._resume_reason}\n\nAXOS försökte i "
-                f"{self.RESUME_TRIES} minuter. Slå på Styr batteriet igen när felet är åtgärdat.",
+                self.hass, self.coordinator.conf, tr("⚠️ AXOS styr inte batteriet", "⚠️ AXOS is not controlling the battery"),
+                tr(f"AXOS styr inte efter omstarten: {self._resume_reason}\n\nAXOS försökte i "
+                   f"{self.RESUME_TRIES} minuter. Slå på Styr batteriet igen när felet är åtgärdat.",
+                   f"AXOS did not resume control after the restart: {self._resume_reason}\n\nAXOS tried for "
+                   f"{self.RESUME_TRIES} minutes. Switch Control battery on again once the problem is fixed."),
                 "axos_energy_not_resumed", urgent=True)
         self.async_write_ha_state()
 
@@ -135,9 +138,10 @@ class AxosControlSwitch(CoordinatorEntity[AxosCoordinator], SwitchEntity, Restor
         except ServiceValidationError as err:
             # Knappen hoppar tillbaka. Säg varför, även i dashboarden där Home Assistants felruta inte alltid syns.
             self.coordinator.control_refused = str(err)
+            tr = self.coordinator._tr
             persistent_notification.async_create(
-                self.hass, f"Styr batteriet gick inte att slå på: {err}", title="AXOS styr inte",
-                notification_id="axos_energy_refused")
+                self.hass, tr(f"Styr batteriet gick inte att slå på: {err}", f"Control battery could not be switched on: {err}"),
+                title=tr("AXOS styr inte", "AXOS is not controlling"), notification_id="axos_energy_refused")
             self.async_write_ha_state()
             raise
         self.coordinator.control_refused = None

@@ -277,7 +277,7 @@ async def test_not_charging_is_reported_once_and_shown_on_the_switch(hass: HomeA
     t = datetime.now().astimezone()
     for m in range(45):
         await c._watch_charging(t + timedelta(minutes=m), 30.0, {"axos_power_kw": 7.5})
-    assert sent == [("AXOS: batteriet laddar inte", "axos_energy_not_charging", True)]
+    assert sent == [("⚠️ AXOS: batteriet laddar inte", "axos_energy_not_charging", True)]
     assert c.charge_watch.status == "laddar_inte"
     state = hass.states.get("switch.axos_styr_batteriet")
     assert state is None or state.attributes.get("laddar_inte") in (True, None)

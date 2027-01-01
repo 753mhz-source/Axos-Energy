@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.11 (2027-01-01)
+
+### Rättat
+- **De nya notiserna kom bara på svenska.** Ingen kontakt, kontakten är tillbaka, någon annan styr växelriktaren, batteriet laddar inte, AXOS styr inte just nu och Styr batteriet gick inte att slå på följer nu Home Assistants språk som övriga notiser: svenska på svenska, annars engelska.
+
 ## 4.0.10 (2027-01-01)
 
 ### Rättat
