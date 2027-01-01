@@ -1745,11 +1745,13 @@ views:
     - type: custom:axos-comparison-card
       plan_entity: AXT_PLAN
       control_entity: AXT_U_control
+      comparison_entity: AXT_U_comparison
       grid_options:
         columns: full
     - type: custom:axos-learned-card
       plan_entity: AXT_PLAN
       control_entity: AXT_U_control
+      learned_entity: AXT_U_learned
       grid_options:
         columns: full
     - type: custom:button-card

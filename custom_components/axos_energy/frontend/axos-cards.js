@@ -232,6 +232,20 @@ class AxosBase extends HTMLElement {
     return found || "sensor.axos_batteriplan";
   }
   controlId() { return (this.config && this.config.control_entity) || "switch.axos_styr_batteriet"; }
+  // AXOS egna sensorer får olika id beroende på Home Assistants språk (sensor.axos_comparison på engelska,
+  // sensor.axos_jamforelse på svenska): använd id:t dashboarden skickar med, annars det svenska, annars leta upp
+  // AXOS-sensorn (platform axos_energy) som har rätt innehåll.
+  axosId(key, swedish, test) {
+    if (this.config && this.config[key]) return this.config[key];
+    const states = (this._hass && this._hass.states) || {};
+    if (states[swedish]) return swedish;
+    const ents = (this._hass && this._hass.entities) || {};
+    const found = Object.keys(states).find((id) => id.startsWith("sensor.")
+      && (!ents[id] || ents[id].platform === "axos_energy") && test(states[id]?.attributes || {}));
+    return found || swedish;
+  }
+  comparisonId() { return this.axosId("comparison_entity", "sensor.axos_jamforelse", (a) => "other_enabled" in a && "names" in a); }
+  learnedId() { return this.axosId("learned_entity", "sensor.axos_inlarda_varden", (a) => "verkningsgrad" in a && "batteri" in a); }
   _update() {
     if (!this._hass || !this.config) return;
     const sig = this.watched().map((id) => { const s = st(this._hass, id); return s ? s.last_updated + s.state : "-"; }).join(";")
@@ -431,7 +445,7 @@ class AxosChartCard extends AxosBase {
 /* ------------------------------------------------------------------------------------------------ jämförelse */
 class AxosComparisonCard extends AxosBase {
   constructor() { super(); this._period = "total"; this._ask = false; }
-  watched() { return ["sensor.axos_jamforelse"]; }
+  watched() { return [this.comparisonId()]; }
   extraSig() { return `${this._period}|${this._ask}`; }
   resetId() {
     // Knappen hittas i registret (platform axos_energy), så den fungerar även om entiteten har bytt namn.
@@ -470,8 +484,8 @@ class AxosComparisonCard extends AxosBase {
     }));
   }
   render() {
-    const s = st(this.hass, "sensor.axos_jamforelse");
-    if (!s) return `<div class="card"><h2>Vilken styrning är billigast?</h2><div class="empty">Hittar inte sensor.axos_jamforelse.</div></div>`;
+    const s = st(this.hass, this.comparisonId());
+    if (!s) return `<div class="card"><h2>Vilken styrning är billigast?</h2><div class="empty">Hittar inte ${this.comparisonId()}.</div></div>`;
     const a = s.attributes || {}, names = a.names || {}, win = (a.windows || {})[this._period];
     const tabs = [["today", "Idag"], ["7d", "7 dagar"], ["30d", "30 dagar"], ["total", "Sedan start"]]
       .map(([k, l]) => `<span class="tab ${k === this._period ? "on" : ""}" data-p="${k}">${l}</span>`).join("");
@@ -504,10 +518,10 @@ class AxosComparisonCard extends AxosBase {
 
 /* ------------------------------------------------------------------------------------------------ inlärt */
 class AxosLearnedCard extends AxosBase {
-  watched() { return ["sensor.axos_inlarda_varden"]; }
+  watched() { return [this.learnedId()]; }
   render() {
-    const s = st(this.hass, "sensor.axos_inlarda_varden");
-    if (!s) return `<div class="card"><h2>Vad AXOS har lärt sig</h2><div class="empty">Hittar inte sensor.axos_inlarda_varden.</div></div>`;
+    const s = st(this.hass, this.learnedId());
+    if (!s) return `<div class="card"><h2>Vad AXOS har lärt sig</h2><div class="empty">Hittar inte ${this.learnedId()}.</div></div>`;
     const a = s.attributes || {}, b = a.batteri || {}, e = a.verkningsgrad || {}, p = a.effekt || {}, sol = a.sol || {}, f = a.forbrukning || {};
     const q = { low: "låg", medium: "medel", high: "hög" };
     const rows = [
@@ -520,7 +534,7 @@ class AxosLearnedCard extends AxosBase {
     ];
     return `<div class="card"><h2>Vad AXOS har lärt sig</h2><table>${rows.map(([l, v, d]) =>
       `<tr><td>${l}<div class="dim" style="font-size:12px">${esc(d)}</div></td><td style="text-align:right; font-weight:600">${esc(v)}</td></tr>`).join("")}</table>
-      <div class="dim" style="font-size:12px; margin-top:8px">Varje enskild mätning finns på sensor.axos_inlarda_varden.</div></div>`;
+      <div class="dim" style="font-size:12px; margin-top:8px">Varje enskild mätning finns på ${this.learnedId()}.</div></div>`;
   }
   getCardSize() { return 5; }
 }

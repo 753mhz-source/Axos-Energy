@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.10 (2027-01-01)
+
+### Rättat
+- **"Vilken styrning är billigast?" och "Vad AXOS har lärt sig" var tomma på andra språk än svenska.** Korten letade efter sensorernas svenska namn (`sensor.axos_jamforelse`, `sensor.axos_inlarda_varden`), men Home Assistant ger dem namn på användarens språk, till exempel `sensor.axos_comparison` på engelska. Nu skickar dashboarden med de verkliga namnen, och korten hittar sensorerna själva om de har bytt namn.
+
 ## 4.0.9 (2026-12-31)
 
 ### Rättat

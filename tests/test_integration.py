@@ -109,7 +109,7 @@ async def test_notifies_once_when_user_chose_other_sensors_than_guessed(hass: Ho
 
     sent = []
     monkeypatch.setattr(feedback.persistent_notification, "async_create",
-                        lambda hass, message, title=None, notification_id=None: sent.append(message) if not message.startswith(("AXOS hittade inte", "AXOS får sin solprognos")) else None)
+                        lambda hass, message, title=None, notification_id=None: sent.append(message) if not message.startswith(("AXOS hittade inte", "AXOS får sin solprognos", "Nytt år")) else None)
     rows = price_rows()
     hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": rows[:48], "raw_tomorrow": rows[48:]})
     hass.states.async_set("sensor.battery_soc", "50", {"unit_of_measurement": "%", "friendly_name": "Battery SoC"})
@@ -167,7 +167,7 @@ async def test_welcome_notification_shown_once_even_when_guess_was_right(hass: H
 
     sent = []
     monkeypatch.setattr(feedback.persistent_notification, "async_create",
-                        lambda hass, message, title=None, notification_id=None: sent.append(message) if not message.startswith(("AXOS hittade inte", "AXOS får sin solprognos")) else None)
+                        lambda hass, message, title=None, notification_id=None: sent.append(message) if not message.startswith(("AXOS hittade inte", "AXOS får sin solprognos", "Nytt år")) else None)
     rows = price_rows()
     hass.states.async_set("sensor.nordpool", "1.0", {"raw_today": rows[:48], "raw_tomorrow": rows[48:]})
     hass.states.async_set("sensor.battery_soc", "50", {"unit_of_measurement": "%", "friendly_name": "Battery SoC"})
