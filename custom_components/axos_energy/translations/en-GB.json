@@ -535,12 +535,14 @@
         "data": {
           "compare_other_entity": "Comparison: other system, sensor with the battery power (e.g. EMHASS battery forecast) (optional: leave empty and AXOS looks for EMHASS itself)",
           "compare_other_name": "Comparison: name of the other system (optional: leave empty if you don't have it)",
-          "compare_other_positive_discharge": "Comparison: a positive value means the battery discharges (EMHASS does this)"
+          "compare_other_positive_discharge": "Comparison: a positive value means the battery discharges (EMHASS does this)",
+          "compare_actual_name": "Comparison: name of the Actual outcome row (optional: leave empty for Actual outcome)"
         },
         "data_description": {
           "compare_other_entity": "Optional: leave empty and AXOS looks for EMHASS itself. The sensor with the other system's battery power.",
           "compare_other_name": "Optional: leave empty if you don't have it. The name shown in the comparison, for example EMHASS.",
-          "compare_other_positive_discharge": "Choose on or off. On if a positive value means the battery discharges (as with EMHASS)."
+          "compare_other_positive_discharge": "Choose on or off. On if a positive value means the battery discharges (as with EMHASS).",
+          "compare_actual_name": "Optional: leave empty for Actual outcome. The row shows what your electricity really cost with the control that is running, so you can give it that control's name, for example Heartbeat or FoxESS AI."
         }
       },
       "notify": {

@@ -535,12 +535,14 @@
         "data": {
           "compare_other_entity": "Jämförelse: annat system, sensor med batteriets effekt (t.ex. EMHASS batteriprognos) (valfritt: lämna tomt så letar AXOS efter EMHASS själv)",
           "compare_other_name": "Jämförelse: namn på det andra systemet (valfritt: lämna tomt om du inte har det)",
-          "compare_other_positive_discharge": "Jämförelse: positivt värde betyder att batteriet laddas ur (EMHASS gör så)"
+          "compare_other_positive_discharge": "Jämförelse: positivt värde betyder att batteriet laddas ur (EMHASS gör så)",
+          "compare_actual_name": "Jämförelse: namn på raden Verkligt utfall (valfritt: lämna tomt för Verkligt utfall)"
         },
         "data_description": {
           "compare_other_entity": "Valfritt: lämna tomt så letar AXOS efter EMHASS själv. Sensorn med det andra systemets batterieffekt.",
           "compare_other_name": "Valfritt: lämna tomt om du inte har det. Namnet som visas i jämförelsen, till exempel EMHASS.",
-          "compare_other_positive_discharge": "Välj på eller av. På om ett positivt värde betyder att batteriet laddas ur (som hos EMHASS)."
+          "compare_other_positive_discharge": "Välj på eller av. På om ett positivt värde betyder att batteriet laddas ur (som hos EMHASS).",
+          "compare_actual_name": "Valfritt: lämna tomt för Verkligt utfall. Raden visar vad elen faktiskt kostade med den styrning som körs, så ge den gärna dess namn, till exempel Heartbeat eller FoxESS AI."
         }
       },
       "notify": {

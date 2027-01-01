@@ -126,3 +126,31 @@ def test_actual_outcome_that_started_late_is_not_compared():
     assert "actual" in rows
     assert rows["actual"]["partial"] is True and 0.5 < rows["actual"]["hours"] < 1.5
     assert rows["self_use"].get("partial") is None
+
+
+def test_the_actual_outcome_row_can_be_renamed():
+    # 1 jan 2027: raden visar den styrning som faktiskt körs (hos Brian Heartbeat), så den ska kunna heta så.
+    from types import SimpleNamespace
+    from custom_components.axos_energy.sensor import AxosComparisonSensor
+    s = AxosComparisonSensor.__new__(AxosComparisonSensor)
+    for conf, want in (({"compare_actual_name": "Heartbeat"}, "Heartbeat"), ({"compare_actual_name": "  "}, "Verkligt utfall"),
+                       ({}, "Verkligt utfall")):
+        s.coordinator = SimpleNamespace(conf=conf, comparison_other_name=lambda: "EMHASS")
+        assert s._names()["actual"] == want
+    for f in ("strings.json", "translations/sv.json", "translations/en.json", "translations/en-GB.json"):
+        d = json.loads((ROOT / f).read_text(encoding="utf-8"))["options"]["step"]["compare"]
+        assert d["data"]["compare_actual_name"] and d["data_description"]["compare_actual_name"], f
+
+
+def test_days_saved_before_coverage_tracking_are_estimated():
+    # Dagar från före 4.0.13 saknar timmar för verkligt utfall. Ett helt dygns värden ska räknas som med, några
+    # minuters värden inte (Joakims data sedan 28 dec ska inte bli "inte jämförbart").
+    from custom_components.axos_energy.core.comparison import ComparisonEngine
+    full = {"h": 24.0, "t": {"no_battery": {"import_kwh": 30.0, "export_kwh": 0.0},
+                             "actual": {"import_kwh": 28.0, "export_kwh": 0.5}}}
+    few = {"h": 24.0, "t": {"no_battery": {"import_kwh": 30.0, "export_kwh": 0.0},
+                            "actual": {"import_kwh": 0.2, "export_kwh": 0.0}}}
+    assert ComparisonEngine._actual_hours(full, "t", False) == 24.0
+    assert ComparisonEngine._actual_hours(few, "t", False) < 1.0
+    full["ha"] = 3.0                                       # uppmätt går alltid före uppskattat
+    assert ComparisonEngine._actual_hours(full, "t", False) == 3.0

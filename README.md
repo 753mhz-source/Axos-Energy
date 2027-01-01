@@ -258,7 +258,7 @@ Once a minute AXOS calculates what your house would have cost with four differen
 
 The result is shown in the dashboard (today, 7 days, 30 days and since start) and is available as `sensor.axos_jamforelse`. The cost is bought power minus sold power plus battery wear, **adjusted for how full the battery is** when the period ends. A kWh left in the battery is valued at 80 % of the average price, so a system that saved power for later gets fair credit for it.
 
-**Actual outcome.** Below the systems, the card also shows what your electricity actually cost according to the meter and the battery, valued the same way (same prices, same wear, same value for what is left in the battery). It does not compete: it is the real-world check of the control that is actually running. If AXOS controls your battery, the actual outcome and the simulated AXOS should land close to each other.
+**Actual outcome.** Below the systems, the card also shows what your electricity actually cost according to the meter and the battery, valued the same way (same prices, same wear, same value for what is left in the battery). It does not compete: it is the real-world check of the control that is actually running. If AXOS controls your battery, the actual outcome and the simulated AXOS should land close to each other. The actual outcome row can be renamed under Configure → Comparison, for example to the name of the control that is running.
 
 **Starting over.** The button *Reset comparison* on the AXOS device (or the link at the bottom of the comparison card) clears the comparison so that all systems start over from the battery's level right now. It asks "Are you sure?" first. What AXOS has learned (capacity, efficiency, power) is not affected.
 

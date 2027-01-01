@@ -8,6 +8,14 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.14 (2027-01-01)
+
+### Nytt
+- **Döp om raden Verkligt utfall.** Raden visar vad elen faktiskt kostade med den styrning som körs, så den kan få den styrningens namn, till exempel Heartbeat eller FoxESS AI. Konfigurera → Jämförelse med ett annat system.
+
+### Rättat
+- **Verkligt utfall från före 4.0.13 blev "inte jämförbart".** De dagarna saknar uppgift om hur många timmar verkligt utfall täckte. Nu uppskattas det ur energin: ett dygn där verkligt utfall köpt ungefär lika mycket el som huset utan batteri räknas som helt, medan några minuters värden räknas som en liten del.
+
 ## 4.0.13 (2027-01-01)
 
 ### Rättat

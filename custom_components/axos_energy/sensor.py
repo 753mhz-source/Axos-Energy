@@ -304,7 +304,7 @@ class AxosComparisonSensor(CoordinatorEntity[AxosCoordinator], SensorEntity):
 
     def _names(self) -> dict[str, str]:
         return {"no_battery": "Utan batteri", "self_use": "Self Use", "axos": "AXOS",
-                "other": self.coordinator.comparison_other_name(), "actual": "Verkligt utfall"}
+                "other": self.coordinator.comparison_other_name(), "actual": (str(self.coordinator.conf.get("compare_actual_name") or "").strip() or "Verkligt utfall")}
 
     def _summary(self) -> dict[str, Any]:
         from datetime import datetime as _dt

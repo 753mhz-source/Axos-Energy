@@ -265,6 +265,27 @@ class ComparisonEngine:
         return True
 
     @staticmethod
+    def _actual_hours(day: dict[str, Any], source: str, paired: bool) -> float:
+        """Hur många av dygnets timmar verkligt utfall täcker. Dagar sparade före 4.0.13 saknar den uppgiften: där
+        uppskattas den ur energin. Under de timmar verkligt utfall räknas köper huset ungefär lika mycket el som utan
+        batteri (batteriet flyttar bara köpet i tid), så en nästan lika stor köpt mängd betyder att hela dygnet är med,
+        och några minuters värden ger en liten andel (1 jan 2027: 0,35 kr mot 550 kr)."""
+        key = "hap" if paired else "ha"
+        h = float(day.get("hp" if paired else "h", 0.0) or 0.0)
+        if key in day:
+            return float(day[key] or 0.0)
+        rows = day.get(source, {})
+        act, ref = rows.get("actual"), rows.get("no_battery")
+        if not act or not ref:
+            return 0.0
+        moved = lambda r: float(r.get("import_kwh", 0.0)) + float(r.get("export_kwh", 0.0))
+        base = moved(ref)
+        if base <= 0.05:
+            return h if moved(act) <= 0.05 else 0.0
+        share = moved(act) / base
+        return h if share >= 0.6 else h * max(0.0, share)
+
+    @staticmethod
     def _add(target: dict[str, Any], name: str, row: dict[str, float]) -> None:
         t = target.setdefault(name, dict.fromkeys(KEYS, 0.0))
         for key, value in row.items():
@@ -309,7 +330,7 @@ class ComparisonEngine:
                     # Verkligt utfall räknas bara när nätets värde är färskt, och först från 4.0.6. Täcker det inte hela
                     # perioden går det inte att jämföra med systemen som räknats hela tiden (1 jan 2027: 0,35 kr mot
                     # 550 kr "sedan start"). Då visas det, men utan jämförelse.
-                    a_hours = sum(days[k].get("hap" if paired else "ha", 0.0) for k in keys)
+                    a_hours = sum(self._actual_hours(days[k], source, paired) for k in keys)
                     row["hours"] = round(a_hours, 2)
                     row["partial"] = bool(hours > 0 and a_hours < hours * 0.98)
                 rows[name] = row

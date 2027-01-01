@@ -867,6 +867,7 @@ class AxosOptionsFlow(OptionsFlow):
             vol.Optional("compare_other_entity", description={"suggested_value": cur.get("compare_other_entity")}): SENSOR,
             vol.Optional("compare_other_name", description={"suggested_value": cur.get("compare_other_name", "EMHASS")}): str,
             vol.Required("compare_other_positive_discharge", default=cur.get("compare_other_positive_discharge", True)): bool,
+            vol.Optional("compare_actual_name", description={"suggested_value": cur.get("compare_actual_name")}): str,
         })
 
     async def async_step_notify(self, user_input=None):
