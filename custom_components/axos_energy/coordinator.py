@@ -508,10 +508,20 @@ class AxosCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         chosen = self.conf.get("compare_other_entity")
         if chosen:
             return str(chosen), "vald av dig"
+        cmp_state = getattr(getattr(self, "comparison", None), "state", None)
         for entity_id in self.EMHASS_SENSORS:
             st = self.hass.states.get(entity_id)
             if st is not None and str(st.attributes.get("unit_of_measurement", "")).strip().lower() in ("w", "kw"):
+                if isinstance(cmp_state, dict) and cmp_state.get("other_seen") != entity_id:
+                    cmp_state["other_seen"] = entity_id          # kom ihåg: syns även när sensorn tillfälligt saknas
+                    self.comparison.dirty = True
                 return entity_id, "hittad automatiskt"
+        # EMHASS sensorer finns inte förrän EMHASS har publicerat sin plan, till exempel strax efter en omstart av
+        # Home Assistant. Har EMHASS hittats tidigare ligger raden kvar (minuterna utan värde räknas inte för EMHASS)
+        # i stället för att försvinna ur jämförelsen.
+        seen = cmp_state.get("other_seen") if isinstance(cmp_state, dict) else None
+        if seen in self.EMHASS_SENSORS:
+            return seen, "hittad automatiskt"
         return None, ""
 
     @property

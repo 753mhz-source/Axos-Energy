@@ -8,6 +8,12 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.12 (2027-01-01)
+
+### Rättat
+- **EMHASS försvann ur jämförelsen efter en omstart.** EMHASS sensorer finns inte förrän EMHASS har publicerat sin plan, och under den tiden försvann raden helt. Nu kommer AXOS ihåg att EMHASS har hittats: raden ligger kvar, och minuterna utan värde räknas inte för EMHASS. Nollställs jämförelsen börjar allt om.
+- **Två ord var kvar på svenska i korten:** "batteri" i jämförelsen och "av" i "lär sig: 1 av 5 varv" (nu "1/5").
+
 ## 4.0.11 (2027-01-01)
 
 ### Rättat

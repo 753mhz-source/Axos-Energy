@@ -430,6 +430,13 @@ async def test_emhass_is_found_by_itself_and_ignored_when_absent(hass: HomeAssis
     c = hass.data[DOMAIN][entry.entry_id]
     assert c.comparison_other() == ("sensor.p_batt_forecast", "hittad automatiskt")       # EMHASS standardsensor finns
     assert c.comparison_other_name() == "EMHASS" and c.comparison_other_on
+    # 1 jan 2027: EMHASS sensorer saknas en stund efter en omstart, tills EMHASS publicerar igen. Raden ska ligga
+    # kvar i stället för att försvinna ur jämförelsen.
+    hass.states.async_remove("sensor.p_batt_forecast")
+    assert c.comparison_other() == ("sensor.p_batt_forecast", "hittad automatiskt") and c.comparison_other_on
+    # Nollställd jämförelse börjar om helt: finns ingen EMHASS då syns den inte.
+    c.comparison.reset()
+    assert not c.comparison_other_on
     # Samma sensor utan enhet W/kW är inte EMHASS batterieffekt: används inte
     hass.states.async_set("sensor.p_batt_forecast", "12", {"unit_of_measurement": "%"})
     assert c.comparison_other() == (None, "") and c.comparison_other_name() == "Annat system"

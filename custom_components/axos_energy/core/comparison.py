@@ -131,6 +131,7 @@ class ComparisonEngine:
         """Börjar om jämförelsen från noll. Valutan behålls. Alla system startar om från batteriets nivå vid nästa
         mätning, och inget intervall eller pris från före nollställningen räknas."""
         self.state.update({"started_at": None, "soc": {}, "days": {}, "updated_at": None})
+        self.state.pop("other_seen", None)      # börja om helt: ett annat system hittas igen om det finns
         self.last_tick, self._last_price = None, None
         self.dirty = True
 

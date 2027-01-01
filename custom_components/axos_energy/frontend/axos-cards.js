@@ -527,7 +527,7 @@ class AxosLearnedCard extends AxosBase {
     const rows = [
       ["Batteriets kapacitet", `${fmt(b.anvands_kwh, 2)} kWh`, `${b.antal_matningar ?? 0} mätningar${b.halsa_pct ? ` · hälsa ${fmt(b.halsa_pct, 0)} %` : ""}`],
       ["Verkningsgrad", e.tur_och_retur_pct ? `${fmt(e.tur_och_retur_pct, 1)} % tur och retur` : `${fmt(e.inskriven_per_hall_pct, 0)} % per håll`,
-        e.tur_och_retur_pct ? `${e.antal_matningar} mätningar` : `lär sig: ${e.antal_matningar ?? 0} av ${e.kravs_matningar ?? 5} varv`],
+        e.tur_och_retur_pct ? `${e.antal_matningar} mätningar` : `lär sig: ${e.antal_matningar ?? 0}/${e.kravs_matningar ?? 5} varv`],
       ["Maxeffekt", `${fmt(p.planen_raknar_med_kw ?? p.grans_kw)} kW`, p.hittad ? "uppmätt" : "startvärde, lärs när AXOS styr"],
       ["Solen", q[sol.kvalitet] || sol.kvalitet || "–", sol.korrigering_medel ? `prognosen rättas ×${fmt(sol.korrigering_medel, 2)}` : ""],
       ["Förbrukningen", q[f.kvalitet] || f.kvalitet || "–", f.historik_dagar ? `${f.historik_dagar} dagars historik` : ""],
