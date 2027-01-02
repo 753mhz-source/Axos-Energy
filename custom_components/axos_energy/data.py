@@ -63,20 +63,55 @@ def _kw(hass: HomeAssistant, entity_id: str | None) -> float | None:
     return value / 1000 if abs(value) > 100 else value
 
 
-def _stale(hass: HomeAssistant, entity_id: str | None) -> bool:
+def _last_seen(state) -> _dt | None:
+    seen = [t for t in (getattr(state, "last_reported", None), getattr(state, "last_updated", None))
+            if isinstance(t, _dt) and t.tzinfo is not None]
+    return max(seen) if seen else None
+
+
+def _stale(hass: HomeAssistant, entity_id: str | None, siblings: bool = False) -> bool:
+    """Har sensorn stannat? Med siblings=True räcker det att någon annan sensor från samma integration har
+    rapporterat nyligen: många integrationer (till exempel FoxESS Modbus) skickar inte om ett oförändrat värde, och en
+    batterinivå som AXOS håller still ändras inte på timmar. Före 4.0.16 tolkades det som att nivån hade stannat,
+    AXOS slutade planera och släppte styrningen ungefär varannan timme (2 jan 2027)."""
     state = hass.states.get(entity_id) if entity_id else None
     if state is None:
         return False
-    seen = [t for t in (getattr(state, "last_reported", None), getattr(state, "last_updated", None))
-            if isinstance(t, _dt) and t.tzinfo is not None]
-    if not seen:
-        return False
     try:
         from homeassistant.util import dt as dt_util
-        age = (dt_util.utcnow() - max(seen)).total_seconds()
-    except (TypeError, ValueError):
+        now = dt_util.utcnow()
+    except ImportError:
         return False
-    return age > STALE_S or age < -60        # en tid i framtiden (fel klocka) bevisar inte att värdet är färskt
+
+    def too_old(t: _dt | None) -> bool | None:
+        if t is None:
+            return None
+        try:
+            age = (now - t).total_seconds()
+        except (TypeError, ValueError):
+            return None
+        return age > STALE_S or age < -60    # en tid i framtiden (fel klocka) bevisar inte att värdet är färskt
+
+    old = too_old(_last_seen(state))
+    if not old:
+        return False
+    if not siblings:
+        return True
+    try:
+        from homeassistant.helpers import entity_registry as er
+        registry = er.async_get(hass)
+        entry = registry.async_get(entity_id)
+        if entry is None or not entry.config_entry_id:
+            return True
+        for other in er.async_entries_for_config_entry(registry, entry.config_entry_id):
+            st = hass.states.get(other.entity_id)
+            if st is None or st.state in ("unavailable", "unknown"):
+                continue
+            if too_old(_last_seen(st)) is False:
+                return False                     # integrationen lever: batterinivån står bara still
+    except (ImportError, AttributeError, KeyError, TypeError):
+        return True
+    return True
 
 
 MAX_POWER_KW = 150.0   # allt över detta är ett trasigt mätvärde för ett hushåll
@@ -139,9 +174,10 @@ def build_live_input(hass: HomeAssistant, conf: dict[str, Any],
     if _stale(hass, conf[CONF_LOAD_ENTITY]):
         # Husets effekt ändras hela tiden; har sensorn inte rapporterat på länge har den stannat.
         raise ValueError("husets effekt har inte uppdaterats på länge")
-    if _stale(hass, conf[CONF_SOC_ENTITY]):
-        # Batterinivån rapporteras av integrationen varje avläsning (även oförändrad): en och en halv timme utan
-        # rapport betyder att den har stannat.
+    if _stale(hass, conf[CONF_SOC_ENTITY], siblings=True):
+        # Batterinivån kan stå still i timmar när AXOS håller den, och integrationen skickar inte alltid om ett
+        # oförändrat värde. Den räknas som stannad först när inget värde från samma integration har rapporterats
+        # på en och en halv timme.
         raise ValueError("batterinivån har inte uppdaterats på länge")
     ev = _sane_kw(_kw(hass, conf.get(CONF_EV_ENTITY))) or 0.0
     # Mäts laddboxen utanför husets lastsensor kan bilen vara större än hela "lasten". Då ingår den inte,

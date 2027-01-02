@@ -8,6 +8,11 @@ Versionsnummer: **huvudversion.delversion.rättning** (till exempel 2.1.0).
 
 Versionen står på ett enda ställe: `custom_components/axos_energy/manifest.json`. Varje ändring som ges ut får en rad här.
 
+## 4.0.16 (2027-01-02)
+
+### Rättat
+- **AXOS släppte styrningen ungefär varannan timme när batteriet hölls still.** När AXOS håller batteriet på en nivå ändras batterinivån inte på timmar, och många integrationer (till exempel FoxESS Modbus) skickar inte om ett oförändrat värde. Efter en och en halv timme trodde AXOS att nivån hade stannat, slutade planera ("batterinivån har inte uppdaterats på länge") och släppte styrningen till nästa kvart. Växelriktarens lägsta nivå skrevs då om två gånger varje gång. Nu räknas batterinivån som stannad först när inget värde från samma integration har rapporterats på en och en halv timme.
+
 ## 4.0.15 (2027-01-01)
 
 ### Nytt
